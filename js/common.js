@@ -406,7 +406,40 @@
     }
   }
 
+  function renderSoundToggle(target) {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!el) return null;
+    const sync = () => {
+      el.textContent = SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+      el.setAttribute('aria-pressed', SFX.isEnabled() ? 'true' : 'false');
+    };
+    sync();
+    el.addEventListener('click', () => {
+      SFX.toggle();
+      sync();
+      document.querySelectorAll('[data-nd-sound-toggle]').forEach((btn) => {
+        btn.textContent = SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+        btn.setAttribute('aria-pressed', SFX.isEnabled() ? 'true' : 'false');
+      });
+    });
+    el.setAttribute('data-nd-sound-toggle', '1');
+    return el;
+  }
+
+  function imgFallback(imgEl, emoji) {
+    if (!imgEl || imgEl.dataset.fallbackApplied) return;
+    imgEl.dataset.fallbackApplied = '1';
+    const box = document.createElement('div');
+    box.className = 'mod-thumb-fallback';
+    box.setAttribute('aria-hidden', 'true');
+    box.textContent = emoji || '🛡️';
+    if (imgEl.parentNode) {
+      imgEl.parentNode.replaceChild(box, imgEl);
+    }
+  }
+
   global.ND = {
+    STORAGE_KEY: USER_KEY,
     esc,
     formatDuration,
     getUser,
@@ -421,6 +454,8 @@
     saveScore,
     resetSubmitLock,
     fetchBoard,
+    renderSoundToggle,
+    imgFallback,
     SFX,
     DualTimer,
     confetti,

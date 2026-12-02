@@ -1,14 +1,18 @@
 :root {
+  --dg: #0B3D2E;
+  --dg2: #07291E;
+  --ow: #FDFBF7;
+  --ch: #1E293B;
   --bg-grad: radial-gradient(circle at top right, #16513F 0%, #0B3D2E 45%, #07251B 100%);
-  --green-deep: #07291E;
-  --green-mid: #0B3D2E;
+  --green-deep: var(--dg2);
+  --green-mid: var(--dg);
   --green-light: #16513F;
   --gold: #C9A227;
   --gold-dark: #A68216;
   --gold-tint: rgba(201, 162, 39, 0.14);
   --cream: #F6F2EA;
-  --card: #FDFBF7;
-  --ink: #1E293B;
+  --card: var(--ow);
+  --ink: var(--ch);
   --muted: #5C6B73;
   --success: #15803D;
   --success-bg: #DCFCE7;
@@ -1437,9 +1441,348 @@ button {
   margin-top: 12px;
 }
 
+/* ==========================================================================
+   HUB MAESTRO: MARATÓN HERO, 6-COURSE TABS, SEARCH & LOCKED MODULES
+   ========================================================================== */
+.maraton-hero {
+  background: linear-gradient(135deg, rgba(7, 41, 30, 0.96) 0%, rgba(11, 61, 46, 0.96) 65%, rgba(22, 81, 63, 0.94) 100%);
+  border: 1.5px solid rgba(201, 162, 39, 0.65);
+  border-radius: 16px;
+  padding: 22px 24px;
+  margin-bottom: 24px;
+  color: var(--cream);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.maraton-hero:hover {
+  border-color: #E5BC3B;
+}
+
+.maraton-hero-left {
+  flex: 1;
+  min-width: 260px;
+}
+
+.maraton-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.status-badge.status-active {
+  background: rgba(21, 128, 61, 0.24);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #BBF7D0;
+}
+
+.status-badge.status-partial {
+  background: rgba(201, 162, 39, 0.22);
+  border: 1px solid rgba(201, 162, 39, 0.55);
+  color: #FDE68A;
+}
+
+.status-badge.status-soon {
+  background: rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #CBD5E1;
+}
+
+.maraton-title {
+  margin: 0 0 6px;
+  font-size: clamp(1.3rem, 2.5vw, 1.7rem);
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.maraton-subtitle {
+  margin: 0 0 8px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #E8D595;
+}
+
+.maraton-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: rgba(246, 242, 234, 0.85);
+  max-width: 68ch;
+}
+
+.maraton-hero-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 210px;
+}
+
+@media (max-width: 720px) {
+  .maraton-hero-right {
+    align-items: stretch;
+    width: 100%;
+  }
+}
+
+.maraton-best-box {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 0.86rem;
+  color: #FDE68A;
+  font-weight: 700;
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .maraton-best-box {
+    text-align: left;
+  }
+}
+
+/* 6-Course Selector Strip */
+.courses-nav-section {
+  margin-bottom: 20px;
+}
+
+.courses-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 960px) {
+  .courses-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .courses-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.course-tab {
+  text-align: left;
+  background: var(--ow);
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  padding: 14px 16px;
+  color: var(--ch);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+}
+
+.course-tab:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.course-tab.active {
+  background: linear-gradient(155deg, #0B3D2E, #07291E);
+  border-color: var(--gold);
+  color: #FFFFFF;
+}
+
+.course-tab-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.course-tab-num {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold-dark);
+}
+
+.course-tab.active .course-tab-num {
+  color: #E8D595;
+}
+
+.course-tab-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.course-tab-pill.active {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.course-tab-pill.partial {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.course-tab-pill.soon {
+  background: rgba(92, 107, 115, 0.14);
+  color: var(--muted);
+}
+
+.course-tab.active .course-tab-pill.soon {
+  background: rgba(255, 255, 255, 0.14);
+  color: #CBD5E1;
+}
+
+.course-tab-name {
+  font-size: 0.98rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.course-tab-stats {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.course-tab.active .course-tab-stats {
+  color: rgba(246, 242, 234, 0.85);
+}
+
+/* Active Course Header & Search Toolbar */
+.course-banner {
+  background: rgba(7, 41, 30, 0.82);
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  color: var(--cream);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.course-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 240px;
+  flex: 0 1 340px;
+}
+
+.course-search-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  background: rgba(253, 251, 247, 0.96);
+  color: var(--ch);
+  font-size: 0.9rem;
+}
+
+/* Module Card enhancements (hover gold border, thumb fallback, locked state) */
+.module-card {
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.module-card:hover {
+  border-color: var(--gold);
+}
+
+.module-card.module-locked {
+  opacity: 0.86;
+  background: #F4F0E8;
+}
+
+.module-card.module-locked:hover {
+  border-color: var(--border);
+}
+
+.module-head-media {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mod-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.mod-thumb-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--dg), var(--dg2));
+  color: var(--gold);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.module-locked-box {
+  background: rgba(92, 107, 115, 0.08);
+  border: 1px dashed rgba(92, 107, 115, 0.35);
+  border-radius: 11px;
+  padding: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.miniapp-banner {
+  background: linear-gradient(135deg, rgba(11, 61, 46, 0.08), rgba(201, 162, 39, 0.14));
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 11px;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
 }
+

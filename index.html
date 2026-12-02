@@ -3,17 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Amenazas Cibernéticas · Actividades M1–M6</title>
-    <meta name="description" content="Plataforma web educativa gamificada para Administración de Amenazas Cibernéticas (Cisco NetAcad · INFOTEC 2026) con 20 actividades interactivas, arcade, viborita y tablero en tiempo real." />
-    <meta property="og:title" content="Amenazas Cibernéticas · Actividades M1–M6" />
-    <meta property="og:description" content="Entrena conceptos prácticos y vocabulario técnico de los Módulos 1 al 6 con tablero en tiempo real." />
+    <title>Hub Maestro · Ruta de Ciberseguridad (Cursos 1–6 + Maratón)</title>
+    <meta name="description" content="Portal Principal (Hub Maestro) INFOTEC 2026 / Cisco NetAcad: 6 cursos completos de ciberseguridad, actividades interactivas y Gran Maratón en vivo." />
+    <meta property="og:title" content="Hub Maestro · Ruta de Ciberseguridad INFOTEC 2026" />
+    <meta property="og:description" content="Accede a los 6 cursos de Cisco NetAcad, el Gran Maratón de Ciberseguridad y el Tablero en vivo." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
   <body>
     <div class="emblem-bar">
-      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> RUTA DE ESPECIALIZACIÓN EN CIBERSEGURIDAD
     </div>
 
     <main class="page-wrap">
@@ -26,17 +26,17 @@
             </svg>
           </div>
           <div>
-            <h1 class="hero-title">Amenazas Cibernéticas · Actividades M1–M6</h1>
-            <p class="hero-sub">Entrenamiento interactivo y evaluación práctica de los Módulos 1 al 6</p>
+            <h1 class="hero-title">Hub Maestro · Ruta Ciberseguridad</h1>
+            <p class="hero-sub">6 Cursos Cisco NetAcad + Gran Maratón Integrador en Tiempo Real</p>
           </div>
         </div>
         <div class="header-actions">
           <button type="button" id="btn-audio-top" class="btn btn-ghost btn-sm"></button>
-          <a href="/tablero.html" class="btn btn-gold btn-sm">Tablero en vivo</a>
+          <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
         </div>
       </header>
 
-      <!-- Auth Card -->
+      <!-- Tarjeta de Registro / Inicio de Sesión (compatible con save_score.php y ND.STORAGE_KEY) -->
       <section id="auth-section" class="card auth-panel" hidden>
         <div class="auth-tabs" role="tablist">
           <button type="button" id="tab-register" class="auth-tab active" role="tab" aria-selected="true">Registrarme</button>
@@ -49,7 +49,7 @@
           <div class="form-field">
             <label for="inp-alias">Alias de participante</label>
             <input type="text" id="inp-alias" class="form-input" placeholder="Ej. CyberAna_26" minlength="3" maxlength="32" required autocomplete="username" />
-            <p class="form-hint">Mínimo 3 caracteres. Se mostrará en el podio y tablero en vivo.</p>
+            <p class="form-hint">Mínimo 3 caracteres. Se mostrará en el podio, Maratón y tablero en vivo.</p>
           </div>
           <div class="form-field">
             <label for="inp-email">Correo electrónico institucional o personal</label>
@@ -61,36 +61,418 @@
         </form>
       </section>
 
-      <!-- Logged-in User Bar -->
-      <section id="user-bar" class="user-bar" hidden>
+      <!-- Barra de Usuario Logueado (#userBar) -->
+      <section id="userBar" class="user-bar" hidden>
         <div class="user-bar-info">
           <div class="user-bar-top">
             <span class="user-alias" id="ub-alias">Participante</span>
-            <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>En vivo</span>
-            <span class="user-progress-text tabular-nums" id="ub-progress">0/20 completadas · 0 pts</span>
+            <span class="live-pill" id="ub-live-pill">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="ub-live-text" class="tabular-nums">En vivo · 0 activos · 0 hoy</span>
+            </span>
+            <span class="user-progress-text tabular-nums" id="ub-progress">0/0 completadas · 0 pts</span>
           </div>
-          <div class="gold-progress-track" aria-label="Progreso global">
+          <div class="gold-progress-track" aria-label="Progreso global acumulado">
             <div class="gold-progress-fill" id="ub-bar"></div>
           </div>
         </div>
         <div class="user-bar-actions">
           <button type="button" id="btn-audio-bar" class="btn btn-ghost btn-sm"></button>
-          <a href="/tablero.html" class="btn btn-gold btn-sm">Tablero en vivo</a>
+          <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
           <button type="button" id="btn-logout" class="btn btn-danger-outline btn-sm">Cerrar sesión</button>
         </div>
       </section>
 
-      <!-- 6-Module Catalog -->
-      <section id="catalog-section" class="catalog-grid" hidden></section>
+      <!-- Sección Destacada: Juego de Maratón (visible al cargar el portal) -->
+      <section id="maratonHero" aria-label="Gran Maratón de Ciberseguridad"></section>
+
+      <!-- Selector de los 6 Cursos + Buscador + Catálogo Modular -->
+      <section id="hubContent">
+        <div class="courses-nav-section">
+          <div id="coursesTabs" class="courses-grid" role="tablist" aria-label="Selector de cursos 1 al 6"></div>
+          <div id="activeCourseBanner" class="course-banner"></div>
+        </div>
+        <div id="catalog-section" class="catalog-grid"></div>
+      </section>
     </main>
 
     <script src="/js/common.js"></script>
-    <script src="/js/data_m1_m6.js"></script>
     <script>
       (function () {
+        'use strict';
         const esc = ND.esc;
+
+        // =====================================================================
+        // 1. CONFIGURACIÓN DEL GRAN MARATÓN DE CIBERSEGURIDAD
+        //    Edita aquí título, ruta (url), tiempo o estado (enabled: true/false)
+        // =====================================================================
+        const MARATON_CONFIG = {
+          id: 'maraton_ciber',
+          title: '🏁 Gran Maratón de Ciberseguridad',
+          subtitle: 'Competencia Integradora en Vivo · Cursos 1 al 6',
+          desc: 'Pon a prueba tus reflejos y conocimientos de toda la ruta Cisco NetAcad en salas en tiempo real. Responde rápido, acumula rachas y cruza la meta antes que nadie.',
+          url: 'maraton/index.html', // Cambia a 'maraton.html' si usas archivo en raíz
+          time: '10–15 min',
+          enabled: true,
+        };
+
+        // =====================================================================
+        // 2. ARREGLO MAESTRO DECLARATIVO DE LOS 6 CURSOS (COURSES)
+        //    - Para activar un curso o módulo cambia status: 'soon' -> 'active'
+        //    - 'basePath' se antepone automáticamente a las URLs relativas de cada
+        //      actividad (ej. 'curso5/' + 'm1_act1.html' = 'curso5/m1_act1.html').
+        //      Si una URL ya empieza con '/' o 'http', se respeta tal cual.
+        //    - Para mini-apps independientes (ej. Curso 6 Módulo 1), puedes usar
+        //      appUrl: 'curso6/m1/index.html' y/o listar sus actividades en acts.
+        // =====================================================================
+        const COURSES = [
+          // -------------------------------------------------------------------
+          // CURSO 1 (Slot listo para activar)
+          // -------------------------------------------------------------------
+          {
+            id: 'c1',
+            num: 1,
+            title: 'Curso 1 · Introducción a la Ciberseguridad',
+            shortName: 'Intro Ciberseguridad',
+            desc: 'Panorama de amenazas, tríada CIA, carrera en ciberseguridad y buenas prácticas iniciales.',
+            status: 'soon',
+            basePath: 'curso1/',
+            modules: [
+              /* EJEMPLO DE MÓDULO LISTO PARA DESCOMENTAR Y ACTIVAR:
+              {
+                id: 'c1_m1',
+                title: 'Módulo 1 · El Mundo de la Ciberseguridad',
+                img: 'img/c1_m1.png',
+                emoji: '🌐',
+                sub: 'Tríada CIA, datos personales y actores de amenaza',
+                status: 'active',
+                acts: [
+                  { id: 'c1_m1_vocab', url: 'm1_vocab.html', tag: 'Relaciona', name: 'Conceptos Fundamentales', desc: 'Empareja conceptos de confidencialidad, integridad y disponibilidad.', time: '4 min' }
+                ]
+              }
+              */
+            ],
+          },
+
+          // -------------------------------------------------------------------
+          // CURSO 2 (Slot listo para activar)
+          // -------------------------------------------------------------------
+          {
+            id: 'c2',
+            num: 2,
+            title: 'Curso 2 · Conceptos Básicos de Redes',
+            shortName: 'Básicos de Redes',
+            desc: 'Modelo OSI/TCP-IP, direccionamiento IPv4/IPv6, Ethernet, conmutación y enrutamiento esencial.',
+            status: 'soon',
+            basePath: 'curso2/',
+            modules: [],
+          },
+
+          // -------------------------------------------------------------------
+          // CURSO 3 (Slot listo para activar)
+          // -------------------------------------------------------------------
+          {
+            id: 'c3',
+            num: 3,
+            title: 'Curso 3 · Dispositivos de Red y Configuración',
+            shortName: 'Dispositivos y Config',
+            desc: 'IOS de Cisco, configuración de switches y routers, VLANs, SSH y endurecimiento inicial.',
+            status: 'soon',
+            basePath: 'curso3/',
+            modules: [],
+          },
+
+          // -------------------------------------------------------------------
+          // CURSO 4 (Slot listo para activar)
+          // -------------------------------------------------------------------
+          {
+            id: 'c4',
+            num: 4,
+            title: 'Curso 4 · Seguridad de Terminales',
+            shortName: 'Seguridad Terminales',
+            desc: 'Protección de Windows y Linux, antimalware, cifrado de disco, hardening y políticas locales.',
+            status: 'soon',
+            basePath: 'curso4/',
+            modules: [],
+          },
+
+          // -------------------------------------------------------------------
+          // CURSO 5 · DEFENSA DE LA RED (ACTIVO · 11 Módulos · 36 Actividades)
+          // Ajusta basePath (ej. '' o 'curso5/') según la carpeta donde vivan
+          // tus archivos HTML actuales de Defensa de la Red.
+          // -------------------------------------------------------------------
+          {
+            id: 'c5',
+            num: 5,
+            title: 'Curso 5 · Defensa de la Red',
+            shortName: 'Defensa de la Red',
+            desc: 'Módulos 1 al 11 completos (36 actividades): ACLs, firewalls, IPS, nube, PKI, VPN, NAC, SIEM y respuesta.',
+            status: 'active',
+            basePath: 'curso5/',
+            modules: [
+              {
+                id: 'c5_m1',
+                title: 'Módulo 1 · Comprender la Defensa',
+                img: 'img/c5_m1.png',
+                emoji: '🛡️',
+                sub: 'Defensa en profundidad, perímetro y superficies de ataque',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m1_vocab', url: 'm1_vocab.html', tag: 'Relaciona', name: 'Capas de Defensa en Profundidad', desc: 'Relaciona controles perimetrales, internos y de datos.', time: '4 min' },
+                  { id: 'c5_m1_esc', url: 'm1_escenarios.html', tag: 'Normal', name: 'Arquitectura Defensiva Empresarial', desc: 'Evalúa decisiones de segmentación DMZ y zonas de confianza.', time: '5 min' },
+                  { id: 'c5_m1_quiz', url: 'm1_quiz.html', tag: 'Flashcards', name: 'Vectores y Políticas de Defensa', desc: 'Repaso rápido de términos clave del Módulo 1.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c5_m2',
+                title: 'Módulo 2 · Seguridad de Sistemas y Redes',
+                img: 'img/c5_m2.png',
+                emoji: '🖥️',
+                sub: 'Endurecimiento de hosts, puertos, servicios y parches',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m2_ports', url: 'm2_puertos.html', tag: 'Relaciona', name: 'Puertos, Servicios y Protocolos', desc: 'Identifica servicios seguros vs inseguros (SSH, HTTPS, Telnet, FTP).', time: '4 min' },
+                  { id: 'c5_m2_hardening', url: 'm2_hardening.html', tag: 'Normal', name: 'Hardening de Servidores', desc: 'Aplica principio de mínimo privilegio y reducción de superficie.', time: '5 min' },
+                  { id: 'c5_m2_caso', url: 'm2_caso.html', tag: 'Difícil', name: 'Auditoría de Host Expuesto', desc: 'Detecta servicios innecesarios y corrige configuraciones.', time: '6 min' },
+                ],
+              },
+              {
+                id: 'c5_m3',
+                title: 'Módulo 3 · Protección de Terminales y Firewalls de Host',
+                img: 'img/c5_m3.png',
+                emoji: '💻',
+                sub: 'HIDS, EDR, firewall personal y control de aplicaciones',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m3_edr', url: 'm3_edr.html', tag: 'Relaciona', name: 'Antimalware, HIDS y EDR', desc: 'Distingue detección por firmas, heurística y comportamiento.', time: '4 min' },
+                  { id: 'c5_m3_fw', url: 'm3_hostfw.html', tag: 'Armar', name: 'Reglas de Firewall en el Host', desc: 'Configura reglas entrantes y salientes para estaciones.', time: '5 min' },
+                  { id: 'c5_m3_esc', url: 'm3_escenarios.html', tag: 'Normal', name: 'Contención en Endpoint', desc: 'Responde ante procesos anómalos detectados por HIDS.', time: '5 min' },
+                ],
+              },
+              {
+                id: 'c5_m4',
+                title: 'Módulo 4 · Listas de Control de Acceso (ACL)',
+                img: 'img/c5_m4.png',
+                emoji: '🚦',
+                sub: 'ACLs estándar, extendidas, wildcards y ubicación óptima',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m4_wild', url: 'm4_wildcards.html', tag: 'Armar', name: 'Constructor de Máscaras Wildcard', desc: 'Calcula wildcards exactas para subredes y hosts.', time: '5 min' },
+                  { id: 'c5_m4_acl', url: 'm4_acl.html', tag: 'Difícil', name: 'Diseño de ACL Extendida Cisco', desc: 'Ordena sentencias permit/deny sin bloquear tráfico legítimo.', time: '6 min' },
+                  { id: 'c5_m4_loc', url: 'm4_ubicacion.html', tag: 'Normal', name: 'Ubicación de ACLs en Routers', desc: 'Decide entre interfaz cercana al origen o al destino.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c5_m5',
+                title: 'Módulo 5 · Firewalls Perimetrales y Sistemas IPS',
+                img: 'img/c5_m5.png',
+                emoji: '🧱',
+                sub: 'Inspección con estado, NGFW, zonas, IDS vs IPS y firmas',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m5_tipos', url: 'm5_tipos.html', tag: 'Relaciona', name: 'Tipos de Firewall y Modos IPS', desc: 'Stateless, Stateful, Proxy, NGFW, IDS pasivo e IPS en línea.', time: '4 min' },
+                  { id: 'c5_m5_zpf', url: 'm5_zonas.html', tag: 'Armar', name: 'Zonas Inside, Outside y DMZ', desc: 'Ubica servidores web, bases de datos y tráfico permitido.', time: '5 min' },
+                  { id: 'c5_m5_ips', url: 'm5_ips.html', tag: 'Normal', name: 'Afinación de Firmas IPS', desc: 'Reduce falsos positivos sin introducir falsos negativos.', time: '5 min' },
+                ],
+              },
+              {
+                id: 'c5_m6',
+                title: 'Módulo 6 · Seguridad de Nube y Virtualización',
+                img: 'img/c5_m6.png',
+                emoji: '☁️',
+                sub: 'IaaS/PaaS/SaaS, responsabilidad compartida, contenedores e hipervisores',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m6_resp', url: 'm6_responsabilidad.html', tag: 'Armar', name: 'Matriz de Responsabilidad Compartida', desc: 'Asigna controles entre cliente y proveedor en IaaS, PaaS y SaaS.', time: '5 min' },
+                  { id: 'c5_m6_virt', url: 'm6_virtual.html', tag: 'Relaciona', name: 'Hipervisores, VMs y Contenedores', desc: 'Riesgos de VM escape, aislamiento y seguridad de imágenes.', time: '4 min' },
+                  { id: 'c5_m6_cloud', url: 'm6_escenarios.html', tag: 'Normal', name: 'Seguridad IAM y Buckets Cloud', desc: 'Corrige exposiciones frecuentes en entornos nube.', time: '5 min' },
+                ],
+              },
+              {
+                id: 'c5_m7',
+                title: 'Módulo 7 · Criptografía e Infraestructura PKI',
+                img: 'img/c5_m7.png',
+                emoji: '🔐',
+                sub: 'AES, RSA, ECC, SHA-256, firmas digitales, CA y certificados X.509',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m7_algos', url: 'm7_algoritmos.html', tag: 'Relaciona', name: 'Cifrado Simétrico, Asimétrico y Hashing', desc: 'Compara AES, RSA, Diffie-Hellman, SHA-256 y HMAC.', time: '4 min' },
+                  { id: 'c5_m7_pki', url: 'm7_pki.html', tag: 'Normal', name: 'Flujo de Certificados y Revocación', desc: 'Autoridades CA, RA, CRL, OCSP y cadenas de confianza.', time: '5 min' },
+                  { id: 'c5_m7_firma', url: 'm7_firma.html', tag: 'Difícil', name: 'Integridad, Autenticidad y No Repudio', desc: 'Verifica el uso combinado de hash y clave privada.', time: '5 min' },
+                ],
+              },
+              {
+                id: 'c5_m8',
+                title: 'Módulo 8 · Tecnologías VPN y Acceso Remoto',
+                img: 'img/c5_m8.png',
+                emoji: '🚇',
+                sub: 'IPsec (AH/ESP, IKE), SSL/TLS VPN, Site-to-Site y acceso remoto',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m8_ipsec', url: 'm8_ipsec.html', tag: 'Relaciona', name: 'Arquitectura IPsec y Protocolos', desc: 'Diferencia AH, ESP, modo transporte, modo túnel e IKE.', time: '4 min' },
+                  { id: 'c5_m8_vpn', url: 'm8_vpn.html', tag: 'Normal', name: 'Site-to-Site vs Remote Access VPN', desc: 'Elige la topología VPN óptima según sucursales y usuarios.', time: '5 min' },
+                  { id: 'c5_m8_zero', url: 'm8_ztna.html', tag: 'Flashcards', name: 'De VPN Tradicional a Zero Trust', desc: 'Principios de verificación continua y microsegmentación.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c5_m9',
+                title: 'Módulo 9 · Seguridad Inalámbrica y Control NAC',
+                img: 'img/c5_m9.png',
+                emoji: '📶',
+                sub: 'WPA2/WPA3, 802.1X, RADIUS, TACACS+, AAA y postura de acceso',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m9_wifi', url: 'm9_wifi.html', tag: 'Relaciona', name: 'Estándares WPA2, WPA3 y Ataques Wi-Fi', desc: 'Identifica Evil Twin, Rogue AP, deautenticación y SAE.', time: '4 min' },
+                  { id: 'c5_m9_aaa', url: 'm9_aaa.html', tag: 'Normal', name: 'AAA: RADIUS vs TACACS+', desc: 'Compara puertos, cifrado y separación de comandos.', time: '5 min' },
+                  { id: 'c5_m9_8021x', url: 'm9_8021x.html', tag: 'Armar', name: 'Flujo 802.1X (Suplicante, Autenticador, AS)', desc: 'Ordena los mensajes EAP durante la autenticación.', time: '5 min' },
+                  { id: 'c5_m9_nac', url: 'm9_nac.html', tag: 'Normal', name: 'Control de Acceso a la Red (NAC)', desc: 'Evalúa postura del endpoint y VLAN de cuarentena.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c5_m10',
+                title: 'Módulo 10 · Datos de Seguridad, Logs y SIEM',
+                img: 'img/c5_m10.png',
+                emoji: '📊',
+                sub: 'Syslog, NTP, NetFlow, PCAP, SNMP y correlación SIEM',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m10_tele', url: 'm10_telemetria.html', tag: 'Relaciona', name: 'Fuentes de Telemetría de Seguridad', desc: 'Syslog, NetFlow, SNMP traps, capturas PCAP y logs Windows.', time: '4 min' },
+                  { id: 'c5_m10_ntp', url: 'm10_ntp.html', tag: 'Normal', name: 'Sincronización NTP y Severidades Syslog', desc: 'Interpreta niveles 0–7 de Syslog y correlación temporal.', time: '5 min' },
+                  { id: 'c5_m10_siem', url: 'm10_siem.html', tag: 'Difícil', name: 'Normalización y Correlación en SIEM', desc: 'Detecta ataques multietapa cruzando proxy, AD y firewall.', time: '6 min' },
+                  { id: 'c5_m10_pcap', url: 'm10_pcap.html', tag: 'Arcade', name: 'Inspector de Flujos y Paquetes', desc: 'Clasifica anomalías de red en tiempo real.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c5_m11',
+                title: 'Módulo 11 · Evaluación de Alertas y Respuesta Inicial',
+                img: 'img/c5_m11.png',
+                emoji: '🚨',
+                sub: 'Triaje SOC, falsos positivos/negativos, playbooks y escalamiento',
+                status: 'active',
+                acts: [
+                  { id: 'c5_m11_triaje', url: 'm11_triaje.html', tag: 'Normal', name: 'Matriz de Clasificación de Alertas', desc: 'Distingue Verdadero/Falso Positivo y Verdadero/Falso Negativo.', time: '5 min' },
+                  { id: 'c5_m11_soc', url: 'm11_soc.html', tag: 'Difícil', name: 'Escalamiento Tier 1 a Tier 2', desc: 'Documenta incidentes con evidencia verificada en el SOC.', time: '6 min' },
+                  { id: 'c5_m11_play', url: 'm11_playbook.html', tag: 'Armar', name: 'Secuencia de Playbook Inicial', desc: 'Ordena pasos de verificación, contención y notificación.', time: '5 min' },
+                  { id: 'c5_m11_repaso', url: 'm11_final.html', tag: 'Súper', name: 'Simulador Integrador Defensa de la Red', desc: 'Reto final de los Módulos 1 al 11 de Defensa de la Red.', time: '7 min' },
+                ],
+              },
+            ],
+          },
+
+          // -------------------------------------------------------------------
+          // CURSO 6 · ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS (EN PROGRESO)
+          // - Módulo 1 está ACTIVO.
+          // - Módulos 2 al 6 están preparados en 'soon' con sus actividades
+          //   listas para ir activando módulo por módulo.
+          // -------------------------------------------------------------------
+          {
+            id: 'c6',
+            num: 6,
+            title: 'Curso 6 · Administración de Amenazas Cibernéticas',
+            shortName: 'Amenazas Cibernéticas',
+            desc: 'Gobernanza y cumplimiento, pentesting, CTI, vulnerabilidades CVSS, riesgos y forense digital.',
+            status: 'partial',
+            basePath: '', // Cambia a 'curso6/' si mueves las apps del Curso 6 a una subcarpeta
+            modules: [
+              {
+                id: 'c6_m1',
+                title: 'Módulo 1 · Gobernanza y Cumplimiento',
+                img: 'img/c6_m1.png',
+                emoji: '⚖️',
+                sub: 'Roles de datos, políticas, ética, leyes regulatorias y marcos ISO/CIS/SOC 2',
+                status: 'active',
+                // OPCIONAL: Si tu Módulo 1 vive como mini-app independiente en otra carpeta,
+                // descomenta appUrl y ajusta la ruta (ej. 'curso6/m1/index.html'):
+                // appUrl: 'curso6/m1/index.html',
+                // appLabel: 'Abrir Mini-App Módulo 1',
+                acts: [
+                  { id: 'm1_vocab', url: 'actividad.html?id=m1_vocab', tag: 'Relaciona', name: 'Roles, Políticas y Ética de Datos', desc: 'Propietario, Controlador, Procesador, Custodio, DPO, políticas y ética.', time: '4 min' },
+                  { id: 'm1_leyes', url: 'actividad.html?id=m1_leyes', tag: 'Normal', name: 'Leyes y Estándares de Cumplimiento', desc: 'FISMA, GLBA, SOX, PCI-DSS, HIPAA, FERPA, COPPA, ECPA, CFAA y PIA.', time: '5 min' },
+                  { id: 'm1_marcos', url: 'actividad.html?id=m1_marcos', tag: 'Difícil', name: 'Auditoría Cloud: ISO 27000, CIS y SOC 2', desc: 'Dominios ISO, tríada CIA, estados de datos, CIS, CSA CCM, SOC 2 y CMMC.', time: '6 min' },
+                ],
+              },
+              {
+                id: 'c6_m2',
+                title: 'Módulo 2 · Pruebas de Seguridad de la Red',
+                img: 'img/c6_m2.png',
+                emoji: '🔎',
+                sub: 'Comandos CLI, OSINT, cajas, Red/Blue/Purple Team, SIEM/SOAR y Arcade',
+                status: 'soon', // Cambia a 'active' para desbloquear este módulo
+                acts: [
+                  { id: 'm2_cli', url: 'actividad.html?id=m2_cli', tag: 'Relaciona', name: 'Utilidades CLI de Red y Escaneo', desc: 'ipconfig, ping, arp, tracert, nslookup, netstat, nbtstat, nmap, netcat, hping.', time: '4 min' },
+                  { id: 'm2_pentest', url: 'actividad.html?id=m2_pentest', tag: 'Normal', name: 'Escaneos, OSINT, Cajas y Herramientas', desc: 'Escaneos intrusivos/no intrusivos, Nessus, Tripwire, Metasploit y Wireshark.', time: '5 min' },
+                  { id: 'm2_equipos', url: 'actividad.html?id=m2_equipos', tag: 'Armar', name: 'Equipos, Fases Pentest y SIEM/SOAR', desc: 'Equipos Rojo/Azul/Blanco/Morado, fases de pentesting y SIEM/SOAR.', time: '5 min' },
+                  { id: 'm2_arcade', url: 'm2_arcade.html', tag: 'Arcade', name: 'SOC Network Defender 2.0', desc: 'Arcade Canvas con combos, tips en vivo y 3 Power-Ups.', time: '3 min' },
+                ],
+              },
+              {
+                id: 'c6_m3',
+                title: 'Módulo 3 · Inteligencia contra las Amenazas',
+                img: 'img/c6_m3.png',
+                emoji: '🧠',
+                sub: 'SANS ISC, MITRE, FIRST, Talos, STIX, TAXII, CybOX, MISP y AIS',
+                status: 'soon', // Cambia a 'active' para desbloquear este módulo
+                acts: [
+                  { id: 'm3_vocab', url: 'actividad.html?id=m3_vocab', tag: 'Flashcards', name: 'Organizaciones y Conceptos CTI', desc: 'SANS ISC, MITRE, FIRST, (ISC)², CIS, Cisco Talos, CVE, IOC, TTP, TIP.', time: '5 min' },
+                  { id: 'm3_estandares', url: 'actividad.html?id=m3_estandares', tag: 'Normal', name: 'Estándares STIX, TAXII, CybOX y MISP', desc: 'Formatos y protocolos automatizados de intercambio de inteligencia.', time: '5 min' },
+                  { id: 'm3_investigacion', url: 'actividad.html?id=m3_investigacion', tag: 'Difícil', name: 'Investigación CTI de Alerta Emergente', desc: 'Correlación de CVE, feeds de Talos y distribución STIX/TAXII.', time: '6 min' },
+                ],
+              },
+              {
+                id: 'c6_m4',
+                title: 'Módulo 4 · Evaluación de Vulnerabilidades de Terminales',
+                img: 'img/c6_m4.png',
+                emoji: '🩺',
+                sub: 'Líneas base, NBA, constructor CVSS v3.1, MDM y gestión de parches',
+                status: 'soon', // Cambia a 'active' para desbloquear este módulo
+                acts: [
+                  { id: 'm4_perfiles', url: 'actividad.html?id=m4_perfiles', tag: 'Normal', name: 'Líneas Base, Perfilado y Detección NBA', desc: 'Rendimiento, duración de sesión, anomalías NBA y reglas.', time: '5 min' },
+                  { id: 'm4_cvss', url: 'actividad.html?id=m4_cvss', tag: 'Súper', name: 'Constructor de Vector CVSS v3.1', desc: 'Construye vectores CVSS:3.1 en vivo y distingue Base, Temporal y Ambiental.', time: '6 min' },
+                  { id: 'm4_parches', url: 'actividad.html?id=m4_parches', tag: 'Relaciona', name: 'Ciclo de Vulnerabilidades, MDM y Parches', desc: '6 fases del ciclo, MDM, Puppet/Chef/Ansible y técnicas de parches.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c6_m5',
+                title: 'Módulo 5 · Administración de Riesgos y Controles de Seguridad',
+                img: 'img/c6_m5.png',
+                emoji: '📐',
+                sub: 'Cálculo EF/SLE/ARO/ALE, mapa de calor, tratamiento y controles funcionales',
+                status: 'soon', // Cambia a 'active' para desbloquear este módulo
+                acts: [
+                  { id: 'm5_formulas', url: 'actividad.html?id=m5_formulas', tag: 'Difícil', name: 'Calculadora de Riesgo: EF, SLE, ARO y ALE', desc: '4 casos cuantitativos paso a paso y mapa de calor cualitativo.', time: '6 min' },
+                  { id: 'm5_estrategias', url: 'actividad.html?id=m5_estrategias', tag: 'Normal', name: 'Estrategias y Niveles de Riesgo', desc: 'Evitar, reducir, transferir, aceptar; negligencia vs debido cuidado.', time: '5 min' },
+                  { id: 'm5_controles', url: 'actividad.html?id=m5_controles', tag: 'Relaciona', name: 'Controles Funcionales y Fuentes de Amenaza', desc: 'Controles administrativos, técnicos, físicos y 6 funcionales.', time: '4 min' },
+                ],
+              },
+              {
+                id: 'c6_m6',
+                title: 'Módulo 6 · Análisis, Respuesta a Incidentes y Forense Digital',
+                img: 'img/c6_m6.png',
+                emoji: '🔬',
+                sub: 'NIST 800-86, RFC 3227, Kill Chain, Modelo Diamante, NIST 800-61r2 y Viborita',
+                status: 'soon', // Cambia a 'active' para desbloquear este módulo
+                acts: [
+                  { id: 'm6_forense', url: 'actividad.html?id=m6_forense', tag: 'Armar', name: 'Orden de Volatilidad RFC 3227 y Evidencia', desc: 'Flujo NIST 800-86, jerarquía RFC 3227 y Cadena de Custodia.', time: '5 min' },
+                  { id: 'm6_kill_diamante', url: 'actividad.html?id=m6_kill_diamante', tag: 'Normal', name: 'Kill Chain, Modelo Diamante y ATT&CK', desc: '7 fases Kill Chain, 4 vértices del Diamante y tácticas ATT&CK.', time: '5 min' },
+                  { id: 'm6_nist_drp', url: 'actividad.html?id=m6_nist_drp', tag: 'Relaciona', name: 'NIST 800-61r2, CSIRC, BCP/DRP y Métricas', desc: 'Precursor/indicador, BIA, RTO, RPO, MTTR, MTBF y ejercicios.', time: '4 min' },
+                  { id: 'm6_viborita', url: 'm6_viborita.html', tag: 'Viborita', name: 'Viborita 2.0 · Kill Chain & Respuesta CSIRT', desc: 'Viborita con 3 velocidades, D-pad/swipe y 5 Power-Ups CSIRT.', time: '4 min' },
+                ],
+              },
+            ],
+          },
+        ];
+
+        // =====================================================================
+        // 3. ESTADO DEL HUB Y SINCRONIZACIÓN CON ND + save_score.php
+        // =====================================================================
+        const COURSE_PREF_KEY = 'nd_hub_selected_course_v1';
+
         const authSec = document.getElementById('auth-section');
-        const userBar = document.getElementById('user-bar');
+        const userBar = document.getElementById('userBar');
+        const maratonHero = document.getElementById('maratonHero');
+        const hubContent = document.getElementById('hubContent');
+        const coursesTabs = document.getElementById('coursesTabs');
+        const activeCourseBanner = document.getElementById('activeCourseBanner');
         const catalogSec = document.getElementById('catalog-section');
         const authMsg = document.getElementById('auth-msg');
         const tabReg = document.getElementById('tab-register');
@@ -99,23 +481,112 @@
         const authForm = document.getElementById('auth-form');
         const inpAlias = document.getElementById('inp-alias');
         const inpEmail = document.getElementById('inp-email');
-        const btnAudioTop = document.getElementById('btn-audio-top');
-        const btnAudioBar = document.getElementById('btn-audio-bar');
 
         let authMode = 'register';
+        let bestMap = {};
+        let liveStats = { active_now: 0, today: 0 };
+        let searchQuery = '';
 
-        function syncAudioButtons() {
-          const txt = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
-          btnAudioTop.textContent = txt;
-          btnAudioBar.textContent = txt;
+        function resolveDefaultCourseId() {
+          const saved = sessionStorage.getItem(COURSE_PREF_KEY) || localStorage.getItem(COURSE_PREF_KEY);
+          if (saved && COURSES.some((c) => c.id === saved)) return saved;
+          const activeList = COURSES.filter((c) => c.status === 'active' || c.status === 'partial');
+          return activeList.length ? activeList[activeList.length - 1].id : COURSES[0].id;
         }
-        syncAudioButtons();
-        [btnAudioTop, btnAudioBar].forEach((b) =>
-          b.addEventListener('click', () => {
-            ND.SFX.toggle();
-            syncAudioButtons();
-          })
-        );
+        let selectedCourseId = resolveDefaultCourseId();
+
+        function saveSelectedCourse(id) {
+          selectedCourseId = id;
+          try {
+            sessionStorage.setItem(COURSE_PREF_KEY, id);
+            localStorage.setItem(COURSE_PREF_KEY, id);
+          } catch {}
+        }
+
+        function resolveActUrl(basePath, rawUrl) {
+          if (!rawUrl) return '#';
+          if (/^(https?:\/\/|\/)/i.test(rawUrl)) return rawUrl;
+          const base = basePath ? (basePath.endsWith('/') ? basePath : `${basePath}/`) : '';
+          return `${base}${rawUrl}`;
+        }
+
+        function getActiveActsOfCourse(course) {
+          const list = [];
+          (course.modules || []).forEach((m) => {
+            if (m.status === 'active') {
+              if (Array.isArray(m.acts)) {
+                m.acts.forEach((a) => list.push(a));
+              }
+              if (m.appUrl && m.appScoreId) {
+                list.push({ id: m.appScoreId, name: m.title });
+              }
+            }
+          });
+          return list;
+        }
+
+        function computeCourseProgress(course) {
+          const acts = getActiveActsOfCourse(course);
+          let completed = 0;
+          let pts = 0;
+          acts.forEach((a) => {
+            const b = bestMap[a.id];
+            if (b && typeof b.points === 'number') {
+              completed++;
+              pts += b.points;
+            }
+          });
+          return { completed, total: acts.length, pts };
+        }
+
+        function computeGlobalProgress() {
+          let totalActiveActs = 0;
+          let completed = 0;
+          let totalPts = 0;
+
+          COURSES.forEach((c) => {
+            const p = computeCourseProgress(c);
+            totalActiveActs += p.total;
+            completed += p.completed;
+            totalPts += p.pts;
+          });
+
+          if (MARATON_CONFIG.enabled) {
+            totalActiveActs += 1;
+            const mb = bestMap[MARATON_CONFIG.id];
+            if (mb && typeof mb.points === 'number') {
+              completed += 1;
+              totalPts += mb.points;
+            }
+          }
+
+          return { completed, totalActiveActs, totalPts };
+        }
+
+        function scoreClass(pts) {
+          if (pts === null || pts === undefined) return 'none';
+          if (pts >= 80) return 'high';
+          if (pts >= 60) return 'mid';
+          return 'low';
+        }
+
+        function tagStyleClass(tag) {
+          const t = String(tag || '').toLowerCase();
+          if (t.includes('difícil') || t.includes('dificil')) return 'tag-hard';
+          if (t.includes('súper') || t.includes('super')) return 'tag-super';
+          if (t.includes('arcade') || t.includes('viborita')) return 'tag-game';
+          return '';
+        }
+
+        function statusLabel(st) {
+          if (st === 'active') return 'Activo';
+          if (st === 'partial') return 'En progreso';
+          return 'Próximamente';
+        }
+
+        // Audio buttons via ND.renderSoundToggle
+        ND.renderSoundToggle('#btn-audio-top');
+        ND.renderSoundToggle('#btn-audio-bar');
 
         function setAuthMode(mode) {
           authMode = mode;
@@ -165,8 +636,8 @@
               await ND.login(alias, email);
             }
             ND.SFX.powerup();
-            await syncServerScores(alias);
-            renderPortal();
+            await syncScoresAndStats();
+            renderHub();
           } catch (err) {
             ND.SFX.wrong();
             authMsg.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
@@ -181,112 +652,334 @@
           ND.logout();
         });
 
-        async function syncServerScores(alias) {
+        async function syncScoresAndStats() {
+          const user = ND.getUser();
+          bestMap = Object.assign({}, ND.getLocalScores());
           try {
             const data = await ND.fetchBoard();
-            const lower = alias.toLowerCase();
-            if (data && data.scores) {
+            if (data && data.stats) {
+              liveStats = {
+                active_now: Number(data.stats.active_now || 0),
+                today: Number(data.stats.today || 0),
+              };
+            }
+            if (user && data && data.scores) {
+              const lower = user.alias.toLowerCase();
               Object.entries(data.scores).forEach(([actId, list]) => {
-                const mine = (list || []).find((row) => row.alias.toLowerCase() === lower);
-                if (mine) ND.setLocalScore(actId, mine);
+                const mine = (list || []).find((row) => String(row.alias || '').toLowerCase() === lower);
+                if (mine) {
+                  ND.setLocalScore(actId, mine);
+                  const prev = bestMap[actId];
+                  if (!prev || mine.points >= prev.points) {
+                    bestMap[actId] = mine;
+                  }
+                }
               });
             }
           } catch {
-            // Keep local scores if offline
+            // Conserva puntajes locales si el tablero no responde
           }
         }
 
-        function scoreClass(pts) {
-          if (pts === null || pts === undefined) return 'none';
-          if (pts >= 80) return 'high';
-          if (pts >= 60) return 'mid';
-          return 'low';
+        function renderMaratonHero() {
+          const best = bestMap[MARATON_CONFIG.id];
+          const hasBest = best && typeof best.points === 'number';
+          const enabled = Boolean(MARATON_CONFIG.enabled);
+          const user = ND.getUser();
+
+          const actionHtml = enabled
+            ? `<a href="${esc(MARATON_CONFIG.url)}" id="btn-play-maraton" class="btn btn-gold" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
+                ${hasBest ? '🏁 Mejorar puntaje' : '🏁 Jugar Maratón'}
+              </a>`
+            : `<button type="button" class="btn btn-ghost" disabled>🔒 Próximamente</button>`;
+
+          maratonHero.innerHTML = `
+            <article class="maraton-hero">
+              <div class="maraton-hero-left">
+                <div class="maraton-eyebrow">
+                  <span class="status-badge ${enabled ? 'status-active' : 'status-soon'}">
+                    ${enabled ? 'DISPONIBLE' : 'PRÓXIMAMENTE'}
+                  </span>
+                  <span style="font-size:0.84rem;color:#E8D595;font-weight:700;">⏱ ${esc(MARATON_CONFIG.time)}</span>
+                  ${!user ? '<span style="font-size:0.8rem;color:rgba(246,242,234,0.75);">· Comparte tu sesión al iniciar</span>' : ''}
+                </div>
+                <h2 class="maraton-title">${esc(MARATON_CONFIG.title)}</h2>
+                <p class="maraton-subtitle">${esc(MARATON_CONFIG.subtitle)}</p>
+                <p class="maraton-desc">${esc(MARATON_CONFIG.desc)}</p>
+              </div>
+              <div class="maraton-hero-right">
+                <div class="maraton-best-box tabular-nums">
+                  ${hasBest ? `Mejor puntaje: ${best.points}/100 pts` : 'Sin puntaje registrado aún'}
+                </div>
+                ${actionHtml}
+              </div>
+            </article>
+          `;
         }
 
-        function renderCatalog() {
-          const localScores = ND.getLocalScores();
-          const modules = window.ND_MODULES || [];
-          let totalActivities = 0;
-          let completedCount = 0;
-          let totalPoints = 0;
+        function renderCourseTabs() {
+          coursesTabs.innerHTML = COURSES.map((course) => {
+            const isSelected = course.id === selectedCourseId;
+            const prog = computeCourseProgress(course);
+            const progText = prog.total > 0
+              ? `${prog.completed}/${prog.total} completadas · ${prog.pts} pts`
+              : 'Módulos en preparación';
 
-          catalogSec.innerHTML = modules
+            return `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${isSelected ? 'true' : 'false'}"
+                class="course-tab ${isSelected ? 'active' : ''}"
+                data-course-id="${esc(course.id)}"
+              >
+                <div class="course-tab-top">
+                  <span class="course-tab-num">Curso ${course.num}</span>
+                  <span class="course-tab-pill ${esc(course.status)}">${esc(statusLabel(course.status))}</span>
+                </div>
+                <div class="course-tab-name">${esc(course.shortName)}</div>
+                <div class="course-tab-stats tabular-nums">${esc(progText)}</div>
+              </button>
+            `;
+          }).join('');
+
+          coursesTabs.querySelectorAll('.course-tab').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              ND.SFX.click();
+              searchQuery = '';
+              saveSelectedCourse(btn.getAttribute('data-course-id'));
+              renderCoursesArea();
+            });
+          });
+        }
+
+        function renderCoursesArea() {
+          renderCourseTabs();
+          const course = COURSES.find((c) => c.id === selectedCourseId) || COURSES[0];
+          const prog = computeCourseProgress(course);
+
+          activeCourseBanner.innerHTML = `
+            <div style="flex:1;min-width:240px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="status-badge status-${esc(course.status)}">${esc(statusLabel(course.status))}</span>
+                <span style="font-size:0.84rem;color:#E8D595;font-weight:700;" class="tabular-nums">
+                  ${prog.total > 0 ? `${prog.completed}/${prog.total} actividades · ${prog.pts} pts` : '0 actividades activas'}
+                </span>
+              </div>
+              <h2 style="margin:0;font-size:1.28rem;color:#FFFFFF;">${esc(course.title)}</h2>
+              <p style="margin:4px 0 0;font-size:0.88rem;color:rgba(246,242,234,0.82);">${esc(course.desc)}</p>
+            </div>
+            <div class="course-search-wrap">
+              <label for="courseSearch" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Buscar módulo o actividad</label>
+              <input
+                type="search"
+                id="courseSearch"
+                class="course-search-input"
+                placeholder="🔍 Buscar módulo o actividad..."
+                value="${esc(searchQuery)}"
+              />
+            </div>
+          `;
+
+          const searchEl = document.getElementById('courseSearch');
+          searchEl.addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            renderModulesGrid(course);
+          });
+
+          renderModulesGrid(course);
+        }
+
+        function renderModulesGrid(course) {
+          const q = searchQuery.trim().toLowerCase();
+          const modules = course.modules || [];
+
+          if (course.status === 'soon' && modules.length === 0) {
+            catalogSec.innerHTML = `
+              <article class="card module-card module-locked" style="grid-column:1 / -1;">
+                <div class="module-header">
+                  <div class="module-head-media">
+                    <div class="mod-thumb-fallback" aria-hidden="true">🔒</div>
+                    <div>
+                      <div class="module-kicker">Curso ${course.num} · Ruta Cisco NetAcad</div>
+                      <h3 class="module-title">${esc(course.title)}</h3>
+                      <p class="module-desc">${esc(course.desc)}</p>
+                    </div>
+                  </div>
+                  <span class="status-badge status-soon">🔒 Próximamente</span>
+                </div>
+                <div class="module-locked-box">
+                  <span>Este curso está reservado en tu ruta de especialización y se habilitará conforme avancemos en el calendario.</span>
+                  <button type="button" class="btn btn-outline btn-sm" disabled>🔒 Próximamente</button>
+                </div>
+              </article>
+            `;
+            return;
+          }
+
+          const filtered = modules.filter((m) => {
+            if (!q) return true;
+            const modMatch = `${m.title} ${m.sub}`.toLowerCase().includes(q);
+            const actMatch = (m.acts || []).some((a) => `${a.name} ${a.desc} ${a.tag}`.toLowerCase().includes(q));
+            return modMatch || actMatch;
+          });
+
+          if (!filtered.length) {
+            catalogSec.innerHTML = `
+              <div class="card module-card" style="grid-column:1 / -1;text-align:center;color:var(--muted);">
+                No se encontraron módulos o actividades que coincidan con "<strong>${esc(searchQuery)}</strong>".
+              </div>
+            `;
+            return;
+          }
+
+          catalogSec.innerHTML = filtered
             .map((mod) => {
-              let modPts = 0;
+              const isLocked = mod.status !== 'active';
+              const acts = mod.acts || [];
               let modDone = 0;
-              const rowsHtml = mod.activities
+              let modPts = 0;
+
+              acts.forEach((a) => {
+                const b = bestMap[a.id];
+                if (b && typeof b.points === 'number') {
+                  modDone++;
+                  modPts += b.points;
+                }
+              });
+
+              const thumbHtml = mod.img
+                ? `<img src="${esc(mod.img)}" alt="" class="mod-thumb" data-fallback-emoji="${esc(mod.emoji || '🛡️')}" />`
+                : `<div class="mod-thumb-fallback" aria-hidden="true">${esc(mod.emoji || '🛡️')}</div>`;
+
+              if (isLocked) {
+                return `
+                  <article class="card module-card module-locked">
+                    <div class="module-header">
+                      <div class="module-head-media">
+                        ${thumbHtml}
+                        <div>
+                          <div class="module-kicker">Curso ${course.num} · En preparación</div>
+                          <h3 class="module-title">${esc(mod.title)}</h3>
+                          <p class="module-desc">${esc(mod.sub)}</p>
+                        </div>
+                      </div>
+                      <span class="status-badge status-soon">🔒 Próximamente</span>
+                    </div>
+                    <div class="module-locked-box">
+                      <span>${acts.length ? `${acts.length} actividades diseñadas en espera de activación.` : 'Módulo en preparación para el siguiente corte.'}</span>
+                      <button type="button" class="btn btn-outline btn-sm" disabled>🔒 Próximamente</button>
+                    </div>
+                  </article>
+                `;
+              }
+
+              const miniAppHtml = mod.appUrl
+                ? `<div class="miniapp-banner">
+                    <div>
+                      <strong style="font-size:0.9rem;color:var(--dg2);">Aplicación interactiva integrada</strong>
+                      <div style="font-size:0.8rem;color:var(--muted);">Acceso directo a la mini-aplicación del módulo</div>
+                    </div>
+                    <a href="${esc(resolveActUrl(course.basePath, mod.appUrl))}" class="btn btn-primary btn-sm" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
+                      ${esc(mod.appLabel || 'Abrir módulo')}
+                    </a>
+                  </div>`
+                : '';
+
+              const visibleActs = q
+                ? acts.filter((a) => `${a.name} ${a.desc} ${a.tag}`.toLowerCase().includes(q) || `${mod.title} ${mod.sub}`.toLowerCase().includes(q))
+                : acts;
+
+              const actsHtml = visibleActs
                 .map((act) => {
-                  totalActivities++;
-                  const best = localScores[act.id];
+                  const best = bestMap[act.id];
                   const hasScore = best && typeof best.points === 'number';
-                  if (hasScore) {
-                    completedCount++;
-                    totalPoints += best.points;
-                    modDone++;
-                    modPts += best.points;
-                  }
                   const ptsLabel = hasScore ? `${best.points}/100 pts` : 'Sin puntaje';
                   const cls = scoreClass(hasScore ? best.points : null);
+                  const fullUrl = resolveActUrl(course.basePath, act.url);
                   return `
-                  <div class="activity-row">
-                    <div class="activity-info">
-                      <div class="activity-title-line">
-                        <span class="activity-title">${esc(act.title)}</span>
-                        <span class="activity-tag ${esc(act.tagClass || '')}">${esc(act.tag)}</span>
+                    <div class="activity-row">
+                      <div class="activity-info">
+                        <div class="activity-title-line">
+                          <span class="activity-title">${esc(act.name)}</span>
+                          <span class="activity-tag ${esc(tagStyleClass(act.tag))}">${esc(act.tag)}</span>
+                        </div>
+                        <div style="font-size:0.82rem;color:var(--muted);margin-top:2px;">${esc(act.desc)}</div>
+                        <div class="activity-meta">
+                          <span>⏱ ${esc(act.time)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span class="score-pill ${cls} tabular-nums">${esc(ptsLabel)}</span>
+                        </div>
                       </div>
-                      <div class="activity-meta">
-                        <span>⏱ ${esc(act.est)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span class="score-pill ${cls} tabular-nums">${esc(ptsLabel)}</span>
-                      </div>
+                      <a href="${esc(fullUrl)}" class="btn ${hasScore ? 'btn-outline' : 'btn-primary'} btn-sm" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
+                        ${hasScore ? 'Mejorar' : 'Jugar'}
+                      </a>
                     </div>
-                    <a href="${esc(act.url)}" class="btn ${hasScore ? 'btn-outline' : 'btn-primary'} btn-sm">
-                      ${hasScore ? 'Mejorar' : 'Jugar'}
-                    </a>
-                  </div>`;
+                  `;
                 })
                 .join('');
 
               return `
-              <article class="card module-card">
-                <div class="module-header">
-                  <div>
-                    <div class="module-kicker">Cisco NetAcad · INFOTEC</div>
-                    <h2 class="module-title">${esc(mod.title)}</h2>
-                    <p class="module-desc">${esc(mod.desc)}</p>
+                <article class="card module-card">
+                  <div class="module-header">
+                    <div class="module-head-media">
+                      ${thumbHtml}
+                      <div>
+                        <div class="module-kicker">Curso ${course.num} · ${esc(course.shortName)}</div>
+                        <h3 class="module-title">${esc(mod.title)}</h3>
+                        <p class="module-desc">${esc(mod.sub)}</p>
+                      </div>
+                    </div>
+                    <div class="module-score-summary tabular-nums">${modDone}/${acts.length} · ${modPts} pts</div>
                   </div>
-                  <div class="module-score-summary tabular-nums">${modDone}/${mod.activities.length} · ${modPts} pts</div>
-                </div>
-                <div class="activity-list">${rowsHtml}</div>
-              </article>`;
+                  ${miniAppHtml}
+                  <div class="activity-list">${actsHtml}</div>
+                </article>
+              `;
             })
             .join('');
 
-          document.getElementById('ub-progress').textContent = `${completedCount}/${totalActivities} completadas · ${totalPoints} pts`;
-          const pct = totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0;
-          document.getElementById('ub-bar').style.width = `${pct}%`;
+          // Enlaza fallback automático de imágenes con ND.imgFallback
+          catalogSec.querySelectorAll('img.mod-thumb').forEach((img) => {
+            const emoji = img.getAttribute('data-fallback-emoji') || '🛡️';
+            img.addEventListener('error', () => ND.imgFallback(img, emoji));
+            if (img.complete && img.naturalWidth === 0) {
+              ND.imgFallback(img, emoji);
+            }
+          });
         }
 
-        function renderPortal() {
+        function renderUserBar() {
           const user = ND.getUser();
           if (!user) {
             authSec.hidden = false;
             userBar.hidden = true;
-            catalogSec.hidden = true;
             return;
           }
           authSec.hidden = true;
           userBar.hidden = false;
-          catalogSec.hidden = false;
           document.getElementById('ub-alias').textContent = user.alias;
-          renderCatalog();
+          document.getElementById('ub-live-text').textContent = `En vivo · ${liveStats.active_now} activos · ${liveStats.today} hoy`;
+
+          const globalProg = computeGlobalProgress();
+          document.getElementById('ub-progress').textContent =
+            `${globalProg.completed}/${globalProg.totalActiveActs} completadas · ${globalProg.totalPts} pts`;
+          const pct = globalProg.totalActiveActs > 0
+            ? Math.round((globalProg.completed / globalProg.totalActiveActs) * 100)
+            : 0;
+          document.getElementById('ub-bar').style.width = `${pct}%`;
         }
 
-        const existingUser = ND.getUser();
-        renderPortal();
-        if (existingUser) {
-          syncServerScores(existingUser.alias).then(renderCatalog);
+        function renderHub() {
+          renderUserBar();
+          renderMaratonHero();
+          renderCoursesArea();
         }
+
+        // Inicialización inmediata + sincronización en vivo con save_score.php
+        bestMap = Object.assign({}, ND.getLocalScores());
+        renderHub();
+        syncScoresAndStats().then(renderHub);
       })();
     </script>
   </body>

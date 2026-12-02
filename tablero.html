@@ -123,7 +123,9 @@
         });
 
         function buildTitleMap() {
-          const map = {};
+          const map = {
+            maraton_ciber: '🏁 Gran Maratón de Ciberseguridad',
+          };
           (window.ND_MODULES || []).forEach((m) => {
             m.activities.forEach((a) => {
               map[a.id] = a.title;
@@ -246,7 +248,21 @@
 
           const modsWrap = document.getElementById('modules-accordions');
           const scoresMap = data.scores || {};
-          modsWrap.innerHTML = (window.ND_MODULES || [])
+          const boardModules = (window.ND_MODULES || []).concat([
+            {
+              id: 'maraton_integrador',
+              title: '🏁 Gran Maratón de Ciberseguridad (Competencia en Vivo)',
+              activities: [
+                {
+                  id: 'maraton_ciber',
+                  title: 'Gran Maratón de Ciberseguridad',
+                  tag: 'Maratón en vivo',
+                  tagClass: 'tag-arcade',
+                },
+              ],
+            },
+          ]);
+          modsWrap.innerHTML = boardModules
             .map((mod) => {
               const isModOpen = openMods.has(mod.id);
               const actsHtml = mod.activities
@@ -307,7 +323,7 @@
               <details class="accordion-mod" data-mod-id="${esc(mod.id)}" ${isModOpen ? 'open' : ''}>
                 <summary>
                   <span>${esc(mod.title)}</span>
-                  <span style="font-size:0.84rem;color:var(--muted);">${mod.activities.length} actividades</span>
+                  <span style="font-size:0.84rem;color:var(--muted);">${mod.activities.length} actividad${mod.activities.length === 1 ? '' : 'es'}</span>
                 </summary>
                 <div class="accordion-mod-body">${actsHtml}</div>
               </details>`;

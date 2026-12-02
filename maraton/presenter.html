@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maratón · Panel del Instructor</title>
+<style>
+  :root{
+    --bg:#061b18;--surface:#0c2924;--card:#ffffff;--accent:#00e5a3;--gold:#f5b82e;
+    --danger:#e63956;--warn:#ff9f1c;--text:#eef7f4;--muted:#93bfb2;
+    --optA:#e63956;--optB:#1d84e5;--optC:#e09f1f;--optD:#0ea874;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:radial-gradient(circle at top right, #12483c 0%, var(--bg) 68%);
+    color:var(--text);min-height:100vh;padding:.9rem;overflow-x:hidden;
+  }
+  .wrap{max-width:1280px;margin:0 auto;position:relative;z-index:2}
+
+  .setup-box{
+    max-width:520px;margin:4rem auto;background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:2rem;
+    backdrop-filter:blur(12px);box-shadow:0 20px 50px rgba(0,0,0,.4);
+  }
+  .setup-box h1{font-size:1.7rem;margin-bottom:.4rem}
+  .setup-box p{color:var(--muted);font-size:.92rem;margin-bottom:1.4rem}
+  .cfg-grid{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin-bottom:1.3rem}
+  .field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.35rem;font-weight:600}
+  .field select{
+    width:100%;padding:.65rem;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+    background:#09221e;color:#fff;font-size:.95rem;
+  }
+  .btn-primary{
+    width:100%;padding:.85rem 1.2rem;border:none;border-radius:12px;cursor:pointer;
+    background:linear-gradient(135deg,var(--gold),#e09f1f);color:#1f1604;
+    font-size:1.05rem;font-weight:800;box-shadow:0 8px 24px rgba(245,184,46,.3);
+  }
+
+  .topbar{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+    border-radius:16px;padding:.75rem 1rem;margin-bottom:.9rem;
+  }
+  .brand{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+  .room-pill{
+    display:inline-flex;align-items:center;gap:.5rem;background:#041411;
+    border:1px solid rgba(245,184,46,.45);padding:.35rem .8rem;border-radius:10px;
+  }
+  .room-pill span{font-size:.75rem;color:var(--muted);text-transform:uppercase}
+  .room-pill strong{font-size:1.3rem;color:var(--gold);letter-spacing:.12em}
+  .stat-pill{
+    background:rgba(0,229,163,.12);border:1px solid rgba(0,229,163,.3);
+    color:var(--accent);padding:.35rem .75rem;border-radius:999px;font-size:.85rem;font-weight:700;
+  }
+  .status-pill{
+    padding:.35rem .75rem;border-radius:999px;font-size:.82rem;font-weight:700;
+    background:rgba(255,255,255,.12);color:#fff;
+  }
+  .controls{display:flex;flex-wrap:wrap;gap:.45rem}
+  .btn{
+    border:none;border-radius:10px;padding:.55rem .9rem;font-weight:700;font-size:.88rem;
+    cursor:pointer;transition:transform .12s, opacity .15s;display:inline-flex;align-items:center;gap:.35rem;text-decoration:none;
+  }
+  .btn:hover{transform:translateY(-1px)}
+  .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  .btn-gold{background:var(--gold);color:#1f1604}
+  .btn-accent{background:var(--accent);color:#04241a}
+  .btn-light{background:rgba(255,255,255,.14);color:#fff}
+  .btn-danger{background:var(--danger);color:#fff}
+
+  .invite-bar{
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;
+    background:rgba(0,229,163,.08);border:1px dashed rgba(0,229,163,.35);
+    border-radius:12px;padding:.55rem .9rem;margin-bottom:.9rem;font-size:.88rem;
+  }
+  .invite-url{color:var(--accent);font-family:monospace;word-break:break-all}
+
+  .grid{display:grid;grid-template-columns:1.08fr .92fr;gap:1rem;align-items:start}
+  @media(max-width:960px){.grid{grid-template-columns:1fr}}
+
+  .panel{
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);
+    border-radius:18px;padding:1rem;
+  }
+  .timer-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem}
+  .round-tag{font-size:.85rem;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:.05em}
+  .timer-num{font-size:2.3rem;font-weight:900;font-variant-numeric:tabular-nums;color:var(--accent);line-height:1}
+  .timer-num.warn{color:var(--warn)}
+  .timer-num.crit{color:var(--danger);animation:pulse .6s infinite alternate}
+  @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.08)}}
+  .progress-track{height:10px;background:rgba(255,255,255,.1);border-radius:999px;overflow:hidden;margin-bottom:1rem}
+  .progress-fill{height:100%;width:100%;background:linear-gradient(90deg,var(--accent),var(--gold));transition:width .18s linear}
+
+  .card-white{
+    background:var(--card);color:#182420;border-radius:14px;padding:1.2rem;
+    box-shadow:0 12px 30px rgba(0,0,0,.22);
+  }
+  .q-text{font-size:1.25rem;font-weight:800;line-height:1.35;margin-bottom:1rem;color:#0b2d23}
+  .opts-grid{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}
+  @media(max-width:600px){.opts-grid{grid-template-columns:1fr}}
+  .opt-tile{
+    position:relative;border-radius:12px;padding:.75rem .85rem;border:2px solid #e3ebe8;
+    background:#f8fbfa;display:flex;flex-direction:column;gap:.35rem;transition:all .25s;
+  }
+  .opt-top{display:flex;align-items:flex-start;gap:.55rem;font-weight:700;font-size:.96rem}
+  .opt-badge{
+    flex-shrink:0;width:26px;height:26px;border-radius:7px;color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:800;
+  }
+  .b0{background:var(--optA)} .b1{background:var(--optB)} .b2{background:var(--optC)} .b3{background:var(--optD)}
+  .opt-tile.is-correct{border-color:#0ea874;background:#e6fbf3;box-shadow:0 0 0 3px rgba(14,168,116,.18)}
+  .opt-tile.is-dim{opacity:.52}
+  .opt-stat{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:#4a635b;margin-top:.2rem}
+  .opt-stat-bar{flex:1;height:6px;background:#dfe8e5;border-radius:999px;overflow:hidden}
+  .opt-stat-fill{height:100%;background:#0b3d2e;border-radius:999px;transition:width .4s ease}
+
+  .why-box{
+    margin-top:1rem;padding:.85rem 1rem;border-radius:12px;background:#fff9eb;
+    border-left:5px solid var(--gold);color:#3a2d0b;font-size:.94rem;line-height:1.45;
+  }
+  .waiting-stage{text-align:center;padding:2.5rem 1rem;color:#3c574f}
+  .waiting-stage h3{font-size:1.2rem;color:#0b3d2e;margin-bottom:.4rem}
+
+  .track-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem}
+  .track-header h3{font-size:1.05rem;display:flex;align-items:center;gap:.4rem}
+  .goal-tag{font-size:.8rem;color:var(--gold);font-weight:700}
+  .lanes{display:flex;flex-direction:column;gap:.55rem;max-height:520px;overflow-y:auto;padding-right:.2rem}
+  .lane{
+    background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.08);
+    border-radius:12px;padding:.55rem .75rem;transition:transform .25s ease;
+  }
+  .lane.leader{border-color:rgba(245,184,46,.55);background:rgba(245,184,46,.08)}
+  .lane-top{display:flex;justify-content:space-between;align-items:center;font-size:.86rem;margin-bottom:.38rem;gap:.4rem}
+  .lane-player{display:flex;align-items:center;gap:.4rem;font-weight:700;min-width:0}
+  .lane-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:165px}
+  .lane-badges{display:flex;align-items:center;gap:.35rem;flex-shrink:0;font-size:.78rem}
+  .answered-check{background:rgba(0,229,163,.2);color:var(--accent);padding:.1rem .4rem;border-radius:6px;font-weight:800}
+  .streak-tag{background:rgba(255,159,28,.22);color:#ffbe55;padding:.1rem .4rem;border-radius:6px;font-weight:800}
+  .kick-btn{background:none;border:none;color:#8faea4;cursor:pointer;font-size:.8rem;padding:0 .2rem}
+  .kick-btn:hover{color:var(--danger)}
+  .track-rail{position:relative;height:14px;background:rgba(255,255,255,.1);border-radius:999px;overflow:visible}
+  .track-fill{
+    height:100%;border-radius:999px;
+    background:linear-gradient(90deg,#0ea874,var(--accent),var(--gold));
+    transition:width .55s cubic-bezier(.22,1,.36,1);min-width:6px;
+  }
+  .runner-dot{
+    position:absolute;top:50%;transform:translate(-50%,-50%);font-size:1.15rem;
+    transition:left .55s cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 2px 4px rgba(0,0,0,.5));
+  }
+  .finish-flag{position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:.85rem;opacity:.85}
+
+  .goal-alert{
+    background:linear-gradient(135deg, rgba(245,184,46,.2), rgba(0,229,163,.18));
+    border:1px solid var(--gold);border-radius:14px;padding:.8rem 1rem;margin-bottom:.9rem;
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;
+  }
+  .podium-overlay{
+    background:rgba(6,27,24,.92);border:2px solid var(--gold);border-radius:20px;
+    padding:1.8rem 1.2rem;text-align:center;margin-bottom:1rem;
+    box-shadow:0 20px 60px rgba(0,0,0,.6);
+  }
+  .podium-title{font-size:1.8rem;font-weight:900;color:var(--gold);margin-bottom:.3rem}
+  .podium-sub{color:var(--muted);margin-bottom:1.4rem}
+  .podium-cols{display:flex;justify-content:center;align-items:flex-end;gap:1rem;flex-wrap:wrap;margin-bottom:1.2rem}
+  .p-step{
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);
+    border-radius:16px;padding:1rem;min-width:155px;
+  }
+  .p-step.first{
+    background:linear-gradient(180deg, rgba(245,184,46,.28), rgba(245,184,46,.08));
+    border-color:var(--gold);transform:scale(1.06);
+  }
+  .p-medal{font-size:2rem}
+  .p-ava{font-size:2.2rem;margin:.2rem 0}
+  .p-name{font-weight:800;font-size:1.05rem}
+  .p-pts{color:var(--accent);font-weight:800;margin-top:.2rem}
+  canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+<div class="wrap">
+  <div id="setup" class="setup-box">
+    <h1>🛡️ Maratón · Panel del Instructor</h1>
+    <p>Configura la carrera y genera un código de sala para tus estudiantes.</p>
+    <div class="cfg-grid">
+      <div class="field">
+        <label>Meta del Maratón</label>
+        <select id="cfgGoal">
+          <option value="15">15 casillas (Express)</option>
+          <option value="25" selected>25 casillas (Estándar)</option>
+          <option value="40">40 casillas (Largo)</option>
+          <option value="0">Sin límite (Manual)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Tiempo por pregunta</label>
+        <select id="cfgDuration">
+          <option value="30">30 segundos</option>
+          <option value="45" selected>45 segundos</option>
+          <option value="60">60 segundos</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn-primary" onclick="createRoom()">🚀 Crear Sala en Vivo</button>
+    <div style="margin-top:1rem;text-align:center;">
+      <a href="../index.html" style="color:var(--muted);text-decoration:none;font-size:.88rem;">← Volver al Hub Maestro</a>
+    </div>
+  </div>
+
+  <div id="game" style="display:none">
+    <div class="topbar">
+      <div class="brand">
+        <div class="room-pill"><span>SALA</span><strong id="roomCode">------</strong></div>
+        <span class="stat-pill" id="playerCount">👥 0 jugadores</span>
+        <span class="stat-pill" id="answerCount">📩 0/0</span>
+        <span class="status-pill" id="statusBadge">Esperando</span>
+      </div>
+      <div class="controls">
+        <button class="btn btn-gold" id="btnNext" onclick="handleNext()">▶ Iniciar Ronda</button>
+        <button class="btn btn-light" id="btnPause" onclick="togglePause()" disabled>⏸ Pausar</button>
+        <button class="btn btn-accent" id="btnResolve" onclick="resolveCard()" disabled>⚡ Resolver ya</button>
+        <button class="btn btn-danger" id="btnFinish" onclick="finishGame()">🏁 Terminar</button>
+        <button class="btn btn-light" onclick="resetGame()">🔄 Reiniciar</button>
+        <button class="btn btn-light" id="btnSound" onclick="toggleSound()">🔊</button>
+        <button class="btn btn-light" onclick="newRoom()" title="Salir de esta sala">🚪 Nueva sala</button>
+        <a class="btn btn-light" href="../index.html">← Hub</a>
+      </div>
+    </div>
+
+    <div class="invite-bar">
+      <div>🔗 Comparte este enlace con tus jugadores: <span class="invite-url" id="inviteUrl"></span></div>
+      <button class="btn btn-light" onclick="copyInvite(this)">📋 Copiar enlace</button>
+    </div>
+
+    <div id="goalAlert" class="goal-alert" style="display:none"></div>
+    <div id="podiumArea" style="display:none"></div>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="timer-head">
+          <span class="round-tag" id="roundTag">Listo para arrancar</span>
+          <span class="timer-num" id="timer">--</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="timerBar" style="width:100%"></div></div>
+        <div class="card-white" id="cardBox">
+          <div class="waiting-stage">
+            <h3>Esperando jugadores en el lobby</h3>
+            <p>Cuando estén listos, presiona <b>"▶ Iniciar Ronda"</b> para lanzar la primera pregunta.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="track-header">
+          <h3>🏁 Pista del Maratón</h3>
+          <span class="goal-tag" id="goalLabel">Meta: 25 pts</span>
+        </div>
+        <div class="lanes" id="lanes"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="cards.js"></script>
+<script>
+const FALLBACK_CARDS = [
+  {q:"¿Cuál es la forma más efectiva de proteger una cuenta además de usar una contraseña fuerte?",opts:["Cambiar el fondo de pantalla","Activar autenticación multifactor (MFA)","Usar el mismo correo en todo","Guardar la clave en un post-it"],correct:1,why:"MFA añade una segunda capa de verificación que bloquea el 99% de ataques automatizados de robo de credenciales."},
+  {q:"Recibes un correo urgente de tu banco pidiendo verificar tu cuenta en un enlace extraño. ¿Qué es?",opts:["Phishing","Backup automático","Cifrado extremo","Firewall"],correct:0,why:"El phishing suplanta entidades legítimas usando urgencia para robar tus datos en sitios falsos."},
+  {q:"¿Qué significa el candado HTTPS en la barra del navegador?",opts:["Que el sitio no tiene virus","Que la comunicación viaja cifrada","Que es una página del gobierno","Que no usa cookies"],correct:1,why:"HTTPS cifra el tráfico entre tu dispositivo y el servidor para evitar interceptación, aunque un sitio malicioso también puede tener HTTPS."}
+];
+
+let room = localStorage.getItem('maraton_presenter_room') || '';
+let state = null;
+let usedQuestions = [];
+let localDeadline = 0;
+let lastResolvedRound = -1;
+let soundEnabled = true;
+let pollTimer = null;
+let lastTickSec = -1;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+let audioCtx = null;
+function playTone(type){
+  if(!soundEnabled) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const beep = (freq, dur, delay=0, wave='sine', vol=0.12) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = wave; o.frequency.setValueAtTime(freq, now + delay);
+      g.gain.setValueAtTime(vol, now + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(now + delay); o.stop(now + delay + dur);
+    };
+    if(type==='tick') beep(880, 0.06, 0, 'triangle', 0.06);
+    if(type==='resolve') { beep(523, 0.12, 0); beep(659, 0.12, 0.1); beep(784, 0.22, 0.2); }
+    if(type==='win') { beep(523,0.12,0); beep(659,0.12,0.12); beep(784,0.12,0.24); beep(1046,0.35,0.36); }
+  }catch(e){}
+}
+
+function toggleSound(){
+  soundEnabled = !soundEnabled;
+  document.getElementById('btnSound').textContent = soundEnabled ? '🔊' : '🔇';
+}
+
+function getPool(){
+  return (window.ALL_CARDS && window.ALL_CARDS.length) ? window.ALL_CARDS : FALLBACK_CARDS;
+}
+
+async function api(body){
+  const r = await fetch('api.php', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...body, role:'presenter'})
+  });
+  return r.json();
+}
+
+async function createRoom(){
+  const goal = parseInt(document.getElementById('cfgGoal').value, 10);
+  const duration = parseInt(document.getElementById('cfgDuration').value, 10);
+  const j = await api({action:'create', goal, duration});
+  if(j.ok){
+    room = j.room;
+    usedQuestions = [];
+    localStorage.setItem('maraton_presenter_room', room);
+    localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
+    enterRoomUI(j.state);
+  }
+}
+
+function enterRoomUI(initialState){
+  state = initialState;
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display = 'block';
+  document.getElementById('roomCode').textContent = room;
+  const invite = new URL('player.html?room=' + room, location.href).href;
+  document.getElementById('inviteUrl').textContent = invite;
+  renderAll();
+  startPolling();
+}
+
+function copyInvite(btn){
+  const url = document.getElementById('inviteUrl').textContent;
+  navigator.clipboard?.writeText(url);
+  const old = btn.textContent;
+  btn.textContent = '✓ ¡Copiado!';
+  setTimeout(()=> btn.textContent = old, 1500);
+}
+
+function newRoom(){
+  clearTimeout(pollTimer);
+  localStorage.removeItem('maraton_presenter_room');
+  room = ''; state = null;
+  document.getElementById('game').style.display = 'none';
+  document.getElementById('setup').style.display = 'block';
+}
+
+(async function restore(){
+  if(!room) return;
+  try{
+    usedQuestions = JSON.parse(localStorage.getItem('maraton_used_' + room) || '[]');
+    const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&t=${Date.now()}`);
+    const j = await r.json();
+    if(j.ok) enterRoomUI(j.state);
+    else localStorage.removeItem('maraton_presenter_room');
+  }catch(e){}
+})();
+
+async function poll(){
+  if(!room) return;
+  try{
+    const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&t=${Date.now()}`);
+    const j = await r.json();
+    if(j.ok){
+      state = j.state;
+      if(state.status === 'playing'){
+        localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
+      }
+      renderAll();
+
+      const total = Object.keys(state.players || {}).length;
+      const answered = (state.answeredIds || []).length;
+      if(total > 0 && answered >= total && state.status === 'playing' && state.currentCard && lastResolvedRound !== state.roundId){
+        resolveCard();
+      }
+    }
+  }catch(e){}
+  pollTimer = setTimeout(poll, 850);
+}
+
+function startPolling(){
+  clearTimeout(pollTimer);
+  poll();
+}
+
+setInterval(()=>{
+  if(!state) return;
+  const duration = Number(state.duration || 45);
+  let rem = 0;
+
+  if(state.status === 'playing' && state.currentCard){
+    rem = Math.max(0, (localDeadline - performance.now()) / 1000);
+    const sec = Math.ceil(rem);
+    const timerEl = document.getElementById('timer');
+    timerEl.textContent = sec;
+    timerEl.className = 'timer-num' + (sec <= 5 ? ' crit' : sec <= 12 ? ' warn' : '');
+    document.getElementById('timerBar').style.width = Math.max(0, Math.min(100, (rem / duration) * 100)) + '%';
+
+    if(sec <= 5 && sec > 0 && sec !== lastTickSec){
+      lastTickSec = sec;
+      playTone('tick');
+    }
+    if(rem <= 0 && lastResolvedRound !== state.roundId){
+      resolveCard();
+    }
+  } else if(state.status === 'paused'){
+    rem = Number(state.remaining || 0);
+    document.getElementById('timer').textContent = Math.ceil(rem) + ' ⏸';
+    document.getElementById('timer').className = 'timer-num warn';
+    document.getElementById('timerBar').style.width = Math.max(0, Math.min(100, (rem / duration) * 100)) + '%';
+  }
+}, 120);
+
+function renderAll(){
+  if(!state) return;
+  const players = Object.values(state.players || {});
+  const total = players.length;
+  const answered = (state.answeredIds || []).length;
+
+  document.getElementById('playerCount').textContent = `👥 ${total} jugador${total===1?'':'es'}`;
+  document.getElementById('answerCount').textContent = `📩 ${answered}/${total}`;
+  document.getElementById('goalLabel').textContent = state.goal > 0 ? `Meta: ${state.goal} casillas` : 'Meta libre';
+
+  const statusMap = {
+    waiting: '⏳ En lobby',
+    playing: '🟢 En vivo',
+    paused: '⏸ Pausado',
+    resolved: '✅ Ronda resuelta',
+    finished: '🏁 Finalizado'
+  };
+  document.getElementById('statusBadge').textContent = statusMap[state.status] || state.status;
+
+  const btnNext = document.getElementById('btnNext');
+  const btnPause = document.getElementById('btnPause');
+  const btnResolve = document.getElementById('btnResolve');
+  const btnFinish = document.getElementById('btnFinish');
+
+  btnNext.disabled = state.status === 'finished';
+  btnNext.textContent = !state.currentCard ? '▶ Iniciar Ronda' : (state.status === 'playing' ? '⏭ Saltar y Siguiente' : '▶ Siguiente Pregunta');
+  btnPause.disabled = !(state.status === 'playing' || state.status === 'paused') || !state.currentCard;
+  btnPause.textContent = state.status === 'paused' ? '▶ Reanudar' : '⏸ Pausar';
+  btnResolve.disabled = state.status !== 'playing' || !state.currentCard;
+  btnFinish.disabled = state.status === 'finished';
+
+  renderTrack(players);
+  renderCard();
+  renderWinnerState(players);
+}
+
+function renderTrack(players){
+  const cont = document.getElementById('lanes');
+  const sorted = [...players].sort((a,b)=> b.pos - a.pos || b.score - a.score);
+  const goal = Number(state.goal || 0);
+  const maxPos = Math.max(1, ...sorted.map(p=>p.pos), goal || 20);
+  const answeredSet = new Set(state.answeredIds || []);
+
+  if(!sorted.length){
+    cont.innerHTML = '<div style="text-align:center;color:#93bfb2;padding:2rem .5rem">Aún no hay jugadores conectados.<br>Comparte el código <b>'+esc(room)+'</b>.</div>';
+    return;
+  }
+
+  cont.innerHTML = sorted.map((p, idx)=>{
+    const pct = goal > 0 ? Math.min(100, (p.pos / goal) * 100) : Math.min(100, (p.pos / maxPos) * 100);
+    const medal = idx===0?'🥇 ':idx===1?'🥈 ':idx===2?'🥉 ':'';
+    const hasAnswered = state.status === 'playing' && answeredSet.has(p.id);
+    const streakHtml = p.streak >= 2 ? `<span class="streak-tag">🔥 x${p.streak}</span>` : '';
+    const checkHtml = hasAnswered ? `<span class="answered-check">✓</span>` : '';
+    return `
+      <div class="lane ${idx===0 && p.pos>0 ? 'leader':''}">
+        <div class="lane-top">
+          <div class="lane-player">
+            <span>${medal}${esc(p.emoji)}</span>
+            <span class="lane-name">${esc(p.name)}</span>
+          </div>
+          <div class="lane-badges">
+            ${checkHtml}${streakHtml}
+            <b>${p.pos}${goal>0?'/'+goal:''} pts</b>
+            <button class="kick-btn" title="Expulsar jugador" onclick="kickPlayer('${esc(p.id)}')">✕</button>
+          </div>
+        </div>
+        <div class="track-rail">
+          <div class="track-fill" style="width:${Math.max(3, pct)}%"></div>
+          <span class="runner-dot" style="left:${Math.max(3, Math.min(97, pct))}%">${esc(p.emoji)}</span>
+          ${goal>0?'<span class="finish-flag">🏁</span>':''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderCard(){
+  const box = document.getElementById('cardBox');
+  const tag = document.getElementById('roundTag');
+  const timerEl = document.getElementById('timer');
+
+  if(state.status === 'waiting' || !state.currentCard){
+    tag.textContent = 'Sala lista';
+    timerEl.textContent = '--';
+    timerEl.className = 'timer-num';
+    document.getElementById('timerBar').style.width = '100%';
+    box.innerHTML = `<div class="waiting-stage"><h3>Esperando para iniciar</h3><p>Presiona <b>"▶ Iniciar Ronda"</b> para mostrar la siguiente tarjeta.</p></div>`;
+    return;
+  }
+
+  const c = state.currentCard;
+  tag.textContent = `Pregunta #${state.roundId || 1}`;
+  if(state.status === 'resolved'){
+    timerEl.textContent = '✓';
+    timerEl.className = 'timer-num';
+    document.getElementById('timerBar').style.width = '0%';
+  } else if(state.status === 'finished'){
+    timerEl.textContent = 'FIN';
+    timerEl.className = 'timer-num';
+    document.getElementById('timerBar').style.width = '0%';
+  }
+
+  const showResult = state.status === 'resolved' || state.status === 'finished';
+  const stats = state.lastStats || [];
+  const totalVotes = stats.reduce((a,b)=>a+b, 0) || 1;
+  const letters = ['A','B','C','D'];
+
+  const optsHtml = c.opts.map((o, i)=>{
+    const isRight = i === Number(c.correct);
+    const cls = showResult ? (isRight ? 'is-correct' : 'is-dim') : '';
+    const count = stats[i] || 0;
+    const pct = Math.round((count / totalVotes) * 100);
+    return `
+      <div class="opt-tile ${cls}">
+        <div class="opt-top">
+          <span class="opt-badge b${i}">${letters[i]}</span>
+          <span>${esc(o)}</span>
+        </div>
+        ${showResult ? `
+          <div class="opt-stat">
+            <div class="opt-stat-bar"><div class="opt-stat-fill" style="width:${pct}%"></div></div>
+            <span>${count} (${pct}%)</span>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+
+  const whyHtml = showResult && c.why ? `<div class="why-box"><b>💡 Respuesta correcta (${letters[c.correct]}):</b> ${esc(c.why)}</div>` : '';
+  box.innerHTML = `<div class="q-text">${esc(c.q)}</div><div class="opts-grid">${optsHtml}</div>${whyHtml}`;
+}
+
+function renderWinnerState(players){
+  const goalAlert = document.getElementById('goalAlert');
+  const podiumArea = document.getElementById('podiumArea');
+  const sorted = [...players].sort((a,b)=> b.pos - a.pos || b.score - a.score);
+  const goal = Number(state.goal || 0);
+
+  if(goal > 0 && state.status !== 'finished'){
+    const finishers = sorted.filter(p => p.pos >= goal);
+    if(finishers.length){
+      goalAlert.style.display = 'flex';
+      goalAlert.innerHTML = `<div>🎉 <b>${esc(finishers[0].emoji)} ${esc(finishers[0].name)}</b> cruzó la meta (${goal} casillas)!</div>
+        <button class="btn btn-gold" onclick="finishGame()">🏆 Celebrar y Terminar Partida</button>`;
+    } else {
+      goalAlert.style.display = 'none';
+    }
+  } else {
+    goalAlert.style.display = 'none';
+  }
+
+  if(state.status === 'finished'){
+    podiumArea.style.display = 'block';
+    const top3 = sorted.slice(0, 3);
+    const medals = ['🥇','🥈','🥉'];
+    podiumArea.innerHTML = `
+      <div class="podium-overlay">
+        <div class="podium-title">🏆 ¡Maratón Finalizado!</div>
+        <div class="podium-sub">Todos los jugadores ya están viendo el podio final en sus pantallas.</div>
+        <div class="podium-cols">
+          ${top3.map((p,i)=>`
+            <div class="p-step ${i===0?'first':''}">
+              <div class="p-medal">${medals[i]}</div>
+              <div class="p-ava">${esc(p.emoji)}</div>
+              <div class="p-name">${esc(p.name)}</div>
+              <div class="p-pts">${p.pos} pts · ${p.correctCount||0} aciertos</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+  } else {
+    podiumArea.style.display = 'none';
+  }
+}
+
+async function handleNext(){
+  const pool = getPool();
+  let available = pool.filter(c => !usedQuestions.includes(c.q));
+  if(!available.length){
+    usedQuestions = [];
+    available = [...pool];
+  }
+  const card = available[Math.floor(Math.random() * available.length)];
+  usedQuestions.push(card.q);
+  localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
+  lastTickSec = -1;
+
+  const j = await api({action:'setCard', room, card});
+  if(j.ok){
+    state = j.state;
+    localDeadline = performance.now() + (Number(state.remaining || state.duration || 45) * 1000);
+    renderAll();
+  }
+}
+
+async function resolveCard(){
+  if(!state || !state.currentCard || lastResolvedRound === state.roundId) return;
+  lastResolvedRound = state.roundId;
+  const j = await api({action:'resolve', room, correct: state.currentCard.correct});
+  if(j.ok){
+    state = j.state;
+    playTone('resolve');
+    renderAll();
+  }
+}
+
+async function togglePause(){
+  const j = await api({action:'pause', room});
+  if(j.ok){
+    state = j.state;
+    if(state.status === 'playing'){
+      localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
+    }
+    renderAll();
+  }
+}
+
+async function finishGame(){
+  const j = await api({action:'finish', room});
+  if(j.ok){
+    state = j.state;
+    playTone('win');
+    launchConfetti();
+    renderAll();
+  }
+}
+
+async function resetGame(){
+  usedQuestions = [];
+  lastResolvedRound = -1;
+  localStorage.setItem('maraton_used_' + room, JSON.stringify([]));
+  const j = await api({action:'reset', room});
+  if(j.ok){
+    state = j.state;
+    renderAll();
+  }
+}
+
+async function kickPlayer(pid){
+  const j = await api({action:'kick', room, playerId: pid});
+  if(j.ok){ state = j.state; renderAll(); }
+}
+
+function launchConfetti(){
+  const canvas = document.getElementById('confetti');
+  const ctx = canvas.getContext('2d');
+  canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+  const colors = ['#00e5a3','#f5b82e','#e63956','#1d84e5','#ffffff'];
+  const pieces = Array.from({length:120}, ()=>({
+    x: Math.random()*canvas.width, y: -20 - Math.random()*200,
+    w: 7+Math.random()*6, h: 10+Math.random()*8,
+    vx: (Math.random()-0.5)*4, vy: 2.5+Math.random()*4,
+    rot: Math.random()*360, vr: (Math.random()-0.5)*8,
+    c: colors[Math.floor(Math.random()*colors.length)]
+  }));
+  let frames = 0;
+  function step(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    pieces.forEach(p=>{
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot*Math.PI/180);
+      ctx.fillStyle = p.c; ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h); ctx.restore();
+    });
+    if(++frames < 190) requestAnimationFrame(step);
+    else ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  step();
+}
+</script>
+</body>
+</html>

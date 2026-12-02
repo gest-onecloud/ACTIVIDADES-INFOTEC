@@ -31,6 +31,15 @@ export default defineConfig(() => {
               fs.cpSync(srcPath, destPath, {recursive: true, force: true});
             }
           }
+          const maratonFiles = ['maraton/cards.js', 'maraton/api.php'];
+          for (const relFile of maratonFiles) {
+            const srcFile = path.resolve(__dirname, relFile);
+            const destFile = path.resolve(distDir, relFile);
+            if (fs.existsSync(distDir) && fs.existsSync(srcFile)) {
+              fs.mkdirSync(path.dirname(destFile), {recursive: true});
+              fs.cpSync(srcFile, destFile, {force: true});
+            }
+          }
         },
       },
     ],
@@ -42,6 +51,9 @@ export default defineConfig(() => {
           actividad: path.resolve(__dirname, 'actividad.html'),
           m2_arcade: path.resolve(__dirname, 'm2_arcade.html'),
           m6_viborita: path.resolve(__dirname, 'm6_viborita.html'),
+          maraton_index: path.resolve(__dirname, 'maraton/index.html'),
+          maraton_player: path.resolve(__dirname, 'maraton/player.html'),
+          maraton_presenter: path.resolve(__dirname, 'maraton/presenter.html'),
         },
       },
     },

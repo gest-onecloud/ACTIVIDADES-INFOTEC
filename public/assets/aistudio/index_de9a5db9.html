@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maratón de Ciberseguridad</title>
+<style>
+  :root{
+    --bg1:#061a17;--bg2:#0b3d2e;--accent:#00e5a3;--gold:#f5b82e;--text:#f0f7f4;--muted:#9ec4b8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:radial-gradient(circle at 20% 20%, #114b39 0%, var(--bg1) 70%);
+    color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.2rem;
+  }
+  .shell{
+    width:100%;max-width:520px;background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:2.2rem 1.8rem;
+    backdrop-filter:blur(12px);box-shadow:0 24px 60px rgba(0,0,0,.45);text-align:center;
+  }
+  .badge{
+    display:inline-flex;align-items:center;gap:.4rem;background:rgba(0,229,163,.14);
+    color:var(--accent);border:1px solid rgba(0,229,163,.35);padding:.35rem .85rem;
+    border-radius:999px;font-size:.82rem;font-weight:700;letter-spacing:.03em;margin-bottom:1rem;
+  }
+  h1{font-size:2rem;line-height:1.15;margin-bottom:.6rem}
+  p.sub{color:var(--muted);font-size:.98rem;margin-bottom:1.8rem}
+  .roles{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.4rem}
+  .role-card{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;
+    text-decoration:none;padding:1.4rem 1rem;border-radius:14px;font-weight:700;
+    transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  }
+  .role-card:hover{transform:translateY(-3px)}
+  .role-presenter{
+    background:linear-gradient(135deg, var(--gold), #e09f1f);color:#1a1405;
+    box-shadow:0 10px 24px rgba(245,184,46,.28);
+  }
+  .role-player{
+    background:linear-gradient(135deg, var(--accent), #00b884);color:#04241a;
+    box-shadow:0 10px 24px rgba(0,229,163,.24);
+  }
+  .role-icon{font-size:2.1rem}
+  .role-title{font-size:1.05rem}
+  .role-desc{font-size:.78rem;opacity:.82;font-weight:500}
+  .quick-join{
+    border-top:1px solid rgba(255,255,255,.12);padding-top:1.2rem;
+    display:flex;gap:.5rem;
+  }
+  .quick-join input{
+    flex:1;padding:.7rem .9rem;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+    background:rgba(0,0,0,.28);color:#fff;font-size:.95rem;text-transform:uppercase;
+    letter-spacing:.08em;text-align:center;
+  }
+  .quick-join input::placeholder{text-transform:none;letter-spacing:normal;color:#8cb3a6}
+  .quick-join button{
+    padding:.7rem 1.1rem;border-radius:10px;border:none;background:#fff;color:#0b3d2e;
+    font-weight:700;cursor:pointer;
+  }
+  @media(max-width:480px){.roles{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="badge">🛡️ EDICIÓN EN VIVO</div>
+  <h1>Maratón de Ciberseguridad</h1>
+  <p class="sub">Responde rápido, acumula rachas y cruza la meta antes que nadie.</p>
+
+  <div class="roles">
+    <a class="role-card role-presenter" href="presenter.html">
+      <span class="role-icon">🎓</span>
+      <span class="role-title">Soy Instructor</span>
+      <span class="role-desc">Crear sala y controlar juego</span>
+    </a>
+    <a class="role-card role-player" href="player.html">
+      <span class="role-icon">🎮</span>
+      <span class="role-title">Soy Jugador</span>
+      <span class="role-desc">Unirme con código de sala</span>
+    </a>
+  </div>
+
+  <form class="quick-join" onsubmit="goRoom(event)">
+    <input id="code" maxlength="8" placeholder="¿Tienes código? Escríbelo aquí">
+    <button type="submit">Entrar →</button>
+  </form>
+</div>
+<script>
+function goRoom(e){
+  e.preventDefault();
+  const c = document.getElementById('code').value.trim().toUpperCase();
+  location.href = c ? 'player.html?room=' + encodeURIComponent(c) : 'player.html';
+}
+</script>
+</body>
+</html>
