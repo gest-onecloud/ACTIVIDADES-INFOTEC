@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tablero en Vivo · Amenazas Cibernéticas M1–M6</title>
+    <meta name="description" content="Podio olímpico, actividad en vivo, envíos recientes y rankings por módulo y actividad en tiempo real." />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS
+    </div>
+
+    <main class="page-wrap">
+      <header class="hero-header">
+        <div class="brand-lockup">
+          <div class="brand-shield" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/>
+              <path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="hero-title">Tablero en Vivo · Ranking M1–M6</h1>
+            <p class="hero-sub">
+              Hora CDMX: <strong id="cdmx-clock" class="tabular-nums">--:--:--</strong>
+              <span aria-hidden="true"> · </span>
+              <span class="live-pill"><span class="live-dot" aria-hidden="true"></span><span id="live-status-text">Actualizando cada 4s</span></span>
+            </p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-refresh-now" class="btn btn-gold btn-sm">Actualizar ahora</button>
+          <button type="button" id="btn-toggle-live" class="btn btn-ghost btn-sm">Pausar vivo</button>
+          <button type="button" id="btn-sfx-board" class="btn btn-ghost btn-sm"></button>
+          <a href="/index.html" class="btn btn-outline btn-sm">← Catálogo</a>
+        </div>
+      </header>
+
+      <!-- 4 Top KPIs -->
+      <section class="kpi-grid" aria-label="Indicadores en vivo">
+        <div class="kpi-card">
+          <div class="kpi-label">Jugando ahora</div>
+          <div class="kpi-num tabular-nums" id="kpi-active">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Participantes</div>
+          <div class="kpi-num tabular-nums" id="kpi-users">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Envíos hoy</div>
+          <div class="kpi-num tabular-nums" id="kpi-today">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total registros</div>
+          <div class="kpi-num tabular-nums" id="kpi-submissions">0</div>
+        </div>
+      </section>
+
+      <!-- Top Grid: Podium + Global Table & Live Feed -->
+      <section class="board-top-grid">
+        <div class="card panel-card">
+          <h2 class="panel-title">
+            <span>Podio General Olímpico</span>
+            <span style="font-size:0.8rem;color:var(--muted);font-weight:600;">Suma de mejores puntajes</span>
+          </h2>
+          <div id="global-podium" class="podium-wrap"></div>
+          <div class="scroll-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Participante</th>
+                  <th>Total</th>
+                  <th>Actividades</th>
+                  <th>Prom.</th>
+                </tr>
+              </thead>
+              <tbody id="global-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card panel-card">
+          <h2 class="panel-title">
+            <span>Actividad en Vivo</span>
+            <span style="font-size:0.8rem;color:var(--muted);font-weight:600;">Ventana 90s + últimos 40 envíos</span>
+          </h2>
+          <div class="active-chips-wrap" id="active-chips"></div>
+          <div class="feed-list" id="recent-feed"></div>
+        </div>
+      </section>
+
+      <!-- Collapsible Modules (M1-M6) and Activity Sub-accordions -->
+      <section aria-label="Desglose por módulo y actividad">
+        <h2 style="color:#FFFFFF;font-size:1.25rem;margin:0 0 12px;">Rankings por Módulo y Actividad</h2>
+        <div id="modules-accordions"></div>
+      </section>
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script src="/js/data_m1_m6.js"></script>
+    <script>
+      (function () {
+        const esc = ND.esc;
+        let isLive = true;
+        let lastSubmissionCount = null;
+        let pollId = null;
+
+        const btnRefresh = document.getElementById('btn-refresh-now');
+        const btnToggleLive = document.getElementById('btn-toggle-live');
+        const btnSfx = document.getElementById('btn-sfx-board');
+        const statusText = document.getElementById('live-status-text');
+
+        function syncSfx() {
+          btnSfx.textContent = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+        }
+        syncSfx();
+        btnSfx.addEventListener('click', () => {
+          ND.SFX.toggle();
+          syncSfx();
+        });
+
+        function buildTitleMap() {
+          const map = {};
+          (window.ND_MODULES || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
+          return map;
+        }
+        const titleMap = buildTitleMap();
+
+        function scorePillClass(pts) {
+          if (pts >= 80) return 'high';
+          if (pts >= 60) return 'mid';
+          return 'low';
+        }
+
+        function renderPodium(container, list, metricFn) {
+          // Visual Olympic order: [2nd, 1st, 3rd]
+          const slots = [
+            { idx: 1, medal: '🥈', rankClass: 'rank-2', label: '2º' },
+            { idx: 0, medal: '🥇', rankClass: 'rank-1', label: '1º' },
+            { idx: 2, medal: '🥉', rankClass: 'rank-3', label: '3º' },
+          ];
+          container.innerHTML = slots
+            .map((s) => {
+              const item = list[s.idx];
+              if (!item) {
+                return `<div class="podium-slot ${s.rankClass}">
+                  <div class="podium-medal">${s.medal}</div>
+                  <div class="podium-name" style="color:var(--muted);">Vacante</div>
+                  <div class="podium-pts tabular-nums">--</div>
+                </div>`;
+              }
+              return `<div class="podium-slot ${s.rankClass}">
+                <div class="podium-medal">${s.medal}</div>
+                <div class="podium-name" title="${esc(item.alias)}">${esc(item.alias)}</div>
+                <div class="podium-pts tabular-nums">${esc(metricFn(item))}</div>
+              </div>`;
+            })
+            .join('');
+        }
+
+        function renderBoard(data) {
+          document.getElementById('cdmx-clock').textContent = data.server_time || '--';
+          document.getElementById('kpi-active').textContent = String(data.stats?.active_now ?? 0);
+          document.getElementById('kpi-users').textContent = String(data.stats?.users ?? 0);
+          document.getElementById('kpi-today').textContent = String(data.stats?.today ?? 0);
+          const subCount = Number(data.stats?.submissions ?? 0);
+          document.getElementById('kpi-submissions').textContent = String(subCount);
+
+          if (lastSubmissionCount !== null && subCount > lastSubmissionCount) {
+            ND.SFX.notify();
+          }
+          lastSubmissionCount = subCount;
+
+          // Global podium & table
+          const persons = data.persons || [];
+          renderPodium(document.getElementById('global-podium'), persons, (p) => `${p.total_points} pts · ${p.completed}/20`);
+          const tbody = document.getElementById('global-tbody');
+          if (!persons.length) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);">Aún no hay participantes registrados.</td></tr>';
+          } else {
+            tbody.innerHTML = persons
+              .map(
+                (p, i) => `
+              <tr>
+                <td class="tabular-nums"><strong>${i + 1}</strong></td>
+                <td><strong>${esc(p.alias)}</strong></td>
+                <td class="tabular-nums"><strong>${p.total_points}</strong> pts</td>
+                <td class="tabular-nums">${p.completed}/20</td>
+                <td class="tabular-nums">${p.avg_points}</td>
+              </tr>`
+              )
+              .join('');
+          }
+
+          // Active chips
+          const active = data.active || [];
+          const chipsEl = document.getElementById('active-chips');
+          if (!active.length) {
+            chipsEl.innerHTML = '<span style="font-size:0.84rem;color:var(--muted);">Sin jugadores activos en los últimos 90 segundos.</span>';
+          } else {
+            chipsEl.innerHTML = active
+              .map(
+                (a) => `<span class="active-chip">
+                <span aria-hidden="true">🟢</span>
+                <span>${esc(a.alias)}</span>
+                <span style="opacity:0.75;">· ${esc(a.title || titleMap[a.activity] || a.activity)}${a.step ? ` (${esc(a.step)})` : ''}</span>
+              </span>`
+              )
+              .join('');
+          }
+
+          // Recent 40 feed
+          const recent = data.recent || [];
+          const feedEl = document.getElementById('recent-feed');
+          if (!recent.length) {
+            feedEl.innerHTML = '<div style="font-size:0.86rem;color:var(--muted);padding:10px;">Aún no hay envíos registrados.</div>';
+          } else {
+            feedEl.innerHTML = recent
+              .map(
+                (r) => `
+              <div class="feed-item">
+                <div>
+                  <strong>${esc(r.alias)}</strong>
+                  <span style="color:var(--muted);"> · ${esc(titleMap[r.activity] || r.activity)}</span>
+                  <div style="font-size:0.76rem;color:var(--muted);" class="tabular-nums">${esc(r.recorded_at)} CDMX · Intento #${r.attempts}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="score-pill ${scorePillClass(r.points)} tabular-nums">${r.points} pts</span>
+                  <span class="score-pill none tabular-nums">⏱ ${esc(ND.formatDuration(r.duration_sec))}</span>
+                </div>
+              </div>`
+              )
+              .join('');
+          }
+
+          // Module & Activity Accordions (preserve open states)
+          const openMods = new Set(Array.from(document.querySelectorAll('.accordion-mod[open]')).map((el) => el.dataset.modId));
+          const openActs = new Set(Array.from(document.querySelectorAll('.accordion-act[open]')).map((el) => el.dataset.actId));
+
+          const modsWrap = document.getElementById('modules-accordions');
+          const scoresMap = data.scores || {};
+          modsWrap.innerHTML = (window.ND_MODULES || [])
+            .map((mod) => {
+              const isModOpen = openMods.has(mod.id);
+              const actsHtml = mod.activities
+                .map((act) => {
+                  const list = scoresMap[act.id] || [];
+                  const isActOpen = openActs.has(act.id);
+                  const podHtml = [1, 0, 2]
+                    .map((idx, posIdx) => {
+                      const medals = ['🥈', '🥇', '🥉'];
+                      const classes = ['rank-2', 'rank-1', 'rank-3'];
+                      const row = list[idx];
+                      return `<div class="podium-slot ${classes[posIdx]}">
+                        <div class="podium-medal">${medals[posIdx]}</div>
+                        <div class="podium-name">${row ? esc(row.alias) : 'Vacante'}</div>
+                        <div class="podium-pts tabular-nums">${row ? `${row.points} pts · ${ND.formatDuration(row.duration_sec)}` : '--'}</div>
+                      </div>`;
+                    })
+                    .join('');
+
+                  const rowsHtml = list.length
+                    ? list
+                        .map(
+                          (row, rIdx) => `
+                        <tr>
+                          <td class="tabular-nums">${rIdx + 1}</td>
+                          <td><strong>${esc(row.alias)}</strong></td>
+                          <td class="tabular-nums"><strong>${row.points}</strong> pts</td>
+                          <td class="tabular-nums">${row.attempts}</td>
+                          <td class="tabular-nums">${esc(ND.formatDuration(row.duration_sec))}</td>
+                          <td class="tabular-nums">${esc(row.recorded_at)}</td>
+                        </tr>`
+                        )
+                        .join('')
+                    : '<tr><td colspan="6" style="text-align:center;color:var(--muted);">Sin registros en esta actividad todavía.</td></tr>';
+
+                  return `
+                  <details class="accordion-act" data-act-id="${esc(act.id)}" ${isActOpen ? 'open' : ''}>
+                    <summary>
+                      <span>${esc(act.title)} <span class="activity-tag ${esc(act.tagClass || '')}">${esc(act.tag)}</span></span>
+                      <span class="tabular-nums" style="font-size:0.84rem;color:var(--muted);">${list.length} participante(s)</span>
+                    </summary>
+                    <div class="accordion-act-body">
+                      <div class="podium-wrap">${podHtml}</div>
+                      <div class="scroll-table-wrap">
+                        <table class="data-table">
+                          <thead>
+                            <tr><th>#</th><th>Alias</th><th>Puntaje</th><th>Intentos</th><th>Duración</th><th>Hora CDMX</th></tr>
+                          </thead>
+                          <tbody>${rowsHtml}</tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </details>`;
+                })
+                .join('');
+
+              return `
+              <details class="accordion-mod" data-mod-id="${esc(mod.id)}" ${isModOpen ? 'open' : ''}>
+                <summary>
+                  <span>${esc(mod.title)}</span>
+                  <span style="font-size:0.84rem;color:var(--muted);">${mod.activities.length} actividades</span>
+                </summary>
+                <div class="accordion-mod-body">${actsHtml}</div>
+              </details>`;
+            })
+            .join('');
+        }
+
+        async function refresh() {
+          try {
+            const data = await ND.fetchBoard();
+            renderBoard(data);
+          } catch (err) {
+            console.error(err);
+          }
+        }
+
+        function startPolling() {
+          if (pollId) clearInterval(pollId);
+          pollId = setInterval(() => {
+            if (isLive) refresh();
+          }, 4000);
+        }
+
+        btnRefresh.addEventListener('click', () => {
+          ND.SFX.click();
+          refresh();
+        });
+
+        btnToggleLive.addEventListener('click', () => {
+          ND.SFX.click();
+          isLive = !isLive;
+          btnToggleLive.textContent = isLive ? 'Pausar vivo' : 'Reanudar vivo';
+          statusText.textContent = isLive ? 'Actualizando cada 4s' : 'En pausa';
+        });
+
+        refresh();
+        startPolling();
+      })();
+    </script>
+  </body>
+</html>

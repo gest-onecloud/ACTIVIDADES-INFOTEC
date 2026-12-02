@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SOC Network Defender 2.0 · Módulo 2</title>
+    <meta name="description" content="Arcade SOC Network Defender 2.0 para entrenar herramientas válidas y malas prácticas de seguridad de red." />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> MÓDULO 2 · SOC NETWORK DEFENDER 2.0
+    </div>
+
+    <main class="game-shell">
+      <div class="runner-topbar">
+        <div>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Módulo 2 · Pruebas de Seguridad de la Red · Arcade</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">SOC Network Defender 2.0</h1>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btn-sfx" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
+          <a href="/index.html" class="btn btn-gold btn-sm">← Catálogo</a>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-box" id="hud-timer-box">
+          <div class="hud-label">Tiempo</div>
+          <div class="hud-value tabular-nums" id="hud-time">01:30</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Puntos (0–100)</div>
+          <div class="hud-value tabular-nums" id="hud-score">0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Vidas / Combo</div>
+          <div class="hud-value tabular-nums" id="hud-lives">❤️❤️❤️ · x1</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Power-Ups</div>
+          <div class="hud-value" id="hud-pw" style="font-size:0.98rem;">Ninguno activo</div>
+        </div>
+      </div>
+
+      <div class="game-stage-grid">
+        <div class="canvas-frame">
+          <canvas id="arcade-canvas" width="440" height="580" aria-label="Área de juego SOC Network Defender 2.0"></canvas>
+        </div>
+
+        <aside class="card panel-card" style="width:100%;">
+          <h2 class="panel-title">Control de Defensa SOC</h2>
+          <p style="font-size:0.9rem;color:var(--muted);margin:0 0 12px;">
+            Mueve tu escudo con <strong>mouse, toque/arrastre o flechas ← → / A D</strong>.
+            Atrapa herramientas y controles válidos; esquiva las malas prácticas.
+          </p>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" id="btn-start" class="btn btn-primary">Iniciar partida</button>
+            <button type="button" id="btn-pause" class="btn btn-outline" disabled>Pausar</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:0.82rem;margin-bottom:12px;">
+            <div style="background:var(--success-bg);padding:10px;border-radius:10px;color:#14532D;">
+              <strong>✓ Atrapa (+pts)</strong>
+              <div>Nmap, SSH, SIEM, SOAR, BlueTeam, ST&amp;E, Wireshark, PurpleTeam</div>
+            </div>
+            <div style="background:var(--error-bg);padding:10px;border-radius:10px;color:#7F1D1D;">
+              <strong>✗ Esquiva (-vida)</strong>
+              <div>Telnet, SinLogs, FalsoNegativo, EscaneoSinPermiso, PassDebil, WEP</div>
+            </div>
+          </div>
+
+          <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.83rem;">
+            <strong>Power-Ups especiales:</strong>
+            <div>🛡️ Escudo (protege 7s) · 🧲 Imán (atrae buenos 7s) · ❤️ +1 Vida</div>
+          </div>
+
+          <div class="tip-bar" id="live-tip">
+            Tip SOC: Presiona "Iniciar partida" para defender la red durante 90 segundos.
+          </div>
+
+          <div id="gameover-panel" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">Resumen de Defensa</h3>
+            <p id="go-summary" style="margin:0 0 12px;font-size:0.92rem;color:var(--muted);"></p>
+            <div id="go-status" style="margin-bottom:10px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btn-submit-arcade" class="btn btn-gold">Enviar puntaje al tablero</button>
+              <button type="button" id="btn-replay" class="btn btn-outline">Jugar otra vez</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script>
+      (function () {
+        const user = ND.requireUser();
+        if (!user) return;
+        const esc = ND.esc;
+
+        const GOOD_ITEMS = [
+          { label: 'Nmap', tip: 'Nmap mapea hosts, puertos abiertos y servicios durante el reconocimiento autorizado.' },
+          { label: 'SSH', tip: 'SSH cifra la administración remota y reemplaza protocolos en texto claro.' },
+          { label: 'SIEM', tip: 'SIEM agrega y correlaciona logs en tiempo real para detectar incidentes.' },
+          { label: 'SOAR', tip: 'SOAR automatiza playbooks de contención y respuesta repetitiva.' },
+          { label: 'BlueTeam', tip: 'Blue Team defiende, endurece activos y monitorea el perímetro SOC.' },
+          { label: 'ST&E', tip: 'Security Test & Evaluation valida controles técnicos y documenta riesgos.' },
+          { label: 'Wireshark', tip: 'Wireshark inspecciona paquetes y protocolos para confirmar ataques.' },
+          { label: 'PurpleTeam', tip: 'Purple Team une ataque y defensa para mejorar reglas de detección.' },
+        ];
+
+        const BAD_ITEMS = [
+          { label: 'Telnet', tip: '¡Cuidado! Telnet transmite contraseñas y comandos en texto plano.' },
+          { label: 'SinLogs', tip: '¡Error! Operar sin logs impide el análisis forense y la correlación SIEM.' },
+          { label: 'FalsoNegativo', tip: 'Un Falso Negativo oculta una vulnerabilidad crítica real sin alertar.' },
+          { label: 'EscaneoSinPermiso', tip: 'Escanear sin autorización viola reglas de enfrentamiento (RoE) y leyes.' },
+          { label: 'PassDebil', tip: 'Las contraseñas débiles caen rápido ante herramientas como L0phtCrack.' },
+          { label: 'WEP', tip: 'WEP es un cifrado Wi-Fi obsoleto vulnerable en minutos.' },
+        ];
+
+        const POWER_UPS = [
+          { kind: 'shield', icon: '🛡️', label: 'Escudo 7s', tip: 'Power-Up 🛡️ Escudo activado: bloquea malas prácticas por 7 segundos.' },
+          { kind: 'magnet', icon: '🧲', label: 'Imán 7s', tip: 'Power-Up 🧲 Imán activado: atrae controles válidos hacia tu plataforma.' },
+          { kind: 'life', icon: '❤️', label: '+1 Vida', tip: 'Power-Up ❤️ +1 Vida: refuerzas la resiliencia del SOC.' },
+        ];
+
+        const canvas = document.getElementById('arcade-canvas');
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width;
+        const H = canvas.height;
+
+        const btnSfx = document.getElementById('btn-sfx');
+        function syncSfx() {
+          btnSfx.textContent = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+        }
+        syncSfx();
+        btnSfx.addEventListener('click', () => {
+          ND.SFX.toggle();
+          syncSfx();
+        });
+
+        const hudTime = document.getElementById('hud-time');
+        const hudTimerBox = document.getElementById('hud-timer-box');
+        const hudScore = document.getElementById('hud-score');
+        const hudLives = document.getElementById('hud-lives');
+        const hudPw = document.getElementById('hud-pw');
+        const liveTip = document.getElementById('live-tip');
+        const btnStart = document.getElementById('btn-start');
+        const btnPause = document.getElementById('btn-pause');
+        const goPanel = document.getElementById('gameover-panel');
+        const goSummary = document.getElementById('go-summary');
+        const goStatus = document.getElementById('go-status');
+        const btnSubmit = document.getElementById('btn-submit-arcade');
+        const btnReplay = document.getElementById('btn-replay');
+
+        let state = 'MENU'; // MENU | PLAYING | PAUSED | OVER
+        let paddleX = W / 2 - 56;
+        const paddleW = 112;
+        const paddleH = 18;
+        const paddleY = H - 38;
+
+        let rawScore = 0;
+        let lives = 3;
+        let combo = 1;
+        let items = [];
+        let spawnTimer = 0;
+        let timeLeft = 90;
+        let shieldUntil = 0;
+        let magnetUntil = 0;
+        let lastFrame = 0;
+        let secondAcc = 0;
+        let keys = { left: false, right: false };
+        let attempts = 0;
+        let sessionToken = '';
+        let hbTimer = null;
+
+        function normalizedScore() {
+          return Math.max(0, Math.min(100, Math.round(rawScore)));
+        }
+
+        function updateHud() {
+          hudScore.textContent = String(normalizedScore());
+          hudLives.textContent = `${'❤️'.repeat(Math.max(0, lives)) || '💀'} · x${combo}`;
+          hudTime.textContent = ND.formatDuration(timeLeft);
+          hudTimerBox.classList.remove('timer-warn', 'timer-danger');
+          if (timeLeft <= 20) hudTimerBox.classList.add('timer-danger');
+          else if (timeLeft <= 45) hudTimerBox.classList.add('timer-warn');
+
+          const now = performance.now();
+          const active = [];
+          if (shieldUntil > now) active.push(`🛡️ ${Math.ceil((shieldUntil - now) / 1000)}s`);
+          if (magnetUntil > now) active.push(`🧲 ${Math.ceil((magnetUntil - now) / 1000)}s`);
+          hudPw.textContent = active.length ? active.join(' · ') : 'Ninguno activo';
+        }
+
+        function spawnItem() {
+          const r = Math.random();
+          if (r < 0.11) {
+            const pw = POWER_UPS[Math.floor(Math.random() * POWER_UPS.length)];
+            items.push({
+              type: 'pw',
+              kind: pw.kind,
+              label: `${pw.icon} ${pw.label}`,
+              tip: pw.tip,
+              x: 44 + Math.random() * (W - 88),
+              y: -24,
+              vy: 155 + Math.random() * 55,
+              w: 108,
+              h: 28,
+            });
+          } else if (r < 0.66) {
+            const g = GOOD_ITEMS[Math.floor(Math.random() * GOOD_ITEMS.length)];
+            items.push({
+              type: 'good',
+              label: g.label,
+              tip: g.tip,
+              x: 40 + Math.random() * (W - 80),
+              y: -24,
+              vy: 145 + Math.random() * 85,
+              w: Math.max(82, g.label.length * 9 + 22),
+              h: 28,
+            });
+          } else {
+            const b = BAD_ITEMS[Math.floor(Math.random() * BAD_ITEMS.length)];
+            items.push({
+              type: 'bad',
+              label: b.label,
+              tip: b.tip,
+              x: 45 + Math.random() * (W - 90),
+              y: -24,
+              vy: 165 + Math.random() * 90,
+              w: Math.max(90, b.label.length * 8.5 + 22),
+              h: 28,
+            });
+          }
+        }
+
+        function startGame() {
+          ND.SFX.click();
+          ND.resetSubmitLock();
+          attempts++;
+          sessionToken = `m2_arcade_${Date.now()}_${attempts}`;
+          state = 'PLAYING';
+          rawScore = 0;
+          lives = 3;
+          combo = 1;
+          items = [];
+          spawnTimer = 0.2;
+          timeLeft = 90;
+          shieldUntil = 0;
+          magnetUntil = 0;
+          secondAcc = 0;
+          lastFrame = performance.now();
+          goPanel.hidden = true;
+          btnStart.disabled = true;
+          btnPause.disabled = false;
+          btnPause.textContent = 'Pausar';
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = 'Enviar puntaje al tablero';
+          goStatus.innerHTML = '';
+          liveTip.textContent = 'Defensa activa: atrapa controles válidos y evita protocolos o prácticas inseguras.';
+          ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', 'En partida');
+          if (hbTimer) clearInterval(hbTimer);
+          hbTimer = setInterval(() => {
+            if (state === 'PLAYING') {
+              ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', `${normalizedScore()} pts · ${timeLeft}s`);
+            }
+          }, 25000);
+          updateHud();
+          requestAnimationFrame(loop);
+        }
+
+        function endGame(reason) {
+          state = 'OVER';
+          if (hbTimer) clearInterval(hbTimer);
+          btnStart.disabled = false;
+          btnPause.disabled = true;
+          const finalPts = normalizedScore();
+          const durationSec = Math.max(1, 90 - timeLeft);
+          if (finalPts >= 70) {
+            ND.SFX.victory();
+            ND.confetti();
+          } else {
+            ND.SFX.timeout();
+          }
+          goSummary.textContent = `${reason} Puntaje final: ${finalPts}/100 en ${ND.formatDuration(durationSec)}.`;
+          goPanel.hidden = false;
+
+          btnSubmit.onclick = async () => {
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Enviando...';
+            try {
+              const res = await ND.saveScore('m2_arcade', finalPts, attempts, durationSec, sessionToken);
+              btnSubmit.textContent = 'Puntaje registrado ✓';
+              goStatus.innerHTML = `<div class="alert alert-success">Guardado (${res.points} pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
+            } catch (err) {
+              btnSubmit.disabled = false;
+              btnSubmit.textContent = 'Reintentar envío';
+              goStatus.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+            }
+          };
+        }
+
+        function loop(now) {
+          if (state !== 'PLAYING') {
+            draw();
+            return;
+          }
+          const dt = Math.min(0.05, (now - lastFrame) / 1000);
+          lastFrame = now;
+
+          if (keys.left) paddleX -= 370 * dt;
+          if (keys.right) paddleX += 370 * dt;
+          paddleX = Math.max(8, Math.min(W - paddleW - 8, paddleX));
+
+          secondAcc += dt;
+          if (secondAcc >= 1) {
+            secondAcc -= 1;
+            timeLeft = Math.max(0, timeLeft - 1);
+            if (timeLeft <= 10 && timeLeft > 0) ND.SFX.tick();
+            if (timeLeft === 0) {
+              updateHud();
+              endGame('¡Turno SOC completado!');
+              draw();
+              return;
+            }
+          }
+
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) {
+            spawnItem();
+            spawnTimer = 0.65 + Math.random() * 0.45;
+          }
+
+          const magnetActive = magnetUntil > now;
+          const shieldActive = shieldUntil > now;
+
+          for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            it.y += it.vy * dt;
+            if (magnetActive && it.type === 'good') {
+              const targetX = paddleX + paddleW / 2;
+              it.x += (targetX - it.x) * 3.4 * dt;
+            }
+
+            const left = it.x - it.w / 2;
+            const right = it.x + it.w / 2;
+            const hitPaddle =
+              it.y + it.h / 2 >= paddleY &&
+              it.y - it.h / 2 <= paddleY + paddleH &&
+              right >= paddleX &&
+              left <= paddleX + paddleW;
+
+            if (hitPaddle) {
+              if (it.type === 'good') {
+                rawScore = Math.min(100, rawScore + 3.5 * combo);
+                combo = Math.min(4, combo + 1);
+                ND.SFX.correct(combo);
+                liveTip.textContent = `✓ ${it.label}: ${it.tip}`;
+              } else if (it.type === 'pw') {
+                ND.SFX.powerup();
+                if (it.kind === 'shield') shieldUntil = now + 7000;
+                else if (it.kind === 'magnet') magnetUntil = now + 7000;
+                else if (it.kind === 'life') lives = Math.min(5, lives + 1);
+                rawScore = Math.min(100, rawScore + 4);
+                liveTip.textContent = it.tip;
+              } else {
+                if (shieldActive) {
+                  ND.SFX.flip();
+                  liveTip.textContent = `🛡️ Escudo bloqueó "${it.label}": ${it.tip}`;
+                } else {
+                  lives--;
+                  combo = 1;
+                  rawScore = Math.max(0, rawScore - 5);
+                  ND.SFX.wrong();
+                  liveTip.textContent = `✗ Impacto de ${it.label}: ${it.tip}`;
+                  if (lives <= 0) {
+                    items.splice(i, 1);
+                    updateHud();
+                    endGame('Se agotaron las vidas del escudo SOC.');
+                    draw();
+                    return;
+                  }
+                }
+              }
+              items.splice(i, 1);
+              continue;
+            }
+
+            if (it.y - it.h / 2 > H) {
+              items.splice(i, 1);
+            }
+          }
+
+          updateHud();
+          draw();
+          requestAnimationFrame(loop);
+        }
+
+        function draw() {
+          ctx.fillStyle = '#07251B';
+          ctx.fillRect(0, 0, W, H);
+
+          // Subtle cyber grid
+          ctx.strokeStyle = 'rgba(201, 162, 39, 0.08)';
+          ctx.lineWidth = 1;
+          for (let gx = 0; gx <= W; gx += 44) {
+            ctx.beginPath();
+            ctx.moveTo(gx, 0);
+            ctx.lineTo(gx, H);
+            ctx.stroke();
+          }
+          for (let gy = 0; gy <= H; gy += 44) {
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.lineTo(W, gy);
+            ctx.stroke();
+          }
+
+          // Items
+          ctx.font = 'bold 12px Segoe UI, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          for (const it of items) {
+            const x0 = it.x - it.w / 2;
+            const y0 = it.y - it.h / 2;
+            if (it.type === 'good') {
+              ctx.fillStyle = '#15803D';
+              ctx.strokeStyle = '#86EFAC';
+            } else if (it.type === 'pw') {
+              ctx.fillStyle = '#C9A227';
+              ctx.strokeStyle = '#FEF08A';
+            } else {
+              ctx.fillStyle = '#B91C1C';
+              ctx.strokeStyle = '#FCA5A5';
+            }
+            ctx.beginPath();
+            ctx.roundRect(x0, y0, it.w, it.h, 8);
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = it.type === 'pw' ? '#07251B' : '#FFFFFF';
+            ctx.fillText(it.label, it.x, it.y);
+          }
+
+          // Shield Paddle
+          const now = performance.now();
+          const hasShield = shieldUntil > now;
+          ctx.fillStyle = hasShield ? '#EAB308' : '#C9A227';
+          ctx.beginPath();
+          ctx.roundRect(paddleX, paddleY, paddleW, paddleH, 9);
+          ctx.fill();
+          ctx.strokeStyle = hasShield ? '#93C5FD' : '#FEF3C7';
+          ctx.lineWidth = hasShield ? 3 : 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#07251B';
+          ctx.font = 'bold 11px Segoe UI, sans-serif';
+          ctx.fillText(hasShield ? '🛡️ ESCUDO SOC ACTIVO' : 'ESCUDO SOC', paddleX + paddleW / 2, paddleY + paddleH / 2 + 0.5);
+
+          if (state === 'MENU' || state === 'PAUSED') {
+            ctx.fillStyle = 'rgba(7, 37, 27, 0.72)';
+            ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#F6F2EA';
+            ctx.font = 'bold 22px Segoe UI, sans-serif';
+            ctx.fillText(state === 'MENU' ? 'SOC Network Defender 2.0' : 'Juego en Pausa', W / 2, H / 2 - 14);
+            ctx.font = '14px Segoe UI, sans-serif';
+            ctx.fillStyle = '#E8D595';
+            ctx.fillText('Presiona "Iniciar partida" o "Reanudar"', W / 2, H / 2 + 16);
+          }
+        }
+
+        function setPaddleFromClientX(clientX) {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = W / rect.width;
+          const x = (clientX - rect.left) * scaleX - paddleW / 2;
+          paddleX = Math.max(8, Math.min(W - paddleW - 8, x));
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+          if (state === 'PLAYING') setPaddleFromClientX(e.clientX);
+        });
+        canvas.addEventListener(
+          'touchmove',
+          (e) => {
+            if (state === 'PLAYING' && e.touches[0]) {
+              e.preventDefault();
+              setPaddleFromClientX(e.touches[0].clientX);
+            }
+          },
+          { passive: false }
+        );
+        canvas.addEventListener('touchstart', (e) => {
+          if (state === 'PLAYING' && e.touches[0]) {
+            setPaddleFromClientX(e.touches[0].clientX);
+          }
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+          if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+        });
+        window.addEventListener('keyup', (e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+          if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+        });
+
+        btnStart.addEventListener('click', startGame);
+        btnReplay.addEventListener('click', startGame);
+        btnPause.addEventListener('click', () => {
+          if (state === 'PLAYING') {
+            state = 'PAUSED';
+            btnPause.textContent = 'Reanudar';
+            draw();
+          } else if (state === 'PAUSED') {
+            state = 'PLAYING';
+            btnPause.textContent = 'Pausar';
+            lastFrame = performance.now();
+            requestAnimationFrame(loop);
+          }
+        });
+
+        updateHud();
+        draw();
+      })();
+    </script>
+  </body>
+</html>

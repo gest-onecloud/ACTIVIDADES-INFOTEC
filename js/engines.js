@@ -1,0 +1,1382 @@
+(function (global) {
+  'use strict';
+
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  // Official CVSS v3.1 Base Score formula
+  function calcCvss31Base(v) {
+    const AV = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }[v.AV] ?? 0.85;
+    const AC = { L: 0.77, H: 0.44 }[v.AC] ?? 0.77;
+    const PR_U = { N: 0.85, L: 0.62, H: 0.27 };
+    const PR_C = { N: 0.85, L: 0.68, H: 0.5 };
+    const PR = (v.S === 'C' ? PR_C : PR_U)[v.PR] ?? 0.85;
+    const UI = { N: 0.85, R: 0.62 }[v.UI] ?? 0.85;
+    const C = { H: 0.56, L: 0.22, N: 0 }[v.C] ?? 0;
+    const I = { H: 0.56, L: 0.22, N: 0 }[v.I] ?? 0;
+    const A = { H: 0.56, L: 0.22, N: 0 }[v.A] ?? 0;
+
+    const iss = 1 - (1 - C) * (1 - I) * (1 - A);
+    let impact = 0;
+    if (v.S === 'U') {
+      impact = 6.42 * iss;
+    } else {
+      impact = 7.52 * (iss - 0.029) - 3.25 * Math.pow(iss - 0.02, 15);
+    }
+    const exploitability = 8.22 * AV * AC * PR * UI;
+    let base = 0;
+    if (impact > 0) {
+      if (v.S === 'U') {
+        base = Math.min(impact + exploitability, 10);
+      } else {
+        base = Math.min(1.08 * (impact + exploitability), 10);
+      }
+      base = Math.ceil(base * 10) / 10;
+    }
+    let severity = 'None';
+    if (base >= 9.0) severity = 'Crítica';
+    else if (base >= 7.0) severity = 'Alta';
+    else if (base >= 4.0) severity = 'Media';
+    else if (base >= 0.1) severity = 'Baja';
+    return { score: base.toFixed(1), severity };
+  }
+
+  function mount(spec, user) {
+    const root = document.getElementById('engine-root');
+    if (!root) return;
+
+    const esc = global.ND.esc;
+    const state = {
+      errors: 0,
+      streak: 0,
+      maxStreak: 0,
+      attempts: 1,
+      progressDone: 0,
+      progressTotal: 1,
+      finished: false,
+      timer: null,
+      hbInterval: null,
+      sessionToken: `${spec.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    };
+
+    root.innerHTML = `
+      <div class="runner-topbar">
+        <div>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">${esc(spec.moduleLabel)} · ${esc(spec.tag)}</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.7rem);color:#FFFFFF;">${esc(spec.title)}</h1>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btn-sfx-toggle" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
+          <a href="/index.html" class="btn btn-gold btn-sm">Catálogo</a>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-box" id="hud-timer-box">
+          <div class="hud-label">Tiempo</div>
+          <div class="hud-value tabular-nums" id="hud-timer-val">00:00</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label" id="hud-prog-label">Progreso</div>
+          <div class="hud-value tabular-nums" id="hud-prog-val">0 / 0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Errores</div>
+          <div class="hud-value tabular-nums" id="hud-err-val">0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Racha</div>
+          <div class="hud-value tabular-nums" id="hud-streak-val">0</div>
+        </div>
+      </div>
+
+      <div class="npc-box">
+        <div class="npc-avatar" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="npc-name">Ing. Sofía · SOC Lead INFOTEC</div>
+          <p class="npc-text" id="npc-guide-text">${esc(spec.intro || 'Analiza con rigor técnico y completa la actividad antes de que termine el reloj.')}</p>
+        </div>
+      </div>
+
+      <div class="stage-progress-track">
+        <div class="stage-progress-fill" id="stage-progress-fill"></div>
+      </div>
+
+      <div class="card engine-card" id="stage-body"></div>
+    `;
+
+    const sfxBtn = document.getElementById('btn-sfx-toggle');
+    function syncSfxBtn() {
+      sfxBtn.textContent = global.ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+    }
+    syncSfxBtn();
+    sfxBtn.addEventListener('click', () => {
+      global.ND.SFX.toggle();
+      syncSfxBtn();
+    });
+
+    const stageBody = document.getElementById('stage-body');
+    const npcTextEl = document.getElementById('npc-guide-text');
+    const progLabelEl = document.getElementById('hud-prog-label');
+    const progValEl = document.getElementById('hud-prog-val');
+    const errValEl = document.getElementById('hud-err-val');
+    const streakValEl = document.getElementById('hud-streak-val');
+    const progFillEl = document.getElementById('stage-progress-fill');
+
+    function setGuide(text) {
+      if (npcTextEl && text) npcTextEl.textContent = text;
+    }
+
+    function updateHud(done, total, label) {
+      state.progressDone = done;
+      state.progressTotal = Math.max(1, total);
+      if (label) progLabelEl.textContent = label;
+      progValEl.textContent = `${done} / ${state.progressTotal}`;
+      errValEl.textContent = String(state.errors);
+      streakValEl.textContent = String(state.streak);
+      const pct = Math.min(100, Math.round((done / state.progressTotal) * 100));
+      progFillEl.style.width = `${pct}%`;
+    }
+
+    function recordCorrect(msg) {
+      state.streak++;
+      if (state.streak > state.maxStreak) state.maxStreak = state.streak;
+      global.ND.SFX.correct(state.streak);
+      errValEl.textContent = String(state.errors);
+      streakValEl.textContent = String(state.streak);
+      if (msg) setGuide(msg);
+    }
+
+    function recordWrong(msg) {
+      state.errors++;
+      state.streak = 0;
+      global.ND.SFX.wrong();
+      errValEl.textContent = String(state.errors);
+      streakValEl.textContent = '0';
+      if (msg) setGuide(msg);
+    }
+
+    function finishActivity(rawScore, reasonText) {
+      if (state.finished) return;
+      state.finished = true;
+      if (state.timer) state.timer.stop();
+      if (state.hbInterval) clearInterval(state.hbInterval);
+
+      const finalScore = Math.max(0, Math.min(100, Math.round(rawScore)));
+      const durationSec = state.timer ? state.timer.getElapsedSec() : 1;
+
+      if (finalScore >= 70) {
+        global.ND.SFX.victory();
+        global.ND.confetti();
+      }
+
+      setGuide(
+        finalScore >= 70
+          ? `¡Excelente trabajo, ${user.alias}! Obtuviste ${finalScore}/100. Envía tu puntaje al tablero en vivo.`
+          : `Actividad finalizada con ${finalScore}/100. Envía tu puntaje o vuelve a intentarlo para mejorar.`
+      );
+
+      stageBody.innerHTML = `
+        <div class="result-box">
+          <div class="module-kicker">Resultado de actividad · ${esc(spec.title)}</div>
+          <div class="result-score-big tabular-nums">${finalScore} <span style="font-size:1.4rem;color:var(--muted);">/ 100 pts</span></div>
+          <p style="color:var(--muted);margin:8px 0 18px;">${esc(reasonText || 'Evaluación completada.')}</p>
+          <div style="display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-bottom:20px;font-size:0.92rem;">
+            <span><strong>Errores:</strong> <span class="tabular-nums">${state.errors}</span></span>
+            <span><strong>Racha máx:</strong> <span class="tabular-nums">${state.maxStreak}</span></span>
+            <span><strong>Duración:</strong> <span class="tabular-nums">${esc(global.ND.formatDuration(durationSec))}</span></span>
+          </div>
+
+          <div id="submit-status-box" style="margin-bottom:16px;"></div>
+
+          <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-submit-score" class="btn btn-gold">Enviar puntaje al tablero</button>
+            <button type="button" id="btn-retry-act" class="btn btn-outline">Reintentar</button>
+            <a href="/tablero.html" class="btn btn-primary">Ver Tablero en vivo</a>
+            <a href="/index.html" class="btn btn-outline">Volver al catálogo</a>
+          </div>
+        </div>
+      `;
+
+      const submitBtn = document.getElementById('btn-submit-score');
+      const statusBox = document.getElementById('submit-status-box');
+      const retryBtn = document.getElementById('btn-retry-act');
+
+      submitBtn.addEventListener('click', async () => {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Enviando...';
+        try {
+          const res = await global.ND.saveScore(
+            spec.id,
+            finalScore,
+            state.attempts,
+            durationSec,
+            state.sessionToken
+          );
+          submitBtn.textContent = 'Puntaje registrado ✓';
+          statusBox.innerHTML = `<div class="alert alert-success">Puntaje guardado exitosamente (${res.points} pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Reintentar envío';
+          statusBox.innerHTML = `<div class="alert alert-error">${esc(err.message || 'Error al guardar puntaje.')}</div>`;
+        }
+      });
+
+      retryBtn.addEventListener('click', () => {
+        global.ND.SFX.click();
+        global.ND.resetSubmitLock();
+        mount(spec, user);
+      });
+    }
+
+    // Start DualTimer & Heartbeat
+    state.timer = new global.ND.DualTimer(spec.timeLimitSec || 240, {
+      textEl: document.getElementById('hud-timer-val'),
+      boxEl: document.getElementById('hud-timer-box'),
+      onTimeout: () => {
+        const partial = Math.round((state.progressDone / Math.max(1, state.progressTotal)) * 65);
+        finishActivity(partial, 'Se agotó el tiempo límite. Se calculó tu progreso alcanzado.');
+      },
+    });
+    state.timer.start();
+
+    let currentStepLabel = 'Inicio';
+    global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
+    state.hbInterval = global.setInterval(() => {
+      if (!state.finished) {
+        global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
+      }
+    }, 30000);
+
+    function emitStep(stepLabel) {
+      currentStepLabel = stepLabel;
+      global.ND.heartbeat(spec.id, spec.title, stepLabel);
+    }
+
+    // Dispatch to one of the 5 engines
+    if (spec.engine === 'match') {
+      runMatchEngine();
+    } else if (spec.engine === 'scenarios') {
+      runScenariosEngine();
+    } else if (spec.engine === 'flashcards') {
+      runFlashcardsEngine();
+    } else if (spec.engine === 'builder') {
+      runBuilderEngine();
+    } else if (spec.engine === 'cases') {
+      runCasesEngine();
+    }
+
+    // =========================================================================
+    // ENGINE 1: MATCH (2 Columns, all visible, emoji visual anchors)
+    // =========================================================================
+    function runMatchEngine() {
+      const pairs = spec.pairs || [];
+      const total = pairs.length;
+      const rightItems = shuffle(pairs.map((p, idx) => ({ idx, text: p.right })));
+      const matchedSet = new Set();
+      let selectedLeft = null;
+      let selectedRight = null;
+
+      updateHud(0, total, 'Parejas');
+      emitStep(`0/${total} parejas`);
+
+      function render() {
+        stageBody.innerHTML = `
+          <p style="margin:0 0 14px;color:var(--muted);font-size:0.92rem;">
+            Selecciona un concepto de la columna izquierda y haz clic en su definición correspondiente a la derecha.
+          </p>
+          <div class="match-grid">
+            <div class="match-col">
+              <div class="match-col-title">Concepto / Comando</div>
+              ${pairs
+                .map((p, idx) => {
+                  const isMatched = matchedSet.has(idx);
+                  const isSel = selectedLeft === idx;
+                  return `<button type="button" class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="left" data-idx="${idx}" ${isMatched ? 'disabled' : ''}>
+                    <span style="font-size:1.15rem;" aria-hidden="true">${esc(p.icon || '🔹')}</span>
+                    <span>${esc(p.left)}</span>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+            <div class="match-col">
+              <div class="match-col-title">Significado / Función</div>
+              ${rightItems
+                .map((item) => {
+                  const isMatched = matchedSet.has(item.idx);
+                  const isSel = selectedRight === item.idx;
+                  return `<button type="button" class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="right" data-idx="${item.idx}" ${isMatched ? 'disabled' : ''}>
+                    <span>${esc(item.text)}</span>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+          </div>
+          <div id="match-feedback"></div>
+        `;
+
+        stageBody.querySelectorAll('.match-item:not(:disabled)').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const side = btn.getAttribute('data-side');
+            const idx = Number(btn.getAttribute('data-idx'));
+            global.ND.SFX.click();
+            if (side === 'left') {
+              selectedLeft = selectedLeft === idx ? null : idx;
+            } else {
+              selectedRight = selectedRight === idx ? null : idx;
+            }
+            if (selectedLeft !== null && selectedRight !== null) {
+              checkPair();
+            } else {
+              render();
+            }
+          });
+        });
+      }
+
+      function checkPair() {
+        const l = selectedLeft;
+        const r = selectedRight;
+        selectedLeft = null;
+        selectedRight = null;
+
+        if (l === r) {
+          matchedSet.add(l);
+          recordCorrect(`¡Correcto! ${pairs[l].left} emparejado con éxito.`);
+          updateHud(matchedSet.size, total, 'Parejas');
+          emitStep(`${matchedSet.size}/${total} parejas`);
+          if (matchedSet.size === total) {
+            const score = Math.max(40, 100 - state.errors * 6);
+            finishActivity(score, `Completaste las ${total} parejas con ${state.errors} error(es).`);
+            return;
+          }
+          render();
+        } else {
+          recordWrong('Esa pareja no corresponde. Observa bien la definición técnica e intenta de nuevo.');
+          render();
+          const fb = document.getElementById('match-feedback');
+          if (fb) {
+            fb.innerHTML = `<div class="feedback-banner bad">No coincide <strong>${esc(pairs[l].left)}</strong> con esa descripción. Revisa el concepto e intenta otra combinación.</div>`;
+          }
+        }
+      }
+
+      render();
+    }
+
+    // =========================================================================
+    // ENGINE 2: SCENARIOS (4 options + technical explanation)
+    // =========================================================================
+    function runScenariosEngine() {
+      const items = spec.items || [];
+      const total = items.length;
+      let idx = 0;
+      let correctCount = 0;
+      let answered = false;
+
+      updateHud(0, total, 'Escenario');
+      emitStep(`Escenario 1/${total}`);
+
+      function render() {
+        const item = items[idx];
+        answered = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div style="font-size:0.82rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+            Escenario ${idx + 1} de ${total}${item.topic ? ` · ${esc(item.topic)}` : ''}
+          </div>
+          <div class="scenario-prompt">${esc(item.prompt)}</div>
+          <div class="options-grid">
+            ${item.options
+              .map(
+                (opt, oIdx) => `
+              <button type="button" class="option-btn" data-oidx="${oIdx}">
+                <span class="option-key">${letters[oIdx]}</span>
+                <span>${esc(opt)}</span>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+          <div id="scenario-fb"></div>
+          <div id="scenario-next-wrap" style="margin-top:14px;display:none;justify-content:flex-end;">
+            <button type="button" id="btn-next-scen" class="btn btn-primary">
+              ${idx + 1 < total ? 'Siguiente escenario →' : 'Finalizar evaluación'}
+            </button>
+          </div>
+        `;
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (answered) return;
+            answered = true;
+            const chosen = Number(btn.getAttribute('data-oidx'));
+            const isOk = chosen === item.answer;
+
+            stageBody.querySelectorAll('.option-btn').forEach((b, bIdx) => {
+              b.disabled = true;
+              if (bIdx === item.answer) b.classList.add('correct');
+              else if (bIdx === chosen && !isOk) b.classList.add('wrong');
+            });
+
+            if (isOk) {
+              correctCount++;
+              recordCorrect('Decisión técnica acertada.');
+            } else {
+              recordWrong('Revisa el fundamento normativo o técnico en la retroalimentación.');
+            }
+
+            updateHud(idx + 1, total, 'Escenario');
+            const fb = document.getElementById('scenario-fb');
+            fb.innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">
+                <strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(item.explanation)}
+              </div>
+            `;
+            const nextWrap = document.getElementById('scenario-next-wrap');
+            nextWrap.style.display = 'flex';
+            document.getElementById('btn-next-scen').addEventListener('click', () => {
+              global.ND.SFX.click();
+              idx++;
+              if (idx < total) {
+                emitStep(`Escenario ${idx + 1}/${total}`);
+                render();
+              } else {
+                const score = Math.round((correctCount / total) * 100);
+                finishActivity(score, `Respondiste correctamente ${correctCount} de ${total} escenarios.`);
+              }
+            });
+          });
+        });
+      }
+
+      render();
+    }
+
+    // =========================================================================
+    // ENGINE 3: FLASHCARDS 3D + MINI QUIZ
+    // =========================================================================
+    function runFlashcardsEngine() {
+      const cards = spec.cards || [];
+      const quiz = spec.quiz || [];
+      let queue = cards.map((_, i) => i);
+      let mastered = new Set();
+      let flipped = false;
+      let phase = 'cards'; // 'cards' | 'quiz'
+      let quizIdx = 0;
+      let quizCorrect = 0;
+
+      const totalSteps = cards.length + quiz.length;
+      updateHud(0, totalSteps, 'Tarjetas + Quiz');
+      emitStep(`Tarjetas (0/${cards.length})`);
+
+      function renderCards() {
+        if (queue.length === 0) {
+          phase = 'quiz';
+          setGuide('¡Excelente repaso! Ahora responde el mini-quiz de verificación para registrar tu calificación.');
+          emitStep(`Quiz 1/${quiz.length}`);
+          renderQuiz();
+          return;
+        }
+        const cardIndex = queue[0];
+        const card = cards[cardIndex];
+        flipped = false;
+
+        stageBody.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:0.86rem;font-weight:700;color:var(--muted);">Dominadas: ${mastered.size} / ${cards.length} · En cola: ${queue.length}</span>
+            <button type="button" id="btn-skip-quiz" class="btn btn-outline btn-sm">Ir directo al quiz →</button>
+          </div>
+          <div class="flashcard-scene">
+            <div class="flashcard-inner" id="fc-card" tabindex="0" role="button" aria-label="Girar tarjeta">
+              <div class="flashcard-face flashcard-front">
+                <div class="flashcard-cat">${esc(card.category)}</div>
+                <h2 class="flashcard-term">${esc(card.term)}</h2>
+                <p style="margin-top:14px;font-size:0.84rem;color:var(--gold-soft);">Haz clic o presiona Enter para girar</p>
+              </div>
+              <div class="flashcard-face flashcard-back">
+                <div class="flashcard-cat" style="color:var(--green-mid);">${esc(card.term)}</div>
+                <p style="font-size:1.02rem;font-weight:600;margin:0;">${esc(card.definition)}</p>
+                <div class="flashcard-example"><strong>Ejemplo real:</strong> ${esc(card.example)}</div>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
+            <button type="button" id="btn-flip" class="btn btn-outline">↻ Girar tarjeta</button>
+            <button type="button" id="btn-review" class="btn btn-outline">Repasar después</button>
+            <button type="button" id="btn-master" class="btn btn-primary">✓ Lo domino</button>
+          </div>
+        `;
+
+        const cardEl = document.getElementById('fc-card');
+        function toggleFlip() {
+          flipped = !flipped;
+          cardEl.classList.toggle('flipped', flipped);
+          global.ND.SFX.flip();
+        }
+        cardEl.addEventListener('click', toggleFlip);
+        cardEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleFlip();
+          }
+        });
+        document.getElementById('btn-flip').addEventListener('click', toggleFlip);
+
+        document.getElementById('btn-review').addEventListener('click', () => {
+          global.ND.SFX.click();
+          const cur = queue.shift();
+          queue.push(cur);
+          renderCards();
+        });
+
+        document.getElementById('btn-master').addEventListener('click', () => {
+          const cur = queue.shift();
+          mastered.add(cur);
+          recordCorrect(`Dominaste: ${cards[cur].term}`);
+          updateHud(mastered.size, totalSteps, 'Tarjetas + Quiz');
+          emitStep(`Tarjetas (${mastered.size}/${cards.length})`);
+          renderCards();
+        });
+
+        document.getElementById('btn-skip-quiz').addEventListener('click', () => {
+          global.ND.SFX.click();
+          cards.forEach((_, idx) => mastered.add(idx));
+          queue = [];
+          updateHud(cards.length, totalSteps, 'Quiz');
+          renderCards();
+        });
+      }
+
+      function renderQuiz() {
+        const q = quiz[quizIdx];
+        let answered = false;
+        const letters = ['A', 'B', 'C', 'D'];
+
+        stageBody.innerHTML = `
+          <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+            Mini-Quiz de Verificación · Pregunta ${quizIdx + 1} de ${quiz.length}
+          </div>
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options
+              .map(
+                (opt, oIdx) => `
+              <button type="button" class="option-btn" data-oidx="${oIdx}">
+                <span class="option-key">${letters[oIdx]}</span>
+                <span>${esc(opt)}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+          <div id="fc-quiz-fb"></div>
+          <div id="fc-quiz-next" style="margin-top:14px;display:none;justify-content:flex-end;">
+            <button type="button" id="btn-fc-next" class="btn btn-primary">
+              ${quizIdx + 1 < quiz.length ? 'Siguiente pregunta →' : 'Ver resultado final'}
+            </button>
+          </div>
+        `;
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (answered) return;
+            answered = true;
+            const chosen = Number(btn.getAttribute('data-oidx'));
+            const isOk = chosen === q.answer;
+            stageBody.querySelectorAll('.option-btn').forEach((b, bIdx) => {
+              b.disabled = true;
+              if (bIdx === q.answer) b.classList.add('correct');
+              else if (bIdx === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) {
+              quizCorrect++;
+              recordCorrect('¡Respuesta de verificación correcta!');
+            } else {
+              recordWrong('Revisa la explicación del término.');
+            }
+            updateHud(cards.length + quizIdx + 1, totalSteps, 'Quiz');
+            document.getElementById('fc-quiz-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">${esc(q.explanation)}</div>
+            `;
+            const nextWrap = document.getElementById('fc-quiz-next');
+            nextWrap.style.display = 'flex';
+            document.getElementById('btn-fc-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              quizIdx++;
+              if (quizIdx < quiz.length) {
+                emitStep(`Quiz ${quizIdx + 1}/${quiz.length}`);
+                renderQuiz();
+              } else {
+                const score = Math.round((quizCorrect / quiz.length) * 100);
+                finishActivity(score, `Repasaste ${cards.length} tarjetas y acertaste ${quizCorrect}/${quiz.length} en el mini-quiz.`);
+              }
+            });
+          });
+        });
+      }
+
+      renderCards();
+    }
+
+    // =========================================================================
+    // ENGINE 4: BUILDER (Zones Classifier | CVSS v3.1 Builder | Order + Zones)
+    // =========================================================================
+    function runBuilderEngine() {
+      if (spec.mode === 'zones') {
+        runZonesBuilder();
+      } else if (spec.mode === 'cvss') {
+        runCvssBuilder();
+      } else if (spec.mode === 'order_and_zones') {
+        runOrderAndZonesBuilder();
+      }
+    }
+
+    function runZonesBuilder() {
+      const stages = spec.stages || [];
+      let sIdx = 0;
+      let totalCorrectItems = 0;
+      let totalAllItems = stages.reduce((acc, s) => acc + s.items.length, 0);
+
+      updateHud(0, stages.length, 'Ronda');
+      emitStep(`Ronda 1/${stages.length}`);
+
+      function renderStage() {
+        const st = stages[sIdx];
+        const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `i_${i}` })));
+        const placements = {}; // uid -> zoneId
+        let selectedUid = null;
+        let checked = false;
+
+        function paint() {
+          const unassigned = poolItems.filter((it) => !placements[it.uid]);
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
+              Ronda ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+            </div>
+            <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)} (Toca un elemento y luego la zona destino, o arrástralo).</p>
+
+            <div class="token-pool" id="zone-pool">
+              ${
+                unassigned.length
+                  ? unassigned
+                      .map(
+                        (it) => `<button type="button" draggable="true" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`
+                      )
+                      .join('')
+                  : '<span style="color:var(--muted);font-size:0.86rem;">Todos los elementos asignados. Presiona "Verificar clasificación".</span>'
+              }
+            </div>
+
+            <div class="zones-grid">
+              ${st.zones
+                .map((z) => {
+                  const placed = poolItems.filter((it) => placements[it.uid] === z.id);
+                  return `
+                  <div class="zone-box" data-zone="${esc(z.id)}">
+                    <div class="zone-title">${esc(z.label)}</div>
+                    <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint || '')}</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                      ${placed
+                        .map(
+                          (it) => `<button type="button" draggable="true" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)} ✕</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>`;
+                })
+                .join('')}
+            </div>
+
+            <div id="zone-fb"></div>
+            <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+              <button type="button" id="btn-zone-reset" class="btn btn-outline">Limpiar ronda</button>
+              <button type="button" id="btn-zone-check" class="btn btn-primary" ${unassigned.length > 0 ? 'disabled' : ''}>Verificar clasificación</button>
+            </div>
+          `;
+
+          stageBody.querySelectorAll('.chip-item').forEach((chip) => {
+            chip.addEventListener('dragstart', (e) => {
+              e.dataTransfer.setData('text/plain', chip.getAttribute('data-uid'));
+            });
+            chip.addEventListener('click', (e) => {
+              if (checked) return;
+              e.stopPropagation();
+              const uid = chip.getAttribute('data-uid');
+              global.ND.SFX.click();
+              if (placements[uid]) {
+                delete placements[uid];
+                selectedUid = null;
+              } else {
+                selectedUid = selectedUid === uid ? null : uid;
+              }
+              paint();
+            });
+          });
+
+          stageBody.querySelectorAll('.zone-box').forEach((box) => {
+            box.addEventListener('dragover', (e) => {
+              e.preventDefault();
+              box.classList.add('drag-over');
+            });
+            box.addEventListener('dragleave', () => box.classList.remove('drag-over'));
+            box.addEventListener('drop', (e) => {
+              e.preventDefault();
+              box.classList.remove('drag-over');
+              if (checked) return;
+              const uid = e.dataTransfer.getData('text/plain');
+              if (uid) {
+                placements[uid] = box.getAttribute('data-zone');
+                selectedUid = null;
+                global.ND.SFX.click();
+                paint();
+              }
+            });
+            box.addEventListener('click', () => {
+              if (checked || !selectedUid) return;
+              placements[selectedUid] = box.getAttribute('data-zone');
+              selectedUid = null;
+              global.ND.SFX.click();
+              paint();
+            });
+          });
+
+          document.getElementById('btn-zone-reset').addEventListener('click', () => {
+            if (checked) return;
+            Object.keys(placements).forEach((k) => delete placements[k]);
+            selectedUid = null;
+            paint();
+          });
+
+          document.getElementById('btn-zone-check').addEventListener('click', () => {
+            if (checked) return;
+            checked = true;
+            let roundOk = 0;
+            const wrongNames = [];
+            for (const it of poolItems) {
+              if (placements[it.uid] === it.zone) {
+                roundOk++;
+              } else {
+                wrongNames.push(`${it.label} → ${st.zones.find((z) => z.id === it.zone)?.label}`);
+              }
+            }
+            totalCorrectItems += roundOk;
+            if (wrongNames.length === 0) {
+              recordCorrect(`¡Ronda perfecta! Clasificaste los ${poolItems.length} elementos sin errores.`);
+            } else {
+              state.errors += wrongNames.length;
+              state.streak = 0;
+              global.ND.SFX.wrong();
+              errValEl.textContent = String(state.errors);
+              streakValEl.textContent = '0';
+              setGuide('Revisa las correcciones indicadas abajo antes de continuar.');
+            }
+            updateHud(sIdx + 1, stages.length, 'Ronda');
+            const fb = document.getElementById('zone-fb');
+            fb.innerHTML = `
+              <div class="feedback-banner ${wrongNames.length === 0 ? 'ok' : 'bad'}">
+                <strong>Acertaste ${roundOk} de ${poolItems.length}.</strong>
+                ${wrongNames.length ? `<div style="margin-top:6px;">Correcciones: ${esc(wrongNames.join(' · '))}</div>` : ''}
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-zone-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente ronda →' : 'Finalizar actividad'}</button>
+              </div>
+            `;
+            document.getElementById('btn-zone-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              sIdx++;
+              if (sIdx < stages.length) {
+                emitStep(`Ronda ${sIdx + 1}/${stages.length}`);
+                renderStage();
+              } else {
+                const score = Math.round((totalCorrectItems / Math.max(1, totalAllItems)) * 100);
+                finishActivity(score, `Clasificaste correctamente ${totalCorrectItems} de ${totalAllItems} conceptos.`);
+              }
+            });
+          });
+        }
+
+        paint();
+      }
+
+      renderStage();
+    }
+
+    function runCvssBuilder() {
+      const challenges = spec.challenges || [];
+      let cIdx = 0;
+      let totalScore = 0;
+
+      const metricDefs = [
+        { key: 'AV', label: 'Vector de Ataque (AV)', opts: [{ k: 'N', t: 'N (Red)' }, { k: 'A', t: 'A (Adyacente)' }, { k: 'L', t: 'L (Local)' }, { k: 'P', t: 'P (Físico)' }] },
+        { key: 'AC', label: 'Complejidad (AC)', opts: [{ k: 'L', t: 'L (Baja)' }, { k: 'H', t: 'H (Alta)' }] },
+        { key: 'PR', label: 'Privilegios (PR)', opts: [{ k: 'N', t: 'N (Ninguno)' }, { k: 'L', t: 'L (Bajos)' }, { k: 'H', t: 'H (Altos)' }] },
+        { key: 'UI', label: 'Interacción (UI)', opts: [{ k: 'N', t: 'N (Ninguna)' }, { k: 'R', t: 'R (Requerida)' }] },
+        { key: 'S', label: 'Alcance (S)', opts: [{ k: 'U', t: 'U (Sin cambio)' }, { k: 'C', t: 'C (Cambiado)' }] },
+        { key: 'C', label: 'Confidencialidad (C)', opts: [{ k: 'H', t: 'H (Alta)' }, { k: 'L', t: 'L (Baja)' }, { k: 'N', t: 'N (Ninguna)' }] },
+        { key: 'I', label: 'Integridad (I)', opts: [{ k: 'H', t: 'H (Alta)' }, { k: 'L', t: 'L (Baja)' }, { k: 'N', t: 'N (Ninguna)' }] },
+        { key: 'A', label: 'Disponibilidad (A)', opts: [{ k: 'H', t: 'H (Alta)' }, { k: 'L', t: 'L (Baja)' }, { k: 'N', t: 'N (Ninguna)' }] },
+      ];
+
+      updateHud(0, challenges.length, 'Caso CVSS');
+      emitStep(`CVSS 1/${challenges.length}`);
+
+      function renderChallenge() {
+        const ch = challenges[cIdx];
+        if (ch.type === 'choice') {
+          let answered = false;
+          const letters = ['A', 'B', 'C', 'D'];
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+              Desafío ${cIdx + 1} de ${challenges.length} · Grupos de Métricas CVSS v3.1
+            </div>
+            <div class="scenario-prompt">${esc(ch.prompt)}</div>
+            <div class="options-grid">
+              ${ch.options
+                .map(
+                  (opt, i) => `
+                <button type="button" class="option-btn" data-oidx="${i}">
+                  <span class="option-key">${letters[i]}</span>
+                  <span>${esc(opt)}</span>
+                </button>`
+                )
+                .join('')}
+            </div>
+            <div id="cvss-fb"></div>
+          `;
+          stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (answered) return;
+              answered = true;
+              const chosen = Number(btn.getAttribute('data-oidx'));
+              const ok = chosen === ch.answer;
+              stageBody.querySelectorAll('.option-btn').forEach((b, bi) => {
+                b.disabled = true;
+                if (bi === ch.answer) b.classList.add('correct');
+                else if (bi === chosen && !ok) b.classList.add('wrong');
+              });
+              if (ok) {
+                totalScore += 100 / challenges.length;
+                recordCorrect('Identificación correcta del grupo CVSS.');
+              } else {
+                recordWrong('Revisa la diferencia entre métricas Base, Temporal y Ambiental.');
+              }
+              updateHud(cIdx + 1, challenges.length, 'Caso CVSS');
+              document.getElementById('cvss-fb').innerHTML = `
+                <div class="feedback-banner ${ok ? 'ok' : 'bad'}">${esc(ch.explanation)}</div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-cvss-next" class="btn btn-gold">${cIdx + 1 < challenges.length ? 'Siguiente →' : 'Finalizar CVSS'}</button>
+                </div>
+              `;
+              document.getElementById('btn-cvss-next').addEventListener('click', () => {
+                cIdx++;
+                if (cIdx < challenges.length) {
+                  emitStep(`CVSS ${cIdx + 1}/${challenges.length}`);
+                  renderChallenge();
+                } else {
+                  finishActivity(totalScore, `Completaste los ${challenges.length} desafíos de evaluación CVSS v3.1.`);
+                }
+              });
+            });
+          });
+          return;
+        }
+
+        const vec = { AV: 'N', AC: 'L', PR: 'N', UI: 'N', S: 'U', C: 'N', I: 'N', A: 'N' };
+        let submitted = false;
+
+        function paintVector() {
+          const calc = calcCvss31Base(vec);
+          const vectorStr = `CVSS:3.1/AV:${vec.AV}/AC:${vec.AC}/PR:${vec.PR}/UI:${vec.UI}/S:${vec.S}/C:${vec.C}/I:${vec.I}/A:${vec.A}`;
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+              Constructor CVSS v3.1 · Caso ${cIdx + 1} de ${challenges.length}
+            </div>
+            <div class="scenario-prompt">${esc(ch.prompt)}</div>
+
+            <div class="cvss-preview">
+              <div>
+                <div style="font-size:0.75rem;color:#E8D595;font-weight:700;">VECTOR GENERADO EN TIEMPO REAL</div>
+                <div class="cvss-vector">${esc(vectorStr)}</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:0.75rem;color:#E8D595;font-weight:700;">PUNTUACIÓN BASE</div>
+                <div style="font-size:1.45rem;font-weight:900;color:#FFFFFF;" class="tabular-nums">${calc.score} · ${esc(calc.severity)}</div>
+              </div>
+            </div>
+
+            <div class="cvss-metric-group">
+              ${metricDefs
+                .map(
+                  (m) => `
+                <div class="cvss-metric-card">
+                  <h4>${esc(m.label)}</h4>
+                  <div class="cvss-btn-row">
+                    ${m.opts
+                      .map(
+                        (o) => `<button type="button" class="cvss-opt-btn ${vec[m.key] === o.k ? 'active' : ''}" data-mkey="${m.key}" data-mval="${o.k}">${esc(o.t)}</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </div>
+
+            <div id="cvss-fb"></div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+              <button type="button" id="btn-cvss-verify" class="btn btn-primary">Evaluar Vector CVSS</button>
+            </div>
+          `;
+
+          stageBody.querySelectorAll('.cvss-opt-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (submitted) return;
+              vec[btn.getAttribute('data-mkey')] = btn.getAttribute('data-mval');
+              global.ND.SFX.click();
+              paintVector();
+            });
+          });
+
+          document.getElementById('btn-cvss-verify').addEventListener('click', () => {
+            if (submitted) return;
+            submitted = true;
+            const target = ch.expected;
+            let matches = 0;
+            const diffs = [];
+            for (const m of metricDefs) {
+              if (vec[m.key] === target[m.key]) {
+                matches++;
+              } else {
+                diffs.push(`${m.key}:${target[m.key]}`);
+              }
+            }
+            const ratio = matches / metricDefs.length;
+            totalScore += ratio * (100 / challenges.length);
+            const expectedCalc = calcCvss31Base(target);
+
+            if (diffs.length === 0) {
+              recordCorrect(`¡Vector exacto! Gravedad ${expectedCalc.severity} (${expectedCalc.score}).`);
+            } else {
+              state.errors += diffs.length;
+              state.streak = 0;
+              global.ND.SFX.wrong();
+              errValEl.textContent = String(state.errors);
+              streakValEl.textContent = '0';
+              setGuide('Ajusta tu análisis de alcance, privilegios e impacto CIA.');
+            }
+            updateHud(cIdx + 1, challenges.length, 'Caso CVSS');
+            document.getElementById('cvss-fb').innerHTML = `
+              <div class="feedback-banner ${diffs.length === 0 ? 'ok' : 'bad'}">
+                <strong>${diffs.length === 0 ? '✓ Vector 100% exacto.' : `Acertaste ${matches}/8 métricas.`}</strong>
+                <div>Vector esperado: <code class="mono">CVSS:3.1/AV:${target.AV}/AC:${target.AC}/PR:${target.PR}/UI:${target.UI}/S:${target.S}/C:${target.C}/I:${target.I}/A:${target.A}</code> (${expectedCalc.score} · ${expectedCalc.severity})</div>
+                <div style="margin-top:6px;">${esc(ch.explanation)}</div>
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-cvss-next" class="btn btn-gold">${cIdx + 1 < challenges.length ? 'Siguiente caso →' : 'Finalizar CVSS'}</button>
+              </div>
+            `;
+            document.getElementById('btn-cvss-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              cIdx++;
+              if (cIdx < challenges.length) {
+                emitStep(`CVSS ${cIdx + 1}/${challenges.length}`);
+                renderChallenge();
+              } else {
+                finishActivity(totalScore, `Construiste e interpretaste los vectores CVSS v3.1 en ${challenges.length} escenarios.`);
+              }
+            });
+          });
+        }
+
+        paintVector();
+      }
+
+      renderChallenge();
+    }
+
+    function runOrderAndZonesBuilder() {
+      const stages = spec.stages || [];
+      let sIdx = 0;
+      let earnedWeight = 0;
+
+      updateHud(0, stages.length, 'Fase Forense');
+      emitStep(`Fase 1/${stages.length}`);
+
+      function renderStage() {
+        const st = stages[sIdx];
+        if (st.type === 'order') {
+          let currentList = shuffle(st.correctOrder.map((label, idx) => ({ label, correctPos: idx })));
+          let checked = false;
+
+          function paintOrder() {
+            stageBody.innerHTML = `
+              <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
+                Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              </div>
+              <p style="margin:0 0 14px;color:var(--muted);font-size:0.92rem;">${esc(st.instruction)}</p>
+              <div class="order-list">
+                ${currentList
+                  .map(
+                    (item, idx) => `
+                  <div class="order-row">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <span class="option-key">${idx + 1}</span>
+                      <span style="font-weight:700;">${esc(item.label)}</span>
+                    </div>
+                    <div class="order-controls">
+                      <button type="button" class="btn btn-outline btn-sm" data-move="up" data-idx="${idx}" ${idx === 0 || checked ? 'disabled' : ''} aria-label="Subir">↑</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-move="down" data-idx="${idx}" ${idx === currentList.length - 1 || checked ? 'disabled' : ''} aria-label="Bajar">↓</button>
+                    </div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
+              <div id="ord-fb"></div>
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-ord-check" class="btn btn-primary" ${checked ? 'disabled' : ''}>Verificar orden</button>
+              </div>
+            `;
+
+            stageBody.querySelectorAll('[data-move]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const dir = btn.getAttribute('data-move');
+                const i = Number(btn.getAttribute('data-idx'));
+                const swapIdx = dir === 'up' ? i - 1 : i + 1;
+                if (swapIdx >= 0 && swapIdx < currentList.length) {
+                  [currentList[i], currentList[swapIdx]] = [currentList[swapIdx], currentList[i]];
+                  global.ND.SFX.click();
+                  paintOrder();
+                }
+              });
+            });
+
+            document.getElementById('btn-ord-check').addEventListener('click', () => {
+              checked = true;
+              let exact = 0;
+              currentList.forEach((it, idx) => {
+                if (it.correctPos === idx) exact++;
+              });
+              const ratio = exact / currentList.length;
+              earnedWeight += ratio;
+              if (exact === currentList.length) {
+                recordCorrect(`¡Secuencia exacta! (${exact}/${currentList.length}).`);
+              } else {
+                state.errors += currentList.length - exact;
+                state.streak = 0;
+                global.ND.SFX.wrong();
+                errValEl.textContent = String(state.errors);
+                streakValEl.textContent = '0';
+              }
+              updateHud(sIdx + 1, stages.length, 'Fase Forense');
+              document.getElementById('ord-fb').innerHTML = `
+                <div class="feedback-banner ${exact === currentList.length ? 'ok' : 'bad'}">
+                  <strong>Posiciones correctas: ${exact} de ${currentList.length}.</strong>
+                  <div style="margin-top:6px;">Orden oficial: ${esc(st.correctOrder.join(' → '))}</div>
+                </div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-ord-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar laboratorio'}</button>
+                </div>
+              `;
+              document.getElementById('btn-ord-next').addEventListener('click', () => {
+                global.ND.SFX.click();
+                sIdx++;
+                if (sIdx < stages.length) {
+                  emitStep(`Fase ${sIdx + 1}/${stages.length}`);
+                  renderStage();
+                } else {
+                  finishActivity((earnedWeight / stages.length) * 100, 'Completaste el ordenamiento forense NIST 800-86 y RFC 3227.');
+                }
+              });
+            });
+          }
+
+          paintOrder();
+        } else {
+          // Reuse zone classification inside order_and_zones
+          const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `oz_${i}` })));
+          const placements = {};
+          let selectedUid = null;
+          let checked = false;
+
+          function paintZ() {
+            const unassigned = poolItems.filter((it) => !placements[it.uid]);
+            stageBody.innerHTML = `
+              <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
+                Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              </div>
+              <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)}</p>
+              <div class="token-pool">
+                ${
+                  unassigned.length
+                    ? unassigned
+                        .map((it) => `<button type="button" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`)
+                        .join('')
+                    : '<span style="color:var(--muted);font-size:0.86rem;">Todos los elementos clasificados.</span>'
+                }
+              </div>
+              <div class="zones-grid">
+                ${st.zones
+                  .map((z) => {
+                    const placed = poolItems.filter((it) => placements[it.uid] === z.id);
+                    return `<div class="zone-box" data-zone="${esc(z.id)}">
+                      <div class="zone-title">${esc(z.label)}</div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        ${placed.map((it) => `<button type="button" class="chip-item" data-uid="${it.uid}">${esc(it.label)} ✕</button>`).join('')}
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+              <div id="oz-fb"></div>
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-oz-check" class="btn btn-primary" ${unassigned.length > 0 ? 'disabled' : ''}>Verificar evidencia</button>
+              </div>
+            `;
+
+            stageBody.querySelectorAll('.chip-item').forEach((chip) => {
+              chip.addEventListener('click', (e) => {
+                if (checked) return;
+                e.stopPropagation();
+                const uid = chip.getAttribute('data-uid');
+                if (placements[uid]) {
+                  delete placements[uid];
+                  selectedUid = null;
+                } else {
+                  selectedUid = selectedUid === uid ? null : uid;
+                }
+                global.ND.SFX.click();
+                paintZ();
+              });
+            });
+            stageBody.querySelectorAll('.zone-box').forEach((box) => {
+              box.addEventListener('click', () => {
+                if (checked || !selectedUid) return;
+                placements[selectedUid] = box.getAttribute('data-zone');
+                selectedUid = null;
+                global.ND.SFX.click();
+                paintZ();
+              });
+            });
+
+            document.getElementById('btn-oz-check').addEventListener('click', () => {
+              checked = true;
+              let okCount = 0;
+              poolItems.forEach((it) => {
+                if (placements[it.uid] === it.zone) okCount++;
+              });
+              earnedWeight += okCount / poolItems.length;
+              if (okCount === poolItems.length) {
+                recordCorrect('Clasificación forense impecable.');
+              } else {
+                state.errors += poolItems.length - okCount;
+                state.streak = 0;
+                global.ND.SFX.wrong();
+                errValEl.textContent = String(state.errors);
+              }
+              updateHud(sIdx + 1, stages.length, 'Fase Forense');
+              document.getElementById('oz-fb').innerHTML = `
+                <div class="feedback-banner ${okCount === poolItems.length ? 'ok' : 'bad'}">
+                  Acertaste ${okCount} de ${poolItems.length} elementos de evidencia y cadena de custodia.
+                </div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-oz-finish" class="btn btn-gold">Finalizar laboratorio</button>
+                </div>
+              `;
+              document.getElementById('btn-oz-finish').addEventListener('click', () => {
+                finishActivity((earnedWeight / stages.length) * 100, 'Completaste el flujo forense NIST 800-86, RFC 3227 y Cadena de Custodia.');
+              });
+            });
+          }
+
+          paintZ();
+        }
+      }
+
+      renderStage();
+    }
+
+    // =========================================================================
+    // ENGINE 5: CASES (Multi-stage Audit / CTI Investigation / Risk Math)
+    // =========================================================================
+    function runCasesEngine() {
+      const stages = spec.stages || [];
+      let sIdx = 0;
+      let earnedPoints = 0;
+
+      updateHud(0, stages.length, 'Etapa de Caso');
+      emitStep(`Caso 1/${stages.length}`);
+
+      function renderStage() {
+        const st = stages[sIdx];
+        let submitted = false;
+
+        const evidenceHtml = st.evidence
+          ? `<div class="case-evidence">${esc(st.evidence).replace(/\n/g, '<br>')}</div>`
+          : '';
+
+        const heatmapHtml = st.showHeatmap
+          ? `
+          <table class="heatmap-table" aria-label="Mapa de calor cualitativo de riesgos">
+            <thead>
+              <tr><th>Probabilidad \\ Impacto</th><th>1 · Insignificante</th><th>2 · Moderado</th><th>3 · Mayor</th><th>4 · Crítico</th></tr>
+            </thead>
+            <tbody>
+              <tr><th>4 · Muy Alta</th><td class="hm-med">Medio (4)</td><td class="hm-high">Alto (8)</td><td class="hm-crit">Crítico (12)</td><td class="hm-crit">Crítico (16)</td></tr>
+              <tr><th>3 · Alta</th><td class="hm-low">Bajo (3)</td><td class="hm-med">Medio (6)</td><td class="hm-high">Alto (9)</td><td class="hm-crit">Crítico (12)</td></tr>
+              <tr><th>2 · Media</th><td class="hm-low">Bajo (2)</td><td class="hm-med">Medio (4)</td><td class="hm-med">Medio (6)</td><td class="hm-high">Alto (8)</td></tr>
+              <tr><th>1 · Baja</th><td class="hm-low">Bajo (1)</td><td class="hm-low">Bajo (2)</td><td class="hm-low">Bajo (3)</td><td class="hm-med">Medio (4)</td></tr>
+            </tbody>
+          </table>`
+          : '';
+
+        if (st.type === 'numeric') {
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+              Caso ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+            </div>
+            <div class="scenario-prompt">${esc(st.prompt)}</div>
+            ${evidenceHtml}
+            ${heatmapHtml}
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;">
+              ${st.fields
+                .map(
+                  (f) => `
+                <div class="form-field" style="margin:0;">
+                  <label for="num-${esc(f.key)}">${esc(f.label)}</label>
+                  <input type="number" step="any" id="num-${esc(f.key)}" class="form-input tabular-nums" placeholder="${esc(f.placeholder || '0')}">
+                </div>`
+                )
+                .join('')}
+            </div>
+            <div id="case-fb"></div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="button" id="btn-case-calc" class="btn btn-primary">Verificar cálculos</button>
+            </div>
+          `;
+
+          document.getElementById('btn-case-calc').addEventListener('click', () => {
+            if (submitted) return;
+            submitted = true;
+            let okFields = 0;
+            const summary = [];
+            for (const f of st.fields) {
+              const rawVal = Number(document.getElementById(`num-${f.key}`).value);
+              const tol = f.tolerance ?? 0.05;
+              const isOk = !Number.isNaN(rawVal) && Math.abs(rawVal - f.expected) <= tol;
+              if (isOk) okFields++;
+              summary.push(`${f.label}: ${isOk ? '✓' : `esperado ${f.expected}`}`);
+            }
+            const ratio = okFields / st.fields.length;
+            earnedPoints += ratio * (100 / stages.length);
+            if (okFields === st.fields.length) {
+              recordCorrect('Cálculos cuantitativos exactos.');
+            } else {
+              state.errors += st.fields.length - okFields;
+              state.streak = 0;
+              global.ND.SFX.wrong();
+              errValEl.textContent = String(state.errors);
+              streakValEl.textContent = '0';
+            }
+            updateHud(sIdx + 1, stages.length, 'Etapa de Caso');
+            document.getElementById('case-fb').innerHTML = `
+              <div class="feedback-banner ${okFields === st.fields.length ? 'ok' : 'bad'}">
+                <strong>Resultado (${okFields}/${st.fields.length}):</strong> ${esc(summary.join(' · '))}
+                <div style="margin-top:6px;">${esc(st.explanation)}</div>
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-case-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente caso →' : 'Finalizar casos'}</button>
+              </div>
+            `;
+            document.getElementById('btn-case-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              sIdx++;
+              if (sIdx < stages.length) {
+                emitStep(`Caso ${sIdx + 1}/${stages.length}`);
+                renderStage();
+              } else {
+                finishActivity(earnedPoints, `Resolviste los ${stages.length} casos cuantitativos y de mapa de calor.`);
+              }
+            });
+          });
+        } else {
+          const letters = ['A', 'B', 'C', 'D'];
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+              Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+            </div>
+            ${evidenceHtml}
+            ${heatmapHtml}
+            <div class="scenario-prompt">${esc(st.prompt)}</div>
+            <div class="options-grid">
+              ${st.options
+                .map(
+                  (opt, oIdx) => `
+                <button type="button" class="option-btn" data-oidx="${oIdx}">
+                  <span class="option-key">${letters[oIdx]}</span>
+                  <span>${esc(opt)}</span>
+                </button>`
+                )
+                .join('')}
+            </div>
+            <div id="case-fb"></div>
+          `;
+
+          stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (submitted) return;
+              submitted = true;
+              const chosen = Number(btn.getAttribute('data-oidx'));
+              const isOk = chosen === st.answer;
+              stageBody.querySelectorAll('.option-btn').forEach((b, bi) => {
+                b.disabled = true;
+                if (bi === st.answer) b.classList.add('correct');
+                else if (bi === chosen && !isOk) b.classList.add('wrong');
+              });
+              if (isOk) {
+                earnedPoints += 100 / stages.length;
+                recordCorrect('Hallazgo auditado correctamente.');
+              } else {
+                recordWrong('Revisa el marco o indicador técnico en la retroalimentación.');
+              }
+              updateHud(sIdx + 1, stages.length, 'Etapa de Caso');
+              document.getElementById('case-fb').innerHTML = `
+                <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">
+                  <strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(st.explanation)}
+                </div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-case-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar caso'}</button>
+                </div>
+              `;
+              document.getElementById('btn-case-next').addEventListener('click', () => {
+                global.ND.SFX.click();
+                sIdx++;
+                if (sIdx < stages.length) {
+                  emitStep(`Caso ${sIdx + 1}/${stages.length}`);
+                  renderStage();
+                } else {
+                  finishActivity(earnedPoints, `Completaste las ${stages.length} etapas de auditoría e investigación.`);
+                }
+              });
+            });
+          });
+        }
+      }
+
+      renderStage();
+    }
+  }
+
+  global.ND_ENGINES = { mount, calcCvss31Base };
+})(window);

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Actividad · Amenazas Cibernéticas M1–M6</title>
+    <meta name="description" content="Ejecutor interactivo de actividades de Administración de Amenazas Cibernéticas." />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS
+    </div>
+
+    <main class="runner-wrap">
+      <div id="engine-root"></div>
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script src="/js/data_m1_m6.js"></script>
+    <script src="/js/engines.js"></script>
+    <script>
+      (function () {
+        const params = new URLSearchParams(window.location.search);
+        const id = params.get('id') || 'm1_vocab';
+        ND.boot(id);
+      })();
+    </script>
+  </body>
+</html>

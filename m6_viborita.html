@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Viborita 2.0 · Kill Chain & Respuesta CSIRT</title>
+    <meta name="description" content="Viborita 2.0 temática del Módulo 6: buenas prácticas forenses, respuesta a incidentes y 5 Power-Ups CSIRT." />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> MÓDULO 6 · VIBORITA 2.0 CSIRT
+    </div>
+
+    <main class="game-shell">
+      <div class="runner-topbar">
+        <div>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Módulo 6 · Análisis, Respuesta a Incidentes y Forense Digital</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Viborita 2.0 · Kill Chain &amp; Respuesta CSIRT</h1>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btn-sfx" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
+          <a href="/index.html" class="btn btn-gold btn-sm">← Catálogo</a>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-box">
+          <div class="hud-label">Tiempo</div>
+          <div class="hud-value tabular-nums" id="hud-time">00:00</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Puntos (0–100)</div>
+          <div class="hud-value tabular-nums" id="hud-score">0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Longitud / Buenas</div>
+          <div class="hud-value tabular-nums" id="hud-len">3 · 0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Power-Ups Activos</div>
+          <div class="hud-value" id="hud-pw" style="font-size:0.95rem;">Ninguno</div>
+        </div>
+      </div>
+
+      <div class="game-stage-grid">
+        <div>
+          <div class="canvas-frame">
+            <canvas id="snake-canvas" width="460" height="460" aria-label="Tablero Viborita 2.0 CSIRT"></canvas>
+          </div>
+          <div class="dpad-grid" aria-label="Controles táctiles D-pad">
+            <div></div>
+            <button type="button" class="dpad-btn" data-dir="up" aria-label="Arriba">▲</button>
+            <div></div>
+            <button type="button" class="dpad-btn" data-dir="left" aria-label="Izquierda">◀</button>
+            <button type="button" class="dpad-btn" data-dir="down" aria-label="Abajo">▼</button>
+            <button type="button" class="dpad-btn" data-dir="right" aria-label="Derecha">▶</button>
+          </div>
+        </div>
+
+        <aside class="card panel-card" style="width:100%;">
+          <h2 class="panel-title">Consola CSIRT</h2>
+
+          <div class="form-field">
+            <label for="sel-speed">Velocidad de operación</label>
+            <select id="sel-speed" class="form-input">
+              <option value="290">Suave (290 ms)</option>
+              <option value="240" selected>Normal (240 ms)</option>
+              <option value="175">Reto (175 ms)</option>
+            </select>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" id="btn-start" class="btn btn-primary">Iniciar misión</button>
+            <button type="button" id="btn-pause" class="btn btn-outline" disabled>Pausar</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.8rem;margin-bottom:12px;">
+            <div style="background:var(--success-bg);padding:9px;border-radius:9px;color:#14532D;">
+              <strong>✓ Recoger</strong>
+              <div>RAM Primero, Cadena Custodia, CSIRC, Contención, MITRE ATT&amp;CK, BCP/DRP, RPO/RTO</div>
+            </div>
+            <div style="background:var(--error-bg);padding:9px;border-radius:9px;color:#7F1D1D;">
+              <strong>✗ Evitar</strong>
+              <div>Apagar PC, Alterar Original, Sin Logs, Ignorar Precursor, Fuga CnC</div>
+            </div>
+          </div>
+
+          <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.8rem;">
+            <strong>5 Power-Ups Temáticos:</strong>
+            <div>🧮 Hash SHA-256 (Escudo 8s) · 🎫 NIST 800-61 (x2 pts 10s) · 🔒 Aislamiento VLAN (Encoge cola +10) · ⚖️ Playbook SOP (Ralentiza 6s) · 🌐 Erradicación CSIRT (Limpia malos +25)</div>
+          </div>
+
+          <div class="tip-bar" id="live-tip">
+            Controles: Flechas / WASD, swipe sobre el tablero o D-pad inferior.
+          </div>
+
+          <div id="gameover-panel" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">Cierre de Respuesta CSIRT</h3>
+            <p id="go-summary" style="margin:0 0 12px;font-size:0.9rem;color:var(--muted);"></p>
+            <div id="go-status" style="margin-bottom:10px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btn-submit-snake" class="btn btn-gold">Enviar puntaje al tablero</button>
+              <button type="button" id="btn-replay" class="btn btn-outline">Reintentar</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script>
+      (function () {
+        const user = ND.requireUser();
+        if (!user) return;
+        const esc = ND.esc;
+
+        const GOOD_PRACTICES = [
+          { label: 'RAM Primero', tip: 'RFC 3227: captura primero registros, caché y memoria RAM antes de que se pierdan.' },
+          { label: 'Cadena Custodia', tip: 'Documenta quién recolectó, selló y trasladó la evidencia con hashes.' },
+          { label: 'CSIRC', tip: 'El CSIRC coordina detección, contención, erradicación y recuperación.' },
+          { label: 'Contención', tip: 'Contener evita que la amenaza se propague lateralmente por la red.' },
+          { label: 'MITRE ATT&CK', tip: 'Mapea las tácticas y técnicas observadas para fortalecer detecciones.' },
+          { label: 'BCP/DRP', tip: 'BCP sostiene el negocio y DRP recupera la infraestructura tecnológica.' },
+          { label: 'RPO/RTO', tip: 'RPO define pérdida máxima de datos; RTO el tiempo máximo de caída.' },
+        ];
+
+        const BAD_ERRORS = [
+          { label: 'Apagar PC', tip: '¡Error grave! Apagar el equipo destruye evidencia volátil de la RAM.' },
+          { label: 'Alterar Original', tip: '¡Error forense! Siempre analiza una copia/imagen verificada, nunca el original.' },
+          { label: 'Sin Logs', tip: 'Operar sin bitácoras impide reconstruir la línea de tiempo del incidente.' },
+          { label: 'Ignorar Precursor', tip: 'Ignorar señales precursoras permite al adversario avanzar en la Kill Chain.' },
+          { label: 'Fuga CnC', tip: 'Permitir tráfico saliente de Comando y Control facilita la exfiltración.' },
+        ];
+
+        const POWER_UPS = [
+          { kind: 'hash', icon: '🧮', label: 'Hash SHA-256', tip: '🧮 Hash SHA-256 activo: Escudo forense por 8 segundos.' },
+          { kind: 'nist', icon: '🎫', label: 'NIST 800-61', tip: '🎫 NIST 800-61 activo: Puntos x2 durante 10 segundos.' },
+          { kind: 'vlan', icon: '🔒', label: 'Aislamiento VLAN', tip: '🔒 Aislamiento VLAN: cola reducida y +10 puntos.' },
+          { kind: 'sop', icon: '⚖️', label: 'Playbook SOP', tip: '⚖️ Playbook SOP: velocidad estabilizada (ralentizada) 6 segundos.' },
+          { kind: 'csirt', icon: '🌐', label: 'Erradicación CSIRT', tip: '🌐 Erradicación CSIRT: eliminó errores activos del mapa y +25 pts.' },
+        ];
+
+        const canvas = document.getElementById('snake-canvas');
+        const ctx = canvas.getContext('2d');
+        const GRID = 20;
+        const CELL = canvas.width / GRID; // 23px
+
+        const btnSfx = document.getElementById('btn-sfx');
+        function syncSfx() {
+          btnSfx.textContent = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+        }
+        syncSfx();
+        btnSfx.addEventListener('click', () => {
+          ND.SFX.toggle();
+          syncSfx();
+        });
+
+        const selSpeed = document.getElementById('sel-speed');
+        const btnStart = document.getElementById('btn-start');
+        const btnPause = document.getElementById('btn-pause');
+        const hudTime = document.getElementById('hud-time');
+        const hudScore = document.getElementById('hud-score');
+        const hudLen = document.getElementById('hud-len');
+        const hudPw = document.getElementById('hud-pw');
+        const liveTip = document.getElementById('live-tip');
+        const goPanel = document.getElementById('gameover-panel');
+        const goSummary = document.getElementById('go-summary');
+        const goStatus = document.getElementById('go-status');
+        const btnSubmit = document.getElementById('btn-submit-snake');
+        const btnReplay = document.getElementById('btn-replay');
+
+        let status = 'MENU';
+        let snake = [];
+        let dir = { x: 1, y: 0 };
+        let nextDir = { x: 1, y: 0 };
+        let goodFood = null;
+        let badItems = [];
+        let powerItem = null;
+        let rawPoints = 0;
+        let collectedCount = 0;
+        let startTime = 0;
+        let elapsedSec = 0;
+        let tickTimer = null;
+        let secTimer = null;
+        let hbTimer = null;
+        let attempts = 0;
+        let sessionToken = '';
+
+        let shieldUntil = 0;
+        let doubleUntil = 0;
+        let slowUntil = 0;
+
+        function occupied(x, y) {
+          if (snake.some((s) => s.x === x && s.y === y)) return true;
+          if (goodFood && goodFood.x === x && goodFood.y === y) return true;
+          if (powerItem && powerItem.x === x && powerItem.y === y) return true;
+          if (badItems.some((b) => b.x === x && b.y === y)) return true;
+          return false;
+        }
+
+        function freeCell() {
+          for (let tries = 0; tries < 200; tries++) {
+            const x = Math.floor(Math.random() * GRID);
+            const y = Math.floor(Math.random() * GRID);
+            if (!occupied(x, y)) return { x, y };
+          }
+          return { x: 0, y: 0 };
+        }
+
+        function spawnGood() {
+          const pos = freeCell();
+          const item = GOOD_PRACTICES[Math.floor(Math.random() * GOOD_PRACTICES.length)];
+          goodFood = { ...pos, ...item };
+        }
+
+        function spawnBad() {
+          if (badItems.length >= 4) return;
+          const pos = freeCell();
+          const item = BAD_ERRORS[Math.floor(Math.random() * BAD_ERRORS.length)];
+          badItems.push({ ...pos, ...item });
+        }
+
+        function maybeSpawnPower() {
+          if (powerItem || Math.random() > 0.35) return;
+          const pos = freeCell();
+          const pw = POWER_UPS[Math.floor(Math.random() * POWER_UPS.length)];
+          powerItem = { ...pos, ...pw };
+        }
+
+        function normScore() {
+          return Math.max(0, Math.min(100, Math.round(rawPoints)));
+        }
+
+        function updateHud() {
+          hudScore.textContent = String(normScore());
+          hudLen.textContent = `${snake.length} · ${collectedCount}`;
+          hudTime.textContent = ND.formatDuration(elapsedSec);
+          const now = Date.now();
+          const badges = [];
+          if (shieldUntil > now) badges.push(`🧮 ${Math.ceil((shieldUntil - now) / 1000)}s`);
+          if (doubleUntil > now) badges.push(`🎫 x2 ${Math.ceil((doubleUntil - now) / 1000)}s`);
+          if (slowUntil > now) badges.push(`⚖️ ${Math.ceil((slowUntil - now) / 1000)}s`);
+          hudPw.textContent = badges.length ? badges.join(' ') : 'Ninguno';
+        }
+
+        function scheduleTick() {
+          if (tickTimer) clearTimeout(tickTimer);
+          if (status !== 'PLAYING') return;
+          const baseMs = Number(selSpeed.value) || 240;
+          const delay = slowUntil > Date.now() ? baseMs + 110 : baseMs;
+          tickTimer = setTimeout(() => {
+            step();
+            scheduleTick();
+          }, delay);
+        }
+
+        function startGame() {
+          ND.SFX.click();
+          ND.resetSubmitLock();
+          attempts++;
+          sessionToken = `m6_viborita_${Date.now()}_${attempts}`;
+          status = 'PLAYING';
+          snake = [
+            { x: 10, y: 10 },
+            { x: 9, y: 10 },
+            { x: 8, y: 10 },
+          ];
+          dir = { x: 1, y: 0 };
+          nextDir = { x: 1, y: 0 };
+          rawPoints = 0;
+          collectedCount = 0;
+          badItems = [];
+          powerItem = null;
+          shieldUntil = 0;
+          doubleUntil = 0;
+          slowUntil = 0;
+          startTime = Date.now();
+          elapsedSec = 0;
+          spawnGood();
+          spawnBad();
+          spawnBad();
+
+          goPanel.hidden = true;
+          btnStart.disabled = true;
+          btnPause.disabled = false;
+          btnPause.textContent = 'Pausar';
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = 'Enviar puntaje al tablero';
+          goStatus.innerHTML = '';
+          liveTip.textContent = 'Misión CSIRT iniciada: recolecta buenas prácticas forenses.';
+
+          ND.heartbeat('m6_viborita', 'Viborita 2.0 · Kill Chain & Respuesta CSIRT', 'En misión');
+          if (secTimer) clearInterval(secTimer);
+          secTimer = setInterval(() => {
+            if (status === 'PLAYING') {
+              elapsedSec = Math.floor((Date.now() - startTime) / 1000);
+              updateHud();
+            }
+          }, 500);
+          if (hbTimer) clearInterval(hbTimer);
+          hbTimer = setInterval(() => {
+            if (status === 'PLAYING') {
+              ND.heartbeat('m6_viborita', 'Viborita 2.0 · Kill Chain & Respuesta CSIRT', `${normScore()} pts`);
+            }
+          }, 25000);
+
+          updateHud();
+          draw();
+          scheduleTick();
+        }
+
+        function finishGame(reason) {
+          status = 'OVER';
+          if (tickTimer) clearTimeout(tickTimer);
+          if (secTimer) clearInterval(secTimer);
+          if (hbTimer) clearInterval(hbTimer);
+          btnStart.disabled = false;
+          btnPause.disabled = true;
+          const finalPts = normScore();
+          const dur = Math.max(1, elapsedSec);
+
+          if (finalPts >= 70) {
+            ND.SFX.victory();
+            ND.confetti();
+          } else {
+            ND.SFX.wrong();
+          }
+
+          goSummary.textContent = `${reason} Puntaje final: ${finalPts}/100 · Buenas prácticas recolectadas: ${collectedCount}.`;
+          goPanel.hidden = false;
+
+          btnSubmit.onclick = async () => {
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Enviando...';
+            try {
+              const res = await ND.saveScore('m6_viborita', finalPts, attempts, dur, sessionToken);
+              btnSubmit.textContent = 'Puntaje registrado ✓';
+              goStatus.innerHTML = `<div class="alert alert-success">Guardado (${res.points} pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
+            } catch (err) {
+              btnSubmit.disabled = false;
+              btnSubmit.textContent = 'Reintentar envío';
+              goStatus.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+            }
+          };
+        }
+
+        function step() {
+          if (status !== 'PLAYING') return;
+          dir = nextDir;
+          const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+          const now = Date.now();
+          const hasShield = shieldUntil > now;
+
+          // Wall check (wrap if shield active, otherwise game over)
+          if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+            if (hasShield) {
+              head.x = (head.x + GRID) % GRID;
+              head.y = (head.y + GRID) % GRID;
+            } else {
+              finishGame('Colisión contra el perímetro.');
+              draw();
+              return;
+            }
+          }
+
+          // Self collision
+          if (snake.some((seg) => seg.x === head.x && seg.y === head.y)) {
+            if (!hasShield) {
+              finishGame('La viborita colisionó consigo misma.');
+              draw();
+              return;
+            }
+          }
+
+          snake.unshift(head);
+
+          // Good food
+          if (goodFood && head.x === goodFood.x && head.y === goodFood.y) {
+            const mult = doubleUntil > now ? 2 : 1;
+            rawPoints = Math.min(100, rawPoints + 8 * mult);
+            collectedCount++;
+            ND.SFX.correct(collectedCount);
+            liveTip.textContent = `✓ ${goodFood.label}: ${goodFood.tip}`;
+            spawnGood();
+            if (collectedCount % 2 === 0) spawnBad();
+            maybeSpawnPower();
+            if (normScore() >= 100) {
+              updateHud();
+              draw();
+              finishGame('¡Alcanzaste los 100 puntos máximos de respuesta CSIRT!');
+              return;
+            }
+          } else {
+            snake.pop();
+          }
+
+          // Power-up collision
+          if (powerItem && head.x === powerItem.x && head.y === powerItem.y) {
+            ND.SFX.powerup();
+            liveTip.textContent = powerItem.tip;
+            if (powerItem.kind === 'hash') {
+              shieldUntil = now + 8000;
+            } else if (powerItem.kind === 'nist') {
+              doubleUntil = now + 10000;
+            } else if (powerItem.kind === 'vlan') {
+              while (snake.length > 3 && snake.length > Math.ceil(snake.length * 0.6)) {
+                snake.pop();
+              }
+              rawPoints = Math.min(100, rawPoints + 10);
+            } else if (powerItem.kind === 'sop') {
+              slowUntil = now + 6000;
+            } else if (powerItem.kind === 'csirt') {
+              badItems = [];
+              rawPoints = Math.min(100, rawPoints + 25);
+            }
+            powerItem = null;
+            if (normScore() >= 100) {
+              updateHud();
+              draw();
+              finishGame('¡Alcanzaste los 100 puntos máximos de respuesta CSIRT!');
+              return;
+            }
+          }
+
+          // Bad item collision
+          const badIdx = badItems.findIndex((b) => b.x === head.x && b.y === head.y);
+          if (badIdx !== -1) {
+            const bad = badItems[badIdx];
+            badItems.splice(badIdx, 1);
+            if (hasShield) {
+              ND.SFX.flip();
+              liveTip.textContent = `🧮 Hash SHA-256 neutralizó "${bad.label}": ${bad.tip}`;
+              spawnBad();
+            } else {
+              liveTip.textContent = `✗ Error crítico (${bad.label}): ${bad.tip}`;
+              updateHud();
+              draw();
+              finishGame(`Caíste en un error grave (${bad.label}).`);
+              return;
+            }
+          }
+
+          updateHud();
+          draw();
+        }
+
+        function draw() {
+          ctx.fillStyle = '#07251B';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          // Grid lines
+          ctx.strokeStyle = 'rgba(201, 162, 39, 0.08)';
+          ctx.lineWidth = 1;
+          for (let i = 0; i <= GRID; i++) {
+            const p = i * CELL;
+            ctx.beginPath();
+            ctx.moveTo(p, 0);
+            ctx.lineTo(p, canvas.height);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(0, p);
+            ctx.lineTo(canvas.width, p);
+            ctx.stroke();
+          }
+
+          // Good food
+          if (goodFood) {
+            const cx = goodFood.x * CELL + CELL / 2;
+            const cy = goodFood.y * CELL + CELL / 2;
+            ctx.fillStyle = '#15803D';
+            ctx.beginPath();
+            ctx.arc(cx, cy, CELL * 0.42, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#86EFAC';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.font = 'bold 10px Segoe UI, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#BBF7D0';
+            ctx.fillText(goodFood.label, cx, Math.max(12, cy - CELL * 0.55));
+          }
+
+          // Bad items
+          for (const b of badItems) {
+            const x0 = b.x * CELL + 2;
+            const y0 = b.y * CELL + 2;
+            ctx.fillStyle = '#B91C1C';
+            ctx.beginPath();
+            ctx.roundRect(x0, y0, CELL - 4, CELL - 4, 5);
+            ctx.fill();
+            ctx.strokeStyle = '#FCA5A5';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.font = 'bold 10px Segoe UI, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#FECACA';
+            ctx.fillText(b.label, x0 + (CELL - 4) / 2, Math.max(12, y0 - 4));
+          }
+
+          // Power-up
+          if (powerItem) {
+            const cx = powerItem.x * CELL + CELL / 2;
+            const cy = powerItem.y * CELL + CELL / 2;
+            ctx.fillStyle = '#C9A227';
+            ctx.beginPath();
+            ctx.arc(cx, cy, CELL * 0.44, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = '14px Segoe UI, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(powerItem.icon, cx, cy + 1);
+            ctx.textBaseline = 'alphabetic';
+            ctx.font = 'bold 10px Segoe UI, sans-serif';
+            ctx.fillStyle = '#FDE68A';
+            ctx.fillText(powerItem.label, cx, Math.max(12, cy - CELL * 0.56));
+          }
+
+          // Snake
+          const hasShield = shieldUntil > Date.now();
+          snake.forEach((seg, idx) => {
+            const x0 = seg.x * CELL + 2;
+            const y0 = seg.y * CELL + 2;
+            ctx.fillStyle = idx === 0 ? (hasShield ? '#60A5FA' : '#C9A227') : '#22C55E';
+            ctx.beginPath();
+            ctx.roundRect(x0, y0, CELL - 4, CELL - 4, idx === 0 ? 7 : 5);
+            ctx.fill();
+          });
+
+          if (status === 'MENU' || status === 'PAUSED') {
+            ctx.fillStyle = 'rgba(7, 37, 27, 0.72)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#F6F2EA';
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 21px Segoe UI, sans-serif';
+            ctx.fillText(status === 'MENU' ? 'Viborita 2.0 · CSIRT' : 'Misión en Pausa', canvas.width / 2, canvas.height / 2 - 12);
+            ctx.font = '14px Segoe UI, sans-serif';
+            ctx.fillStyle = '#E8D595';
+            ctx.fillText('Presiona "Iniciar misión" para comenzar', canvas.width / 2, canvas.height / 2 + 16);
+          }
+        }
+
+        function setDirection(name) {
+          if (status !== 'PLAYING') return;
+          if (name === 'up' && dir.y !== 1) nextDir = { x: 0, y: -1 };
+          else if (name === 'down' && dir.y !== -1) nextDir = { x: 0, y: 1 };
+          else if (name === 'left' && dir.x !== 1) nextDir = { x: -1, y: 0 };
+          else if (name === 'right' && dir.x !== -1) nextDir = { x: 1, y: 0 };
+        }
+
+        window.addEventListener('keydown', (e) => {
+          const map = {
+            ArrowUp: 'up', w: 'up', W: 'up',
+            ArrowDown: 'down', s: 'down', S: 'down',
+            ArrowLeft: 'left', a: 'left', A: 'left',
+            ArrowRight: 'right', d: 'right', D: 'right',
+          };
+          if (map[e.key]) {
+            if (status === 'PLAYING') e.preventDefault();
+            setDirection(map[e.key]);
+          }
+        });
+
+        document.querySelectorAll('.dpad-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            ND.SFX.click();
+            setDirection(btn.getAttribute('data-dir'));
+          });
+        });
+
+        // Touch swipe support on canvas
+        let touchStart = null;
+        canvas.addEventListener(
+          'touchstart',
+          (e) => {
+            if (e.touches[0]) {
+              touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+          },
+          { passive: true }
+        );
+        canvas.addEventListener(
+          'touchmove',
+          (e) => {
+            if (!touchStart || !e.touches[0] || status !== 'PLAYING') return;
+            e.preventDefault();
+            const dx = e.touches[0].clientX - touchStart.x;
+            const dy = e.touches[0].clientY - touchStart.y;
+            if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;
+            if (Math.abs(dx) > Math.abs(dy)) {
+              setDirection(dx > 0 ? 'right' : 'left');
+            } else {
+              setDirection(dy > 0 ? 'down' : 'up');
+            }
+            touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          },
+          { passive: false }
+        );
+
+        btnStart.addEventListener('click', startGame);
+        btnReplay.addEventListener('click', startGame);
+        btnPause.addEventListener('click', () => {
+          if (status === 'PLAYING') {
+            status = 'PAUSED';
+            if (tickTimer) clearTimeout(tickTimer);
+            btnPause.textContent = 'Reanudar';
+            draw();
+          } else if (status === 'PAUSED') {
+            status = 'PLAYING';
+            btnPause.textContent = 'Pausar';
+            scheduleTick();
+          }
+        });
+
+        updateHud();
+        draw();
+      })();
+    </script>
+  </body>
+</html>

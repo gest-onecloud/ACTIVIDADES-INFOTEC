@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Amenazas Cibernéticas · Actividades M1–M6</title>
+    <meta name="description" content="Plataforma web educativa gamificada para Administración de Amenazas Cibernéticas (Cisco NetAcad · INFOTEC 2026) con 20 actividades interactivas, arcade, viborita y tablero en tiempo real." />
+    <meta property="og:title" content="Amenazas Cibernéticas · Actividades M1–M6" />
+    <meta property="og:description" content="Entrena conceptos prácticos y vocabulario técnico de los Módulos 1 al 6 con tablero en tiempo real." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS
+    </div>
+
+    <main class="page-wrap">
+      <header class="hero-header">
+        <div class="brand-lockup">
+          <div class="brand-shield" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2l8 4v6c0 5.2-3.5 9.6-8 10.8C7.5 21.6 4 17.2 4 12V6l8-4z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="hero-title">Amenazas Cibernéticas · Actividades M1–M6</h1>
+            <p class="hero-sub">Entrenamiento interactivo y evaluación práctica de los Módulos 1 al 6</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-audio-top" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-gold btn-sm">Tablero en vivo</a>
+        </div>
+      </header>
+
+      <!-- Auth Card -->
+      <section id="auth-section" class="card auth-panel" hidden>
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tab-register" class="auth-tab active" role="tab" aria-selected="true">Registrarme</button>
+          <button type="button" id="tab-login" class="auth-tab" role="tab" aria-selected="false">Ya tengo cuenta</button>
+        </div>
+
+        <div id="auth-msg"></div>
+
+        <form id="auth-form" novalidate>
+          <div class="form-field">
+            <label for="inp-alias">Alias de participante</label>
+            <input type="text" id="inp-alias" class="form-input" placeholder="Ej. CyberAna_26" minlength="3" maxlength="32" required autocomplete="username" />
+            <p class="form-hint">Mínimo 3 caracteres. Se mostrará en el podio y tablero en vivo.</p>
+          </div>
+          <div class="form-field">
+            <label for="inp-email">Correo electrónico institucional o personal</label>
+            <input type="email" id="inp-email" class="form-input" placeholder="nombre@infotec.mx" maxlength="120" required autocomplete="email" />
+          </div>
+          <button type="submit" id="btn-auth-submit" class="btn btn-primary" style="width:100%;margin-top:6px;">
+            Crear cuenta y comenzar
+          </button>
+        </form>
+      </section>
+
+      <!-- Logged-in User Bar -->
+      <section id="user-bar" class="user-bar" hidden>
+        <div class="user-bar-info">
+          <div class="user-bar-top">
+            <span class="user-alias" id="ub-alias">Participante</span>
+            <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>En vivo</span>
+            <span class="user-progress-text tabular-nums" id="ub-progress">0/20 completadas · 0 pts</span>
+          </div>
+          <div class="gold-progress-track" aria-label="Progreso global">
+            <div class="gold-progress-fill" id="ub-bar"></div>
+          </div>
+        </div>
+        <div class="user-bar-actions">
+          <button type="button" id="btn-audio-bar" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-gold btn-sm">Tablero en vivo</a>
+          <button type="button" id="btn-logout" class="btn btn-danger-outline btn-sm">Cerrar sesión</button>
+        </div>
+      </section>
+
+      <!-- 6-Module Catalog -->
+      <section id="catalog-section" class="catalog-grid" hidden></section>
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script src="/js/data_m1_m6.js"></script>
+    <script>
+      (function () {
+        const esc = ND.esc;
+        const authSec = document.getElementById('auth-section');
+        const userBar = document.getElementById('user-bar');
+        const catalogSec = document.getElementById('catalog-section');
+        const authMsg = document.getElementById('auth-msg');
+        const tabReg = document.getElementById('tab-register');
+        const tabLog = document.getElementById('tab-login');
+        const authSubmit = document.getElementById('btn-auth-submit');
+        const authForm = document.getElementById('auth-form');
+        const inpAlias = document.getElementById('inp-alias');
+        const inpEmail = document.getElementById('inp-email');
+        const btnAudioTop = document.getElementById('btn-audio-top');
+        const btnAudioBar = document.getElementById('btn-audio-bar');
+
+        let authMode = 'register';
+
+        function syncAudioButtons() {
+          const txt = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+          btnAudioTop.textContent = txt;
+          btnAudioBar.textContent = txt;
+        }
+        syncAudioButtons();
+        [btnAudioTop, btnAudioBar].forEach((b) =>
+          b.addEventListener('click', () => {
+            ND.SFX.toggle();
+            syncAudioButtons();
+          })
+        );
+
+        function setAuthMode(mode) {
+          authMode = mode;
+          tabReg.classList.toggle('active', mode === 'register');
+          tabLog.classList.toggle('active', mode === 'login');
+          tabReg.setAttribute('aria-selected', mode === 'register' ? 'true' : 'false');
+          tabLog.setAttribute('aria-selected', mode === 'login' ? 'true' : 'false');
+          authSubmit.textContent = mode === 'register' ? 'Crear cuenta y comenzar' : 'Iniciar sesión';
+          authMsg.innerHTML = '';
+        }
+
+        tabReg.addEventListener('click', () => {
+          ND.SFX.click();
+          setAuthMode('register');
+        });
+        tabLog.addEventListener('click', () => {
+          ND.SFX.click();
+          setAuthMode('login');
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('auth') === 'required') {
+          authMsg.innerHTML = '<div class="alert alert-info">Regístrate o inicia sesión para guardar tus puntajes y aparecer en el tablero en vivo.</div>';
+        }
+
+        authForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const alias = inpAlias.value.trim();
+          const email = inpEmail.value.trim();
+          authMsg.innerHTML = '';
+
+          if (alias.length < 3) {
+            authMsg.innerHTML = '<div class="alert alert-error">El alias debe tener al menos 3 caracteres.</div>';
+            return;
+          }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+            authMsg.innerHTML = '<div class="alert alert-error">Ingresa un correo electrónico válido.</div>';
+            return;
+          }
+
+          authSubmit.disabled = true;
+          authSubmit.textContent = 'Validando...';
+          try {
+            if (authMode === 'register') {
+              await ND.register(alias, email);
+            } else {
+              await ND.login(alias, email);
+            }
+            ND.SFX.powerup();
+            await syncServerScores(alias);
+            renderPortal();
+          } catch (err) {
+            ND.SFX.wrong();
+            authMsg.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+          } finally {
+            authSubmit.disabled = false;
+            authSubmit.textContent = authMode === 'register' ? 'Crear cuenta y comenzar' : 'Iniciar sesión';
+          }
+        });
+
+        document.getElementById('btn-logout').addEventListener('click', () => {
+          ND.SFX.click();
+          ND.logout();
+        });
+
+        async function syncServerScores(alias) {
+          try {
+            const data = await ND.fetchBoard();
+            const lower = alias.toLowerCase();
+            if (data && data.scores) {
+              Object.entries(data.scores).forEach(([actId, list]) => {
+                const mine = (list || []).find((row) => row.alias.toLowerCase() === lower);
+                if (mine) ND.setLocalScore(actId, mine);
+              });
+            }
+          } catch {
+            // Keep local scores if offline
+          }
+        }
+
+        function scoreClass(pts) {
+          if (pts === null || pts === undefined) return 'none';
+          if (pts >= 80) return 'high';
+          if (pts >= 60) return 'mid';
+          return 'low';
+        }
+
+        function renderCatalog() {
+          const localScores = ND.getLocalScores();
+          const modules = window.ND_MODULES || [];
+          let totalActivities = 0;
+          let completedCount = 0;
+          let totalPoints = 0;
+
+          catalogSec.innerHTML = modules
+            .map((mod) => {
+              let modPts = 0;
+              let modDone = 0;
+              const rowsHtml = mod.activities
+                .map((act) => {
+                  totalActivities++;
+                  const best = localScores[act.id];
+                  const hasScore = best && typeof best.points === 'number';
+                  if (hasScore) {
+                    completedCount++;
+                    totalPoints += best.points;
+                    modDone++;
+                    modPts += best.points;
+                  }
+                  const ptsLabel = hasScore ? `${best.points}/100 pts` : 'Sin puntaje';
+                  const cls = scoreClass(hasScore ? best.points : null);
+                  return `
+                  <div class="activity-row">
+                    <div class="activity-info">
+                      <div class="activity-title-line">
+                        <span class="activity-title">${esc(act.title)}</span>
+                        <span class="activity-tag ${esc(act.tagClass || '')}">${esc(act.tag)}</span>
+                      </div>
+                      <div class="activity-meta">
+                        <span>⏱ ${esc(act.est)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span class="score-pill ${cls} tabular-nums">${esc(ptsLabel)}</span>
+                      </div>
+                    </div>
+                    <a href="${esc(act.url)}" class="btn ${hasScore ? 'btn-outline' : 'btn-primary'} btn-sm">
+                      ${hasScore ? 'Mejorar' : 'Jugar'}
+                    </a>
+                  </div>`;
+                })
+                .join('');
+
+              return `
+              <article class="card module-card">
+                <div class="module-header">
+                  <div>
+                    <div class="module-kicker">Cisco NetAcad · INFOTEC</div>
+                    <h2 class="module-title">${esc(mod.title)}</h2>
+                    <p class="module-desc">${esc(mod.desc)}</p>
+                  </div>
+                  <div class="module-score-summary tabular-nums">${modDone}/${mod.activities.length} · ${modPts} pts</div>
+                </div>
+                <div class="activity-list">${rowsHtml}</div>
+              </article>`;
+            })
+            .join('');
+
+          document.getElementById('ub-progress').textContent = `${completedCount}/${totalActivities} completadas · ${totalPoints} pts`;
+          const pct = totalActivities > 0 ? Math.round((completedCount / totalActivities) * 100) : 0;
+          document.getElementById('ub-bar').style.width = `${pct}%`;
+        }
+
+        function renderPortal() {
+          const user = ND.getUser();
+          if (!user) {
+            authSec.hidden = false;
+            userBar.hidden = true;
+            catalogSec.hidden = true;
+            return;
+          }
+          authSec.hidden = true;
+          userBar.hidden = false;
+          catalogSec.hidden = false;
+          document.getElementById('ub-alias').textContent = user.alias;
+          renderCatalog();
+        }
+
+        const existingUser = ND.getUser();
+        renderPortal();
+        if (existingUser) {
+          syncServerScores(existingUser.alias).then(renderCatalog);
+        }
+      })();
+    </script>
+  </body>
+</html>
