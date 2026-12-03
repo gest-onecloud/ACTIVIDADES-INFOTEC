@@ -6,6 +6,7 @@
     <title>Viborita 2.0 · Kill Chain & Respuesta CSIRT</title>
     <meta name="description" content="Viborita 2.0 temática del Módulo 6: buenas prácticas forenses, respuesta a incidentes y 5 Power-Ups CSIRT." />
     <link rel="stylesheet" href="/css/app.css" />
+    <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
@@ -19,6 +20,7 @@
           <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Viborita 2.0 · Kill Chain &amp; Respuesta CSIRT</h1>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div id="theme-switcher-snake"></div>
           <button type="button" id="btn-sfx" class="btn btn-ghost btn-sm"></button>
           <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
           <a href="/index.html" class="btn btn-gold btn-sm">← Catálogo</a>
@@ -447,7 +449,8 @@
         }
 
         function draw() {
-          ctx.fillStyle = '#07251B';
+          const isGuinda = ND.getTheme() === 'guinda';
+          ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
 
           // Grid lines
@@ -531,7 +534,7 @@
           });
 
           if (status === 'MENU' || status === 'PAUSED') {
-            ctx.fillStyle = 'rgba(7, 37, 27, 0.72)';
+            ctx.fillStyle = isGuinda ? 'rgba(54, 11, 23, 0.76)' : 'rgba(7, 37, 27, 0.72)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.fillStyle = '#F6F2EA';
             ctx.textAlign = 'center';
@@ -615,6 +618,8 @@
           }
         });
 
+        ND.renderThemeSelector('#theme-switcher-snake');
+        window.addEventListener('nd:themechange', draw);
         updateHud();
         draw();
       })();

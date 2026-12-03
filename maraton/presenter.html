@@ -4,16 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Maratón · Panel del Instructor</title>
+<script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
 <style>
   :root{
-    --bg:#061b18;--surface:#0c2924;--card:#ffffff;--accent:#00e5a3;--gold:#f5b82e;
-    --danger:#e63956;--warn:#ff9f1c;--text:#eef7f4;--muted:#93bfb2;
+    --bg:#061b18;--bg-radial:#12483c;--surface:#0c2924;--field-bg:#09221e;--pill-bg:#041411;
+    --card:#ffffff;--accent:#00e5a3;--gold:#f5b82e;--danger:#e63956;--warn:#ff9f1c;
+    --text:#eef7f4;--muted:#93bfb2;--primary-ink:#0b3d2e;--q-ink:#0b2d23;--card-ink:#182420;
+    --q-mod-bg:#e8f6f0;--q-mod-ink:#0b3d2e;--stat-fill:#0b3d2e;--wait-ink:#3c574f;--podium-bg:rgba(6,27,24,.92);
+    --invite-bg:rgba(0,229,163,.08);--invite-border:rgba(0,229,163,.35);--accent-ink:#04241a;
     --optA:#e63956;--optB:#1d84e5;--optC:#e09f1f;--optD:#0ea874;
+  }
+  [data-theme="guinda"]{
+    --bg:#2d0914;--bg-radial:#8c2744;--surface:#4b1222;--field-bg:#3b0d1b;--pill-bg:#24060f;
+    --accent:#f9dce4;--gold:#f5b82e;--text:#fdf6f8;--muted:#e0b7c3;--primary-ink:#691C32;--q-ink:#4b1222;--card-ink:#24141a;
+    --q-mod-bg:#f8e8ed;--q-mod-ink:#691C32;--stat-fill:#691C32;--wait-ink:#6e4351;--podium-bg:rgba(45,9,20,.94);
+    --invite-bg:rgba(245,184,46,.1);--invite-border:rgba(245,184,46,.4);--accent-ink:#4b1222;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{
     font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
-    background:radial-gradient(circle at top right, #12483c 0%, var(--bg) 68%);
+    background:radial-gradient(circle at top right, var(--bg-radial) 0%, var(--bg) 68%);
     color:var(--text);min-height:100vh;padding:.9rem;overflow-x:hidden;
   }
   .wrap{max-width:1280px;margin:0 auto;position:relative;z-index:2}
@@ -29,7 +39,7 @@
   .field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.35rem;font-weight:600}
   .field select{
     width:100%;padding:.65rem;border-radius:10px;border:1px solid rgba(255,255,255,.2);
-    background:#09221e;color:#fff;font-size:.95rem;
+    background:var(--field-bg);color:#fff;font-size:.95rem;
   }
   .motive-field{margin-bottom:1.2rem}
   .motive-field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;font-weight:600}
@@ -37,7 +47,7 @@
   .motive-opt{
     display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;
     padding:.7rem .8rem;border-radius:11px;cursor:pointer;text-align:left;
-    border:1.5px solid rgba(255,255,255,.18);background:#09221e;color:var(--text);
+    border:1.5px solid rgba(255,255,255,.18);background:var(--field-bg);color:var(--text);
     font-family:inherit;transition:all .16s ease;
   }
   .motive-opt:hover{border-color:rgba(245,184,46,.55)}
@@ -55,8 +65,19 @@
   }
   .q-mod{
     display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
-    background:#e8f6f0;color:#0b3d2e;font-size:.76rem;font-weight:800;letter-spacing:.03em;
+    background:var(--q-mod-bg);color:var(--q-mod-ink);font-size:.76rem;font-weight:800;letter-spacing:.03em;
   }
+  .setup-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-bottom:.4rem}
+  .theme-sw{
+    display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:10px;
+    background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);
+  }
+  .theme-sw button{
+    display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:7px;
+    background:transparent;color:var(--text);padding:.26rem .56rem;font-size:.74rem;font-weight:700;cursor:pointer;font-family:inherit;
+  }
+  .theme-sw button.active{background:#fdfbf7;color:var(--primary-ink);border-color:var(--gold)}
+  .theme-dot{width:9px;height:9px;border-radius:50%;border:1px solid rgba(255,255,255,.65);display:inline-block}
   .btn-primary{
     width:100%;padding:.85rem 1.2rem;border:none;border-radius:12px;cursor:pointer;
     background:linear-gradient(135deg,var(--gold),#e09f1f);color:#1f1604;
@@ -70,13 +91,13 @@
   }
   .brand{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
   .room-pill{
-    display:inline-flex;align-items:center;gap:.5rem;background:#041411;
+    display:inline-flex;align-items:center;gap:.5rem;background:var(--pill-bg);
     border:1px solid rgba(245,184,46,.45);padding:.35rem .8rem;border-radius:10px;
   }
   .room-pill span{font-size:.75rem;color:var(--muted);text-transform:uppercase}
   .room-pill strong{font-size:1.3rem;color:var(--gold);letter-spacing:.12em}
   .stat-pill{
-    background:rgba(0,229,163,.12);border:1px solid rgba(0,229,163,.3);
+    background:var(--invite-bg);border:1px solid var(--invite-border);
     color:var(--accent);padding:.35rem .75rem;border-radius:999px;font-size:.85rem;font-weight:700;
   }
   .status-pill{
@@ -91,13 +112,13 @@
   .btn:hover{transform:translateY(-1px)}
   .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
   .btn-gold{background:var(--gold);color:#1f1604}
-  .btn-accent{background:var(--accent);color:#04241a}
+  .btn-accent{background:var(--accent);color:var(--accent-ink)}
   .btn-light{background:rgba(255,255,255,.14);color:#fff}
   .btn-danger{background:var(--danger);color:#fff}
 
   .invite-bar{
     display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;
-    background:rgba(0,229,163,.08);border:1px dashed rgba(0,229,163,.35);
+    background:var(--invite-bg);border:1px dashed var(--invite-border);
     border-radius:12px;padding:.55rem .9rem;margin-bottom:.9rem;font-size:.88rem;
   }
   .invite-url{color:var(--accent);font-family:monospace;word-break:break-all}
@@ -119,10 +140,10 @@
   .progress-fill{height:100%;width:100%;background:linear-gradient(90deg,var(--accent),var(--gold));transition:width .18s linear}
 
   .card-white{
-    background:var(--card);color:#182420;border-radius:14px;padding:1.2rem;
+    background:var(--card);color:var(--card-ink);border-radius:14px;padding:1.2rem;
     box-shadow:0 12px 30px rgba(0,0,0,.22);
   }
-  .q-text{font-size:1.25rem;font-weight:800;line-height:1.35;margin-bottom:1rem;color:#0b2d23}
+  .q-text{font-size:1.25rem;font-weight:800;line-height:1.35;margin-bottom:1rem;color:var(--q-ink)}
   .opts-grid{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}
   @media(max-width:600px){.opts-grid{grid-template-columns:1fr}}
   .opt-tile{
@@ -137,23 +158,23 @@
   .b0{background:var(--optA)} .b1{background:var(--optB)} .b2{background:var(--optC)} .b3{background:var(--optD)}
   .opt-tile.is-correct{border-color:#0ea874;background:#e6fbf3;box-shadow:0 0 0 3px rgba(14,168,116,.18)}
   .opt-tile.is-dim{opacity:.52}
-  .opt-stat{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:#4a635b;margin-top:.2rem}
+  .opt-stat{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:var(--wait-ink);margin-top:.2rem}
   .opt-stat-bar{flex:1;height:6px;background:#dfe8e5;border-radius:999px;overflow:hidden}
-  .opt-stat-fill{height:100%;background:#0b3d2e;border-radius:999px;transition:width .4s ease}
+  .opt-stat-fill{height:100%;background:var(--stat-fill);border-radius:999px;transition:width .4s ease}
 
   .why-box{
     margin-top:1rem;padding:.85rem 1rem;border-radius:12px;background:#fff9eb;
     border-left:5px solid var(--gold);color:#3a2d0b;font-size:.94rem;line-height:1.45;
   }
-  .waiting-stage{text-align:center;padding:2.5rem 1rem;color:#3c574f}
-  .waiting-stage h3{font-size:1.2rem;color:#0b3d2e;margin-bottom:.4rem}
+  .waiting-stage{text-align:center;padding:2.5rem 1rem;color:var(--wait-ink)}
+  .waiting-stage h3{font-size:1.2rem;color:var(--primary-ink);margin-bottom:.4rem}
 
   .track-header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.75rem}
   .track-header h3{font-size:1.05rem;display:flex;align-items:center;gap:.4rem}
   .goal-tag{font-size:.8rem;color:var(--gold);font-weight:700}
   .goal-select{
     padding:.28rem .55rem;border-radius:8px;border:1px solid rgba(245,184,46,.42);
-    background:#09221e;color:var(--gold);font-size:.8rem;font-weight:700;cursor:pointer;
+    background:var(--field-bg);color:var(--gold);font-size:.8rem;font-weight:700;cursor:pointer;
   }
   .lanes{display:flex;flex-direction:column;gap:.55rem;max-height:520px;overflow-y:auto;padding-right:.2rem}
   .lane{
@@ -187,7 +208,7 @@
     display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;
   }
   .podium-overlay{
-    background:rgba(6,27,24,.92);border:2px solid var(--gold);border-radius:20px;
+    background:var(--podium-bg);border:2px solid var(--gold);border-radius:20px;
     padding:1.8rem 1.2rem;text-align:center;margin-bottom:1rem;
     box-shadow:0 20px 60px rgba(0,0,0,.6);
   }
@@ -213,7 +234,13 @@
 <canvas id="confetti"></canvas>
 <div class="wrap">
   <div id="setup" class="setup-box">
-    <h1>🛡️ Maratón · Panel del Instructor</h1>
+    <div class="setup-head">
+      <h1>🛡️ Maratón · Panel del Instructor</h1>
+      <div class="theme-sw" role="group" aria-label="Selector de tema institucional">
+        <button type="button" data-m-theme="verde" onclick="setPresenterTheme('verde')"><span class="theme-dot" style="background:#0B3D2E"></span>Verde</button>
+        <button type="button" data-m-theme="guinda" onclick="setPresenterTheme('guinda')"><span class="theme-dot" style="background:#691C32"></span>Guinda</button>
+      </div>
+    </div>
     <p>Configura la carrera y genera un código de sala para tus estudiantes.</p>
     <div class="cfg-grid">
       <div class="field">
@@ -273,6 +300,7 @@
         <button class="btn btn-danger" id="btnFinish" onclick="finishGame()">🏁 Terminar</button>
         <button class="btn btn-light" onclick="resetGame()">🔄 Reiniciar</button>
         <button class="btn btn-light" id="btnSound" onclick="toggleSound()">🔊</button>
+        <button class="btn btn-light" id="btnTheme" onclick="togglePresenterTheme()" title="Cambiar tema Verde / Guinda">🎨 Verde</button>
         <button class="btn btn-light" onclick="newRoom()" title="Salir de esta sala">🚪 Nueva sala</button>
         <a class="btn btn-light" href="../index.html">← Hub</a>
       </div>
@@ -368,6 +396,27 @@ function toggleSound(){
   soundEnabled = !soundEnabled;
   document.getElementById('btnSound').textContent = soundEnabled ? '🔊' : '🔇';
 }
+
+function getPresenterTheme(){
+  try{ return localStorage.getItem('nd_cyber_theme_v1') === 'guinda' ? 'guinda' : 'verde'; }catch(e){ return 'verde'; }
+}
+function setPresenterTheme(t){
+  const theme = t === 'guinda' ? 'guinda' : 'verde';
+  try{ localStorage.setItem('nd_cyber_theme_v1', theme); }catch(e){}
+  if(theme === 'guinda') document.documentElement.setAttribute('data-theme', 'guinda');
+  else document.documentElement.removeAttribute('data-theme');
+  document.querySelectorAll('[data-m-theme]').forEach(b => {
+    const active = b.getAttribute('data-m-theme') === theme;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const btn = document.getElementById('btnTheme');
+  if(btn) btn.textContent = theme === 'guinda' ? '🎨 Guinda' : '🎨 Verde';
+}
+function togglePresenterTheme(){
+  setPresenterTheme(getPresenterTheme() === 'guinda' ? 'verde' : 'guinda');
+}
+setPresenterTheme(getPresenterTheme());
 
 function getMotiveMeta(m){
   const key = m === 'curso6' ? 'curso6' : 'bootcamp';
@@ -817,7 +866,10 @@ function launchConfetti(){
   const canvas = document.getElementById('confetti');
   const ctx = canvas.getContext('2d');
   canvas.width = window.innerWidth; canvas.height = window.innerHeight;
-  const colors = ['#00e5a3','#f5b82e','#e63956','#1d84e5','#ffffff'];
+  const isGuinda = getPresenterTheme() === 'guinda';
+  const colors = isGuinda
+    ? ['#C9A227','#691C32','#9F2241','#F6F2EA','#f5b82e']
+    : ['#00e5a3','#f5b82e','#e63956','#1d84e5','#ffffff'];
   const pieces = Array.from({length:120}, ()=>({
     x: Math.random()*canvas.width, y: -20 - Math.random()*200,
     w: 7+Math.random()*6, h: 10+Math.random()*8,

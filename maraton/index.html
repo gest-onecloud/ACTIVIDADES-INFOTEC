@@ -4,26 +4,45 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Maratón de Ciberseguridad</title>
+<script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
 <style>
   :root{
-    --bg1:#061a17;--bg2:#0b3d2e;--accent:#00e5a3;--gold:#f5b82e;--text:#f0f7f4;--muted:#9ec4b8;
+    --bg1:#061a17;--bg2:#0b3d2e;--bg-radial:#114b39;--accent:#00e5a3;--accent2:#00b884;--gold:#f5b82e;--text:#f0f7f4;--muted:#9ec4b8;
+    --badge-bg:rgba(0,229,163,.14);--badge-border:rgba(0,229,163,.35);--badge-ink:#00e5a3;
+    --btn-join-ink:#0b3d2e;--player-ink:#04241a;--player-shadow:rgba(0,229,163,.24);
+  }
+  [data-theme="guinda"]{
+    --bg1:#2c0813;--bg2:#691C32;--bg-radial:#8c2744;--accent:#f9e7ec;--accent2:#e8c7d1;--gold:#f5b82e;--text:#fdf6f8;--muted:#e2bac5;
+    --badge-bg:rgba(245,184,46,.16);--badge-border:rgba(245,184,46,.42);--badge-ink:#ffd970;
+    --btn-join-ink:#691C32;--player-ink:#561327;--player-shadow:rgba(255,228,236,.18);
   }
   *{box-sizing:border-box;margin:0;padding:0}
   body{
     font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
-    background:radial-gradient(circle at 20% 20%, #114b39 0%, var(--bg1) 70%);
+    background:radial-gradient(circle at 20% 20%, var(--bg-radial) 0%, var(--bg1) 70%);
     color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.2rem;
   }
   .shell{
     width:100%;max-width:520px;background:rgba(255,255,255,.06);
-    border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:2.2rem 1.8rem;
+    border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:1.8rem 1.8rem 2.1rem;
     backdrop-filter:blur(12px);box-shadow:0 24px 60px rgba(0,0,0,.45);text-align:center;
   }
+  .top-row{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}
   .badge{
-    display:inline-flex;align-items:center;gap:.4rem;background:rgba(0,229,163,.14);
-    color:var(--accent);border:1px solid rgba(0,229,163,.35);padding:.35rem .85rem;
-    border-radius:999px;font-size:.82rem;font-weight:700;letter-spacing:.03em;margin-bottom:1rem;
+    display:inline-flex;align-items:center;gap:.4rem;background:var(--badge-bg);
+    color:var(--badge-ink);border:1px solid var(--badge-border);padding:.35rem .85rem;
+    border-radius:999px;font-size:.82rem;font-weight:700;letter-spacing:.03em;margin:0;
   }
+  .theme-sw{
+    display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:10px;
+    background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);
+  }
+  .theme-sw button{
+    display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:7px;
+    background:transparent;color:var(--text);padding:.26rem .58rem;font-size:.74rem;font-weight:700;cursor:pointer;font-family:inherit;
+  }
+  .theme-sw button.active{background:#fdfbf7;color:var(--btn-join-ink);border-color:var(--gold)}
+  .theme-dot{width:9px;height:9px;border-radius:50%;border:1px solid rgba(255,255,255,.65);display:inline-block}
   h1{font-size:2rem;line-height:1.15;margin-bottom:.6rem}
   p.sub{color:var(--muted);font-size:.98rem;margin-bottom:1.35rem}
   .motive-box{
@@ -62,8 +81,8 @@
     box-shadow:0 10px 24px rgba(245,184,46,.28);
   }
   .role-player{
-    background:linear-gradient(135deg, var(--accent), #00b884);color:#04241a;
-    box-shadow:0 10px 24px rgba(0,229,163,.24);
+    background:linear-gradient(135deg, var(--accent), var(--accent2));color:var(--player-ink);
+    box-shadow:0 10px 24px var(--player-shadow);
   }
   .role-icon{font-size:2.1rem}
   .role-title{font-size:1.05rem}
@@ -77,9 +96,9 @@
     background:rgba(0,0,0,.28);color:#fff;font-size:.95rem;text-transform:uppercase;
     letter-spacing:.08em;text-align:center;
   }
-  .quick-join input::placeholder{text-transform:none;letter-spacing:normal;color:#8cb3a6}
+  .quick-join input::placeholder{text-transform:none;letter-spacing:normal;color:var(--muted)}
   .quick-join button{
-    padding:.7rem 1.1rem;border-radius:10px;border:none;background:#fff;color:#0b3d2e;
+    padding:.7rem 1.1rem;border-radius:10px;border:none;background:#fff;color:var(--btn-join-ink);
     font-weight:700;cursor:pointer;
   }
   .hub-link{
@@ -91,7 +110,13 @@
 </head>
 <body>
 <div class="shell">
-  <div class="badge">🛡️ EDICIÓN EN VIVO</div>
+  <div class="top-row">
+    <div class="badge">🛡️ EDICIÓN EN VIVO</div>
+    <div class="theme-sw" role="group" aria-label="Selector de tema institucional">
+      <button type="button" data-m-theme="verde" onclick="setMaratonTheme('verde')"><span class="theme-dot" style="background:#0B3D2E"></span>Verde</button>
+      <button type="button" data-m-theme="guinda" onclick="setMaratonTheme('guinda')"><span class="theme-dot" style="background:#691C32"></span>Guinda</button>
+    </div>
+  </div>
   <h1>Maratón de Ciberseguridad</h1>
   <p class="sub">Responde rápido, acumula rachas y cruza la meta antes que nadie.</p>
 
@@ -159,6 +184,22 @@ function goRoom(e){
   const c = document.getElementById('code').value.trim().toUpperCase();
   location.href = c ? 'player.html?room=' + encodeURIComponent(c) : 'player.html';
 }
+
+function getMaratonTheme(){
+  try{ return localStorage.getItem('nd_cyber_theme_v1') === 'guinda' ? 'guinda' : 'verde'; }catch(e){ return 'verde'; }
+}
+function setMaratonTheme(t){
+  const theme = t === 'guinda' ? 'guinda' : 'verde';
+  try{ localStorage.setItem('nd_cyber_theme_v1', theme); }catch(e){}
+  if(theme === 'guinda') document.documentElement.setAttribute('data-theme', 'guinda');
+  else document.documentElement.removeAttribute('data-theme');
+  document.querySelectorAll('[data-m-theme]').forEach(b => {
+    const active = b.getAttribute('data-m-theme') === theme;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+setMaratonTheme(getMaratonTheme());
 </script>
 </body>
 </html>

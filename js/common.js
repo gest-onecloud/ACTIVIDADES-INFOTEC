@@ -4,7 +4,54 @@
   const USER_KEY = 'nd_cyber_user_v1';
   const SCORES_KEY = 'nd_cyber_scores_v1';
   const SFX_KEY = 'nd_cyber_sfx_v1';
+  const THEME_KEY = 'nd_cyber_theme_v1';
   const API_URL = '/save_score.php';
+
+  function normalizeTheme(theme) {
+    return theme === 'guinda' ? 'guinda' : 'verde';
+  }
+
+  function getTheme() {
+    try {
+      return normalizeTheme(localStorage.getItem(THEME_KEY));
+    } catch {
+      return 'verde';
+    }
+  }
+
+  function applyThemeToDom(theme) {
+    const t = normalizeTheme(theme);
+    const root = document.documentElement;
+    if (t === 'guinda') {
+      root.setAttribute('data-theme', 'guinda');
+    } else {
+      root.removeAttribute('data-theme');
+    }
+    document.querySelectorAll('[data-nd-theme-val]').forEach((btn) => {
+      const active = btn.getAttribute('data-nd-theme-val') === t;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function setTheme(theme) {
+    const t = normalizeTheme(theme);
+    try {
+      localStorage.setItem(THEME_KEY, t);
+    } catch {}
+    applyThemeToDom(t);
+    try {
+      global.dispatchEvent(new CustomEvent('nd:themechange', { detail: { theme: t } }));
+    } catch {}
+    return t;
+  }
+
+  function toggleTheme() {
+    return setTheme(getTheme() === 'guinda' ? 'verde' : 'guinda');
+  }
+
+  // Apply persisted theme immediately when common.js loads
+  applyThemeToDom(getTheme());
 
   function esc(str) {
     return String(str ?? '')
@@ -351,7 +398,9 @@
     document.body.appendChild(canvas);
 
     const ctx = canvas.getContext('2d');
-    const colors = ['#C9A227', '#16513F', '#4ADE80', '#F6F2EA', '#F59E0B'];
+    const colors = getTheme() === 'guinda'
+      ? ['#C9A227', '#691C32', '#9F2241', '#F6F2EA', '#F59E0B']
+      : ['#C9A227', '#16513F', '#4ADE80', '#F6F2EA', '#F59E0B'];
     const particles = Array.from({ length: 110 }, () => ({
       x: Math.random() * canvas.width,
       y: -20 - Math.random() * 140,
@@ -438,8 +487,38 @@
     }
   }
 
+  function renderThemeSelector(target) {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!el) return null;
+    el.className = 'theme-switcher';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', 'Selector de tema institucional');
+    el.innerHTML = `
+      <button type="button" class="theme-opt" data-nd-theme-val="verde" title="Tema Verde institucional">
+        <span class="theme-swatch theme-swatch-verde" aria-hidden="true"></span>
+        <span>Verde</span>
+      </button>
+      <button type="button" class="theme-opt" data-nd-theme-val="guinda" title="Tema Guinda institucional">
+        <span class="theme-swatch theme-swatch-guinda" aria-hidden="true"></span>
+        <span>Guinda</span>
+      </button>
+    `;
+    el.querySelectorAll('[data-nd-theme-val]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-nd-theme-val');
+        if (getTheme() !== next) {
+          SFX.click();
+          setTheme(next);
+        }
+      });
+    });
+    applyThemeToDom(getTheme());
+    return el;
+  }
+
   global.ND = {
     STORAGE_KEY: USER_KEY,
+    THEME_KEY,
     esc,
     formatDuration,
     getUser,
@@ -455,6 +534,10 @@
     resetSubmitLock,
     fetchBoard,
     renderSoundToggle,
+    getTheme,
+    setTheme,
+    toggleTheme,
+    renderThemeSelector,
     imgFallback,
     SFX,
     DualTimer,

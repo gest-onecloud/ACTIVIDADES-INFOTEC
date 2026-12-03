@@ -10,6 +10,7 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="/css/app.css" />
+    <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
@@ -31,6 +32,7 @@
           </div>
         </div>
         <div class="header-actions">
+          <div id="theme-switcher-top"></div>
           <button type="button" id="btn-audio-top" class="btn btn-ghost btn-sm"></button>
           <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
         </div>
@@ -584,7 +586,8 @@
           return 'Próximamente';
         }
 
-        // Audio buttons via ND.renderSoundToggle
+        // Selector de tema institucional y botones de audio
+        ND.renderThemeSelector('#theme-switcher-top');
         ND.renderSoundToggle('#btn-audio-top');
         ND.renderSoundToggle('#btn-audio-bar');
 

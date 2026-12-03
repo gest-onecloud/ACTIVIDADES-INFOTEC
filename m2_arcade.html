@@ -6,6 +6,7 @@
     <title>SOC Network Defender 2.0 · Módulo 2</title>
     <meta name="description" content="Arcade SOC Network Defender 2.0 para entrenar herramientas válidas y malas prácticas de seguridad de red." />
     <link rel="stylesheet" href="/css/app.css" />
+    <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
@@ -19,6 +20,7 @@
           <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">SOC Network Defender 2.0</h1>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div id="theme-switcher-arcade"></div>
           <button type="button" id="btn-sfx" class="btn btn-ghost btn-sm"></button>
           <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
           <a href="/index.html" class="btn btn-gold btn-sm">← Catálogo</a>
@@ -401,7 +403,8 @@
         }
 
         function draw() {
-          ctx.fillStyle = '#07251B';
+          const isGuinda = ND.getTheme() === 'guinda';
+          ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.fillRect(0, 0, W, H);
 
           // Subtle cyber grid
@@ -442,7 +445,7 @@
             ctx.fill();
             ctx.lineWidth = 1.5;
             ctx.stroke();
-            ctx.fillStyle = it.type === 'pw' ? '#07251B' : '#FFFFFF';
+            ctx.fillStyle = it.type === 'pw' ? (isGuinda ? '#360B17' : '#07251B') : '#FFFFFF';
             ctx.fillText(it.label, it.x, it.y);
           }
 
@@ -456,12 +459,12 @@
           ctx.strokeStyle = hasShield ? '#93C5FD' : '#FEF3C7';
           ctx.lineWidth = hasShield ? 3 : 1.5;
           ctx.stroke();
-          ctx.fillStyle = '#07251B';
+          ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.font = 'bold 11px Segoe UI, sans-serif';
           ctx.fillText(hasShield ? '🛡️ ESCUDO SOC ACTIVO' : 'ESCUDO SOC', paddleX + paddleW / 2, paddleY + paddleH / 2 + 0.5);
 
           if (state === 'MENU' || state === 'PAUSED') {
-            ctx.fillStyle = 'rgba(7, 37, 27, 0.72)';
+            ctx.fillStyle = isGuinda ? 'rgba(54, 11, 23, 0.76)' : 'rgba(7, 37, 27, 0.72)';
             ctx.fillRect(0, 0, W, H);
             ctx.fillStyle = '#F6F2EA';
             ctx.font = 'bold 22px Segoe UI, sans-serif';
@@ -522,6 +525,8 @@
           }
         });
 
+        ND.renderThemeSelector('#theme-switcher-arcade');
+        window.addEventListener('nd:themechange', draw);
         updateHud();
         draw();
       })();

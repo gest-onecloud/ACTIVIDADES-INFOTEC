@@ -1,6 +1,7 @@
 :root {
   --dg: #0B3D2E;
   --dg2: #07291E;
+  --dg3: #07251B;
   --ow: #FDFBF7;
   --ch: #1E293B;
   --bg-grad: radial-gradient(circle at top right, #16513F 0%, #0B3D2E 45%, #07251B 100%);
@@ -9,6 +10,7 @@
   --green-light: #16513F;
   --gold: #C9A227;
   --gold-dark: #A68216;
+  --gold-soft: #E8D595;
   --gold-tint: rgba(201, 162, 39, 0.14);
   --cream: #F6F2EA;
   --card: var(--ow);
@@ -21,12 +23,49 @@
   --warn: #B45309;
   --warn-bg: #FEF3C7;
   --border: rgba(7, 41, 30, 0.14);
+  --border-strong: rgba(7, 41, 30, 0.24);
+  --border-hover: rgba(11, 61, 46, 0.35);
+  --tag-tint: rgba(11, 61, 46, 0.1);
+  --surface-emblem: rgba(7, 41, 30, 0.92);
+  --surface-bar: rgba(7, 41, 30, 0.86);
+  --surface-banner: rgba(7, 41, 30, 0.82);
+  --surface-hero: linear-gradient(135deg, rgba(7, 41, 30, 0.96) 0%, rgba(11, 61, 46, 0.96) 65%, rgba(22, 81, 63, 0.94) 100%);
+  --surface-shield: linear-gradient(135deg, rgba(201, 162, 39, 0.22), rgba(7, 41, 30, 0.9));
+  --surface-term: #0A2E22;
+  --surface-term-text: #E2F2EA;
+  --surface-canvas-frame: #061D15;
+  --miniapp-grad: linear-gradient(135deg, rgba(11, 61, 46, 0.08), rgba(201, 162, 39, 0.14));
   --shadow: 0 14px 34px rgba(4, 24, 17, 0.24);
   --shadow-sm: 0 4px 12px rgba(4, 24, 17, 0.1);
   --radius: 14px;
   --radius-sm: 10px;
   --font-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="guinda"] {
+  --dg: #691C32;
+  --dg2: #4B1222;
+  --dg3: #360B17;
+  --bg-grad: radial-gradient(circle at top right, #8C2744 0%, #691C32 45%, #360B17 100%);
+  --green-deep: var(--dg2);
+  --green-mid: var(--dg);
+  --green-light: #8C2744;
+  --border: rgba(105, 28, 50, 0.16);
+  --border-strong: rgba(105, 28, 50, 0.26);
+  --border-hover: rgba(105, 28, 50, 0.38);
+  --tag-tint: rgba(105, 28, 50, 0.1);
+  --surface-emblem: rgba(75, 18, 34, 0.94);
+  --surface-bar: rgba(75, 18, 34, 0.88);
+  --surface-banner: rgba(75, 18, 34, 0.84);
+  --surface-hero: linear-gradient(135deg, rgba(54, 11, 23, 0.96) 0%, rgba(105, 28, 50, 0.96) 65%, rgba(140, 39, 68, 0.94) 100%);
+  --surface-shield: linear-gradient(135deg, rgba(201, 162, 39, 0.24), rgba(75, 18, 34, 0.92));
+  --surface-term: #3B0E1B;
+  --surface-term-text: #F9EAEF;
+  --surface-canvas-frame: #2A0812;
+  --miniapp-grad: linear-gradient(135deg, rgba(105, 28, 50, 0.08), rgba(201, 162, 39, 0.15));
+  --shadow: 0 14px 34px rgba(34, 6, 14, 0.28);
+  --shadow-sm: 0 4px 12px rgba(34, 6, 14, 0.12);
 }
 
 *, *::before, *::after {
@@ -69,7 +108,7 @@ button {
 
 /* Institutional Top Emblem */
 .emblem-bar {
-  background: rgba(7, 41, 30, 0.92);
+  background: var(--surface-emblem);
   border-bottom: 1px solid rgba(201, 162, 39, 0.32);
   color: var(--cream);
   padding: 10px 16px;
@@ -111,7 +150,7 @@ button {
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(201, 162, 39, 0.22), rgba(7, 41, 30, 0.9));
+  background: var(--surface-shield);
   border: 1px solid rgba(201, 162, 39, 0.5);
   display: grid;
   place-items: center;
@@ -168,7 +207,7 @@ button {
 
 .btn-gold {
   background: var(--gold);
-  color: #07251B;
+  color: var(--dg3);
   border-color: #B38D1D;
 }
 
@@ -282,7 +321,7 @@ button {
   min-height: 44px;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(7, 41, 30, 0.24);
+  border: 1px solid var(--border-strong);
   background: #FFFFFF;
   color: var(--ink);
   font-size: 0.96rem;
@@ -329,7 +368,7 @@ button {
 
 /* Logged-in User Bar */
 .user-bar {
-  background: rgba(7, 41, 30, 0.86);
+  background: var(--surface-bar);
   border: 1px solid rgba(201, 162, 39, 0.35);
   border-radius: var(--radius);
   padding: 14px 18px;
@@ -496,7 +535,7 @@ button {
 }
 
 .activity-row:hover {
-  border-color: rgba(11, 61, 46, 0.35);
+  border-color: var(--border-hover);
   background: #F2ECE1;
 }
 
@@ -524,7 +563,7 @@ button {
   border-radius: 6px;
   font-size: 0.74rem;
   font-weight: 700;
-  background: rgba(11, 61, 46, 0.1);
+  background: var(--tag-tint);
   color: var(--green-mid);
 }
 
@@ -763,7 +802,7 @@ button {
 }
 
 .flashcard-front {
-  background: linear-gradient(150deg, #0B3D2E, #07251B);
+  background: linear-gradient(150deg, var(--dg), var(--dg3));
   color: #FFFFFF;
   border-color: rgba(201, 162, 39, 0.45);
 }
@@ -823,7 +862,7 @@ button {
   text-align: left;
   padding: 12px 16px;
   border-radius: 11px;
-  border: 1px solid rgba(7, 41, 30, 0.2);
+  border: 1px solid var(--border-strong);
   background: #FFFFFF;
   color: var(--ink);
   font-size: 0.95rem;
@@ -874,7 +913,7 @@ button {
 
 .zone-box {
   background: var(--cream);
-  border: 2px dashed rgba(7, 41, 30, 0.26);
+  border: 2px dashed var(--border-strong);
   border-radius: 12px;
   padding: 12px;
   min-height: 150px;
@@ -912,7 +951,7 @@ button {
   min-height: 40px;
   border-radius: 9px;
   background: #FFFFFF;
-  border: 1px solid rgba(7, 41, 30, 0.25);
+  border: 1px solid var(--border-strong);
   color: var(--ink);
   font-size: 0.86rem;
   font-weight: 600;
@@ -950,7 +989,7 @@ button {
 }
 
 .cvss-preview {
-  background: #07251B;
+  background: var(--dg3);
   color: #F6F2EA;
   border-radius: 12px;
   padding: 14px 16px;
@@ -1015,8 +1054,8 @@ button {
 
 /* Engine 4: Cases */
 .case-evidence {
-  background: #0A2E22;
-  color: #E2F2EA;
+  background: var(--surface-term);
+  color: var(--surface-term-text);
   border-radius: 11px;
   padding: 14px 16px;
   font-family: var(--font-mono);
@@ -1034,7 +1073,7 @@ button {
 }
 
 .heatmap-table th, .heatmap-table td {
-  border: 1px solid rgba(7, 41, 30, 0.2);
+  border: 1px solid var(--border-strong);
   padding: 8px;
   text-align: center;
   font-weight: 700;
@@ -1077,7 +1116,7 @@ button {
   min-height: 52px;
   padding: 10px 13px;
   border-radius: 10px;
-  border: 1px solid rgba(7, 41, 30, 0.2);
+  border: 1px solid var(--border-strong);
   background: #FFFFFF;
   color: var(--ink);
   text-align: left;
@@ -1390,7 +1429,7 @@ button {
 }
 
 .canvas-frame {
-  background: #061D15;
+  background: var(--surface-canvas-frame);
   border: 2px solid rgba(201, 162, 39, 0.55);
   border-radius: 14px;
   padding: 8px;
@@ -1427,11 +1466,11 @@ button {
 
 .dpad-btn:active {
   background: var(--gold);
-  color: #07251B;
+  color: var(--dg3);
 }
 
 .tip-bar {
-  background: rgba(7, 41, 30, 0.92);
+  background: var(--surface-emblem);
   color: var(--gold-soft);
   border: 1px solid rgba(201, 162, 39, 0.38);
   border-radius: 10px;
@@ -1445,7 +1484,7 @@ button {
    HUB MAESTRO: MARATÓN HERO, 6-COURSE TABS, SEARCH & LOCKED MODULES
    ========================================================================== */
 .maraton-hero {
-  background: linear-gradient(135deg, rgba(7, 41, 30, 0.96) 0%, rgba(11, 61, 46, 0.96) 65%, rgba(22, 81, 63, 0.94) 100%);
+  background: var(--surface-hero);
   border: 1.5px solid rgba(201, 162, 39, 0.65);
   border-radius: 16px;
   padding: 22px 24px;
@@ -1605,7 +1644,7 @@ button {
 }
 
 .course-tab.active {
-  background: linear-gradient(155deg, #0B3D2E, #07291E);
+  background: linear-gradient(155deg, var(--dg), var(--dg2));
   border-color: var(--gold);
   color: #FFFFFF;
 }
@@ -1675,7 +1714,7 @@ button {
 
 /* Active Course Header & Search Toolbar */
 .course-banner {
-  background: rgba(7, 41, 30, 0.82);
+  background: var(--surface-banner);
   border: 1px solid rgba(201, 162, 39, 0.35);
   border-radius: 14px;
   padding: 16px 18px;
@@ -1768,7 +1807,7 @@ button {
 }
 
 .miniapp-banner {
-  background: linear-gradient(135deg, rgba(11, 61, 46, 0.08), rgba(201, 162, 39, 0.14));
+  background: var(--miniapp-grad);
   border: 1px solid rgba(201, 162, 39, 0.45);
   border-radius: 11px;
   padding: 12px 14px;
@@ -1777,6 +1816,61 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+/* Institutional Theme Switcher (Verde / Guinda) */
+.theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  min-height: 36px;
+  border-radius: 10px;
+  background: rgba(253, 251, 247, 0.12);
+  border: 1px solid rgba(246, 242, 234, 0.25);
+}
+
+.theme-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(246, 242, 234, 0.85);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.theme-opt:hover {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.theme-opt.active {
+  background: var(--cream);
+  color: var(--dg2);
+  border-color: var(--gold);
+}
+
+.theme-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  flex-shrink: 0;
+}
+
+.theme-swatch-verde {
+  background: #0B3D2E;
+}
+
+.theme-swatch-guinda {
+  background: #691C32;
 }
 
 @media (prefers-reduced-motion: reduce) {

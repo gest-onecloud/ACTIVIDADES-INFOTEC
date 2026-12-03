@@ -72,6 +72,7 @@
           <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.7rem);color:#FFFFFF;">${esc(spec.title)}</h1>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div id="theme-switcher-runner"></div>
           <button type="button" id="btn-sfx-toggle" class="btn btn-ghost btn-sm"></button>
           <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
           <a href="/index.html" class="btn btn-gold btn-sm">Catálogo</a>
@@ -117,6 +118,7 @@
       <div class="card engine-card" id="stage-body"></div>
     `;
 
+    global.ND.renderThemeSelector('#theme-switcher-runner');
     const sfxBtn = document.getElementById('btn-sfx-toggle');
     function syncSfxBtn() {
       sfxBtn.textContent = global.ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';

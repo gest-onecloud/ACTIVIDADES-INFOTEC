@@ -6,6 +6,7 @@
     <title>Tablero en Vivo · Amenazas Cibernéticas M1–M6</title>
     <meta name="description" content="Podio olímpico, actividad en vivo, envíos recientes y rankings por módulo y actividad en tiempo real." />
     <link rel="stylesheet" href="/css/app.css" />
+    <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
@@ -31,6 +32,7 @@
           </div>
         </div>
         <div class="header-actions">
+          <div id="theme-switcher-board"></div>
           <button type="button" id="btn-refresh-now" class="btn btn-gold btn-sm">Actualizar ahora</button>
           <button type="button" id="btn-toggle-live" class="btn btn-ghost btn-sm">Pausar vivo</button>
           <button type="button" id="btn-sfx-board" class="btn btn-ghost btn-sm"></button>
@@ -113,6 +115,7 @@
         const btnSfx = document.getElementById('btn-sfx-board');
         const statusText = document.getElementById('live-status-text');
 
+        ND.renderThemeSelector('#theme-switcher-board');
         function syncSfx() {
           btnSfx.textContent = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
         }
