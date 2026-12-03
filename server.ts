@@ -548,11 +548,18 @@ interface MaratonCard {
   mod?: string;
 }
 
+type MaratonMotive = 'bootcamp' | 'curso6';
+
+function normalizeMaratonMotive(value: unknown): MaratonMotive {
+  return value === 'curso6' ? 'curso6' : 'bootcamp';
+}
+
 interface MaratonState {
   code: string;
   status: 'waiting' | 'playing' | 'paused' | 'resolved' | 'finished';
   goal: number;
   duration: number;
+  motive?: MaratonMotive;
   players: Record<string, MaratonPlayer>;
   currentCard: MaratonCard | null;
   roundId: number;
@@ -584,6 +591,7 @@ function sanitizeMaratonState(state: MaratonState, role: string) {
     remaining?: number;
     serverNow?: number;
   };
+  copy.motive = normalizeMaratonMotive(copy.motive);
   const status = copy.status || 'waiting';
   if (role !== 'presenter' && status !== 'resolved' && status !== 'finished') {
     if (copy.currentCard) {
@@ -627,12 +635,14 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     let duration = Math.round(Number(body.duration ?? 45));
     if (Number.isNaN(duration) || duration < 10) duration = 10;
     if (duration > 120) duration = 120;
+    const motive = normalizeMaratonMotive(body.motive);
 
     const state: MaratonState = {
       code,
       status: 'waiting',
       goal,
       duration,
+      motive,
       players: {},
       currentCard: null,
       roundId: 0,
@@ -696,6 +706,7 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     } else if (action === 'config') {
       if (body.goal !== undefined) state.goal = Math.max(0, Math.round(Number(body.goal) || 0));
       if (body.duration !== undefined) state.duration = Math.max(10, Math.min(120, Math.round(Number(body.duration) || 45)));
+      if (body.motive !== undefined) state.motive = normalizeMaratonMotive(body.motive);
       save = true;
     } else if (action === 'start') {
       state.status = 'playing';

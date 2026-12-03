@@ -34,6 +34,7 @@ function getRemaining($state) {
 
 function sanitizeStateForClient($state, $role) {
     $copy = $state;
+    $copy['motive'] = (($copy['motive'] ?? 'bootcamp') === 'curso6') ? 'curso6' : 'bootcamp';
     $status = $copy['status'] ?? 'waiting';
 
     if ($role !== 'presenter' && !in_array($status, ['resolved', 'finished'], true)) {
@@ -95,12 +96,14 @@ if ($action === 'create') {
     $duration = intval($data['duration'] ?? 45);
     if ($duration < 10) $duration = 10;
     if ($duration > 120) $duration = 120;
+    $motive = (($data['motive'] ?? 'bootcamp') === 'curso6') ? 'curso6' : 'bootcamp';
 
     $state = [
         'code' => $code,
         'status' => 'waiting',
         'goal' => $goal,
         'duration' => $duration,
+        'motive' => $motive,
         'players' => [],
         'currentCard' => null,
         'roundId' => 0,
@@ -181,10 +184,12 @@ if ($action === 'join') {
 if ($action === 'config') {
     $goal = isset($data['goal']) ? max(0, intval($data['goal'])) : null;
     $duration = isset($data['duration']) ? max(10, min(120, intval($data['duration']))) : null;
+    $motive = isset($data['motive']) ? (($data['motive'] === 'curso6') ? 'curso6' : 'bootcamp') : null;
 
-    $res = withRoomLock($file, function(&$state) use ($goal, $duration) {
+    $res = withRoomLock($file, function(&$state) use ($goal, $duration, $motive) {
         if ($goal !== null) $state['goal'] = $goal;
         if ($duration !== null) $state['duration'] = $duration;
+        if ($motive !== null) $state['motive'] = $motive;
         return ['save' => true];
     });
     if (!$res['ok']) { echo json_encode($res); exit; }

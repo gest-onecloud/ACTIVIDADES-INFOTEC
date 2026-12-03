@@ -67,6 +67,14 @@
   .bar-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--gold));transition:width .16s linear}
 
   .q-card{background:#fff;border-radius:16px;padding:1rem;border:1px solid #e2ece8;margin-bottom:.75rem;box-shadow:0 4px 14px rgba(0,0,0,.04)}
+  .q-mod{
+    display:inline-block;margin-bottom:.42rem;padding:.18rem .55rem;border-radius:999px;
+    background:#e8f6f0;color:#0b3d2e;font-size:.73rem;font-weight:800;
+  }
+  .motive-chip{
+    display:inline-block;margin-bottom:.55rem;padding:.24rem .7rem;border-radius:999px;
+    background:#fff7e0;border:1px solid #f0cf72;color:#725004;font-size:.78rem;font-weight:800;
+  }
   .q-title{font-size:1.08rem;font-weight:800;line-height:1.38;color:#102b22}
   .opts{display:grid;gap:.55rem;margin-bottom:.8rem}
   .opt-btn{
@@ -421,10 +429,13 @@ function renderUI(){
     return;
   }
 
+  const motiveLabel = state.motive === 'curso6' ? '🛡️ Clase del Curso 6' : '🎓 Bootcamp · Examen Final';
+
   if(state.status === 'waiting' || !state.currentCard){
     stage.innerHTML = `
       <div class="state-card">
         <div class="pulse-dot">📡</div>
+        <div class="motive-chip">${esc(motiveLabel)}</div>
         <h3 style="color:#0b3d2e;margin-bottom:.35rem">¡Estás dentro de la sala ${esc(room)}!</h3>
         <p style="color:#5c756d;font-size:.92rem">Esperando a que el instructor inicie la carrera...<br><b>${players.length}</b> jugador${players.length===1?'':'es'} conectado${players.length===1?'':'s'}.</p>
       </div>`;
@@ -436,6 +447,7 @@ function renderUI(){
     stage.innerHTML = `
       <div class="state-card">
         <div style="font-size:2.4rem;margin-bottom:.5rem">⏸️</div>
+        <div class="motive-chip">${esc(motiveLabel)}</div>
         <h3 style="color:#0b3d2e;margin-bottom:.3rem">Partida en pausa</h3>
         <p style="color:#5c756d;font-size:.92rem">El instructor pausó el cronómetro brevemente.<br>Quedan <b>${Math.ceil(Number(state.remaining||0))}s</b>.</p>
       </div>`;
@@ -491,11 +503,12 @@ function renderUI(){
       </button>`;
   }).join('');
 
+  const modHtml = c.mod ? `<div class="q-mod">${esc(c.mod)}</div>` : `<div class="q-mod">${esc(motiveLabel)}</div>`;
   const whyHtml = (isResolved && c.why) ? `<div class="why-card"><b>💡 ¿Por qué?</b> ${esc(c.why)}</div>` : '';
 
   stage.innerHTML = `
     ${topBanner}
-    <div class="q-card"><div class="q-title">${esc(c.q)}</div></div>
+    <div class="q-card">${modHtml}<div class="q-title">${esc(c.q)}</div></div>
     <div class="opts">${optsHtml}</div>
     ${whyHtml}`;
 

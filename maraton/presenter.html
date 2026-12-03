@@ -31,6 +31,58 @@
     width:100%;padding:.65rem;border-radius:10px;border:1px solid rgba(255,255,255,.2);
     background:#09221e;color:#fff;font-size:.95rem;
   }
+  .motive-field{margin-bottom:1.2rem}
+  .motive-field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;font-weight:600}
+  .motive-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .motive-opt{
+    display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;
+    padding:.7rem .8rem;border-radius:11px;cursor:pointer;text-align:left;
+    border:1.5px solid rgba(255,255,255,.18);background:#09221e;color:var(--text);
+    font-family:inherit;transition:all .16s ease;
+  }
+  .motive-opt:hover{border-color:rgba(245,184,46,.55)}
+  .motive-opt.active{
+    border-color:var(--gold);background:rgba(245,184,46,.16);
+    box-shadow:0 0 0 2px rgba(245,184,46,.2);
+  }
+  .motive-opt strong{font-size:.9rem}
+  .motive-opt span{font-size:.75rem;color:var(--muted)}
+  .motive-opt.active span{color:#ffe29a}
+  .motive-note{font-size:.78rem;color:var(--muted);margin-top:.45rem;line-height:1.35}
+  .motive-pill{
+    padding:.35rem .75rem;border-radius:999px;font-size:.82rem;font-weight:800;
+    background:rgba(245,184,46,.16);border:1px solid rgba(245,184,46,.42);color:#ffd970;
+  }
+  .q-mod{
+    display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
+    background:#e8f6f0;color:#0b3d2e;font-size:.76rem;font-weight:800;letter-spacing:.03em;
+  }
+  .motive-field{margin-bottom:1.2rem}
+  .motive-field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;font-weight:600}
+  .motive-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .motive-opt{
+    display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;
+    padding:.7rem .8rem;border-radius:11px;cursor:pointer;text-align:left;
+    border:1.5px solid rgba(255,255,255,.18);background:#09221e;color:var(--text);
+    font-family:inherit;transition:all .16s ease;
+  }
+  .motive-opt:hover{border-color:rgba(245,184,46,.55)}
+  .motive-opt.active{
+    border-color:var(--gold);background:rgba(245,184,46,.16);
+    box-shadow:0 0 0 2px rgba(245,184,46,.2);
+  }
+  .motive-opt strong{font-size:.9rem}
+  .motive-opt span{font-size:.75rem;color:var(--muted)}
+  .motive-opt.active span{color:#ffe29a}
+  .motive-note{font-size:.78rem;color:var(--muted);margin-top:.45rem;line-height:1.35}
+  .motive-pill{
+    padding:.35rem .75rem;border-radius:999px;font-size:.82rem;font-weight:800;
+    background:rgba(245,184,46,.16);border:1px solid rgba(245,184,46,.42);color:#ffd970;
+  }
+  .q-mod{
+    display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
+    background:#e8f6f0;color:#0b3d2e;font-size:.76rem;font-weight:800;letter-spacing:.03em;
+  }
   .btn-primary{
     width:100%;padding:.85rem 1.2rem;border:none;border-radius:12px;cursor:pointer;
     background:linear-gradient(135deg,var(--gold),#e09f1f);color:#1f1604;
@@ -122,9 +174,13 @@
   .waiting-stage{text-align:center;padding:2.5rem 1rem;color:#3c574f}
   .waiting-stage h3{font-size:1.2rem;color:#0b3d2e;margin-bottom:.4rem}
 
-  .track-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem}
+  .track-header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.75rem}
   .track-header h3{font-size:1.05rem;display:flex;align-items:center;gap:.4rem}
   .goal-tag{font-size:.8rem;color:var(--gold);font-weight:700}
+  .goal-select{
+    padding:.28rem .55rem;border-radius:8px;border:1px solid rgba(245,184,46,.42);
+    background:#09221e;color:var(--gold);font-size:.8rem;font-weight:700;cursor:pointer;
+  }
   .lanes{display:flex;flex-direction:column;gap:.55rem;max-height:520px;overflow-y:auto;padding-right:.2rem}
   .lane{
     background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.08);
@@ -192,6 +248,8 @@
           <option value="15">15 casillas (Express)</option>
           <option value="25" selected>25 casillas (Estándar)</option>
           <option value="40">40 casillas (Largo)</option>
+          <option value="150">150 casillas (Bootcamp)</option>
+          <option value="300">300 casillas (Gran Maratón)</option>
           <option value="0">Sin límite (Manual)</option>
         </select>
       </div>
@@ -204,6 +262,20 @@
         </select>
       </div>
     </div>
+    <div class="motive-field">
+      <label>Motivo del Maratón (Mazo de preguntas)</label>
+      <div class="motive-toggle">
+        <button type="button" class="motive-opt active" id="setupMotiveBootcamp" onclick="setSetupMotive('bootcamp')">
+          <strong>🎓 Bootcamp · Examen Final</strong>
+          <span id="setupCntBootcamp">500 fichas CyberOps</span>
+        </button>
+        <button type="button" class="motive-opt" id="setupMotiveCurso6" onclick="setSetupMotive('curso6')">
+          <strong>🛡️ Clase del Curso 6</strong>
+          <span id="setupCntCurso6">54 fichas · Módulos 1–6</span>
+        </button>
+      </div>
+      <div class="motive-note" id="setupMotiveDesc">500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.</div>
+    </div>
     <button class="btn-primary" onclick="createRoom()">🚀 Crear Sala en Vivo</button>
     <div style="margin-top:1rem;text-align:center;">
       <a href="../index.html" style="color:var(--muted);text-decoration:none;font-size:.88rem;">← Volver al Hub Maestro</a>
@@ -214,12 +286,14 @@
     <div class="topbar">
       <div class="brand">
         <div class="room-pill"><span>SALA</span><strong id="roomCode">------</strong></div>
+        <span class="motive-pill" id="motiveBadge">🎓 Bootcamp · Examen Final</span>
         <span class="stat-pill" id="playerCount">👥 0 jugadores</span>
         <span class="stat-pill" id="answerCount">📩 0/0</span>
         <span class="status-pill" id="statusBadge">Esperando</span>
       </div>
       <div class="controls">
         <button class="btn btn-gold" id="btnNext" onclick="handleNext()">▶ Iniciar Ronda</button>
+        <button class="btn btn-light" id="btnMotive" onclick="toggleMotive()" title="Cambiar motivo del maratón">🎯 Motivo: Bootcamp</button>
         <button class="btn btn-light" id="btnPause" onclick="togglePause()" disabled>⏸ Pausar</button>
         <button class="btn btn-accent" id="btnResolve" onclick="resolveCard()" disabled>⚡ Resolver ya</button>
         <button class="btn btn-danger" id="btnFinish" onclick="finishGame()">🏁 Terminar</button>
@@ -256,7 +330,17 @@
       <div class="panel">
         <div class="track-header">
           <h3>🏁 Pista del Maratón</h3>
-          <span class="goal-tag" id="goalLabel">Meta: 25 pts</span>
+          <div style="display:flex;align-items:center;gap:.45rem">
+            <span class="goal-tag" id="goalLabel">Meta: 25 casillas</span>
+            <select id="liveGoal" class="goal-select" onchange="changeGoal(this.value)" title="Cambiar meta de casillas">
+              <option value="15">15</option>
+              <option value="25">25</option>
+              <option value="40">40</option>
+              <option value="150">150</option>
+              <option value="300">300</option>
+              <option value="0">Libre</option>
+            </select>
+          </div>
         </div>
         <div class="lanes" id="lanes"></div>
       </div>
@@ -274,6 +358,7 @@ const FALLBACK_CARDS = [
 
 let room = localStorage.getItem('maraton_presenter_room') || '';
 let state = null;
+let selectedMotive = (new URLSearchParams(location.search).get('motive') === 'curso6') ? 'curso6' : 'bootcamp';
 let usedQuestions = [];
 let localDeadline = 0;
 let lastResolvedRound = -1;
@@ -310,7 +395,31 @@ function toggleSound(){
   document.getElementById('btnSound').textContent = soundEnabled ? '🔊' : '🔇';
 }
 
+function getMotiveMeta(m){
+  const key = m === 'curso6' ? 'curso6' : 'bootcamp';
+  const def = {
+    bootcamp: { id:'bootcamp', label:'🎓 Bootcamp · Examen Final', badge:'🎓 Bootcamp', desc:'500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.' },
+    curso6: { id:'curso6', label:'🛡️ Clase del Curso 6', badge:'🛡️ Curso 6', desc:'54 reactivos de los Módulos 1 al 6: gobernanza, CLI/pentest, CTI, CVSS, riesgos y forense.' }
+  };
+  return (window.MARATON_MOTIVES && window.MARATON_MOTIVES[key]) || def[key];
+}
+
+function setSetupMotive(m){
+  selectedMotive = m === 'curso6' ? 'curso6' : 'bootcamp';
+  document.getElementById('setupMotiveBootcamp').classList.toggle('active', selectedMotive === 'bootcamp');
+  document.getElementById('setupMotiveCurso6').classList.toggle('active', selectedMotive === 'curso6');
+  const decks = window.MARATON_DECKS || {};
+  if (decks.bootcamp) document.getElementById('setupCntBootcamp').textContent = `${decks.bootcamp.length} fichas CyberOps`;
+  if (decks.curso6) document.getElementById('setupCntCurso6').textContent = `${decks.curso6.length} fichas · Módulos 1–6`;
+  document.getElementById('setupMotiveDesc').textContent = getMotiveMeta(selectedMotive).desc;
+}
+setSetupMotive(selectedMotive);
+
 function getPool(){
+  const m = (state && state.motive) ? state.motive : selectedMotive;
+  if (window.MARATON_DECKS && Array.isArray(window.MARATON_DECKS[m]) && window.MARATON_DECKS[m].length) {
+    return window.MARATON_DECKS[m];
+  }
   return (window.ALL_CARDS && window.ALL_CARDS.length) ? window.ALL_CARDS : FALLBACK_CARDS;
 }
 
@@ -326,7 +435,7 @@ async function api(body){
 async function createRoom(){
   const goal = parseInt(document.getElementById('cfgGoal').value, 10);
   const duration = parseInt(document.getElementById('cfgDuration').value, 10);
-  const j = await api({action:'create', goal, duration});
+  const j = await api({action:'create', goal, duration, motive: selectedMotive});
   if(j.ok){
     room = j.room;
     usedQuestions = [];
@@ -338,6 +447,7 @@ async function createRoom(){
 
 function enterRoomUI(initialState){
   state = initialState;
+  if (state && state.motive) selectedMotive = state.motive;
   document.getElementById('setup').style.display = 'none';
   document.getElementById('game').style.display = 'block';
   document.getElementById('roomCode').textContent = room;
@@ -435,9 +545,32 @@ function renderAll(){
   const total = players.length;
   const answered = (state.answeredIds || []).length;
 
+  const motiveKey = state.motive === 'curso6' ? 'curso6' : 'bootcamp';
+  selectedMotive = motiveKey;
+  const motiveMeta = getMotiveMeta(motiveKey);
+  const poolLen = getPool().length;
+  document.getElementById('motiveBadge').textContent = `${motiveMeta.label} (${poolLen})`;
+  const btnMotive = document.getElementById('btnMotive');
+  btnMotive.textContent = motiveKey === 'curso6' ? '🎯 Motivo: Curso 6' : '🎯 Motivo: Bootcamp';
+  btnMotive.disabled = state.status === 'finished';
+
+  const motiveKey = state.motive === 'curso6' ? 'curso6' : 'bootcamp';
+  selectedMotive = motiveKey;
+  const motiveMeta = getMotiveMeta(motiveKey);
+  const poolLen = getPool().length;
+  document.getElementById('motiveBadge').textContent = `${motiveMeta.label} (${poolLen})`;
+  const btnMotive = document.getElementById('btnMotive');
+  btnMotive.textContent = motiveKey === 'curso6' ? '🎯 Motivo: Curso 6' : '🎯 Motivo: Bootcamp';
+  btnMotive.disabled = state.status === 'finished';
+
   document.getElementById('playerCount').textContent = `👥 ${total} jugador${total===1?'':'es'}`;
   document.getElementById('answerCount').textContent = `📩 ${answered}/${total}`;
   document.getElementById('goalLabel').textContent = state.goal > 0 ? `Meta: ${state.goal} casillas` : 'Meta libre';
+  const liveGoalEl = document.getElementById('liveGoal');
+  if (liveGoalEl) {
+    liveGoalEl.value = String(state.goal ?? 25);
+    liveGoalEl.disabled = state.status === 'finished';
+  }
 
   const statusMap = {
     waiting: '⏳ En lobby',
@@ -555,8 +688,9 @@ function renderCard(){
       </div>`;
   }).join('');
 
+  const modHtml = c.mod ? `<div class="q-mod">${esc(c.mod)}</div>` : '';
   const whyHtml = showResult && c.why ? `<div class="why-box"><b>💡 Respuesta correcta (${letters[c.correct]}):</b> ${esc(c.why)}</div>` : '';
-  box.innerHTML = `<div class="q-text">${esc(c.q)}</div><div class="opts-grid">${optsHtml}</div>${whyHtml}`;
+  box.innerHTML = `${modHtml}<div class="q-text">${esc(c.q)}</div><div class="opts-grid">${optsHtml}</div>${whyHtml}`;
 }
 
 function renderWinnerState(players){
@@ -599,6 +733,38 @@ function renderWinnerState(players){
       </div>`;
   } else {
     podiumArea.style.display = 'none';
+  }
+}
+
+async function toggleMotive(){
+  if(!room || !state || state.status === 'finished') return;
+  const next = state.motive === 'curso6' ? 'bootcamp' : 'curso6';
+  const j = await api({action:'config', room, motive: next});
+  if(j.ok){
+    state = j.state;
+    selectedMotive = state.motive || next;
+    renderAll();
+  }
+}
+
+async function changeGoal(val){
+  if(!room || !state || state.status === 'finished') return;
+  const goal = Math.max(0, parseInt(val, 10) || 0);
+  const j = await api({action:'config', room, goal});
+  if(j.ok){
+    state = j.state;
+    renderAll();
+  }
+}
+
+async function toggleMotive(){
+  if(!room || !state || state.status === 'finished') return;
+  const next = state.motive === 'curso6' ? 'bootcamp' : 'curso6';
+  const j = await api({action:'config', room, motive: next});
+  if(j.ok){
+    state = j.state;
+    selectedMotive = state.motive || next;
+    renderAll();
   }
 }
 

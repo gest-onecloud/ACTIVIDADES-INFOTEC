@@ -25,7 +25,31 @@
     border-radius:999px;font-size:.82rem;font-weight:700;letter-spacing:.03em;margin-bottom:1rem;
   }
   h1{font-size:2rem;line-height:1.15;margin-bottom:.6rem}
-  p.sub{color:var(--muted);font-size:.98rem;margin-bottom:1.8rem}
+  p.sub{color:var(--muted);font-size:.98rem;margin-bottom:1.35rem}
+  .motive-box{
+    background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.12);
+    border-radius:14px;padding:.85rem;margin-bottom:1.25rem;text-align:left;
+  }
+  .motive-lbl{
+    display:block;font-size:.76rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--gold);margin-bottom:.55rem;text-align:center;
+  }
+  .motive-btns{display:grid;grid-template-columns:1fr 1fr;gap:.55rem}
+  .motive-btn{
+    display:flex;flex-direction:column;align-items:center;gap:.18rem;
+    padding:.65rem .55rem;border-radius:11px;cursor:pointer;
+    border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);
+    color:var(--text);font-family:inherit;transition:all .16s ease;
+  }
+  .motive-btn:hover{border-color:rgba(245,184,46,.55);background:rgba(255,255,255,.09)}
+  .motive-btn.active{
+    border-color:var(--gold);background:rgba(245,184,46,.16);
+    box-shadow:0 0 0 2px rgba(245,184,46,.2);
+  }
+  .motive-btn strong{font-size:.86rem}
+  .motive-btn span{font-size:.73rem;color:var(--muted)}
+  .motive-btn.active span{color:#ffe29a}
+  .motive-desc{margin-top:.55rem;font-size:.78rem;color:var(--muted);text-align:center;line-height:1.35}
   .roles{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.4rem}
   .role-card{
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;
@@ -62,7 +86,7 @@
     display:inline-block;color:var(--muted);text-decoration:none;font-size:.88rem;font-weight:600;
   }
   .hub-link:hover{color:#fff}
-  @media(max-width:480px){.roles{grid-template-columns:1fr}}
+  @media(max-width:480px){.roles,.motive-btns{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -71,8 +95,23 @@
   <h1>Maratón de Ciberseguridad</h1>
   <p class="sub">Responde rápido, acumula rachas y cruza la meta antes que nadie.</p>
 
+  <div class="motive-box">
+    <span class="motive-lbl">🎯 Motivo del Maratón</span>
+    <div class="motive-btns">
+      <button type="button" class="motive-btn active" id="mBtnBootcamp" onclick="selectMotive('bootcamp')">
+        <strong>🎓 Bootcamp</strong>
+        <span id="mCntBootcamp">Examen final · 500 fichas</span>
+      </button>
+      <button type="button" class="motive-btn" id="mBtnCurso6" onclick="selectMotive('curso6')">
+        <strong>🛡️ Clase del Curso 6</strong>
+        <span id="mCntCurso6">Módulos 1–6 · 54 fichas</span>
+      </button>
+    </div>
+    <div class="motive-desc" id="motiveDesc">500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.</div>
+  </div>
+
   <div class="roles">
-    <a class="role-card role-presenter" href="presenter.html">
+    <a class="role-card role-presenter" id="presenterLink" href="presenter.html?motive=bootcamp">
       <span class="role-icon">🎓</span>
       <span class="role-title">Soy Instructor</span>
       <span class="role-desc">Crear sala y controlar juego</span>
@@ -91,7 +130,30 @@
 
   <a class="hub-link" href="../index.html">← Volver al Hub Maestro</a>
 </div>
+<script src="cards.js"></script>
 <script>
+const qs = new URLSearchParams(location.search);
+let selectedMotive = qs.get('motive') === 'curso6' ? 'curso6' : 'bootcamp';
+
+function selectMotive(m){
+  selectedMotive = m === 'curso6' ? 'curso6' : 'bootcamp';
+  document.getElementById('mBtnBootcamp').classList.toggle('active', selectedMotive === 'bootcamp');
+  document.getElementById('mBtnCurso6').classList.toggle('active', selectedMotive === 'curso6');
+  const meta = window.MARATON_MOTIVES && window.MARATON_MOTIVES[selectedMotive];
+  const decks = window.MARATON_DECKS || {};
+  if (decks.bootcamp) {
+    document.getElementById('mCntBootcamp').textContent = `Examen final · ${decks.bootcamp.length} fichas`;
+  }
+  if (decks.curso6) {
+    document.getElementById('mCntCurso6').textContent = `Módulos 1–6 · ${decks.curso6.length} fichas`;
+  }
+  if (meta && meta.desc) {
+    document.getElementById('motiveDesc').textContent = meta.desc;
+  }
+  document.getElementById('presenterLink').href = 'presenter.html?motive=' + encodeURIComponent(selectedMotive);
+}
+selectMotive(selectedMotive);
+
 function goRoom(e){
   e.preventDefault();
   const c = document.getElementById('code').value.trim().toUpperCase();
