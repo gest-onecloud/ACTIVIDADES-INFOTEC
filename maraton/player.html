@@ -282,25 +282,29 @@ async function join(){
   if(!room){ document.getElementById('err').textContent = 'Ingresa el código de sala'; return; }
   if(name.length < 2){ document.getElementById('err').textContent = 'Escribe un nombre de al menos 2 letras'; return; }
 
-  const r = await fetch('api.php', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({action:'join', room, name, emoji:selectedAvatar})
-  });
-  const j = await r.json();
-  if(j.ok){
-    pid = j.playerId;
-    saveSession();
-    state = j.state;
-    document.getElementById('login').style.display = 'none';
-    document.getElementById('play').style.display = 'block';
-    if (window.ND && ND.getUser()) {
-      ND.heartbeat('maraton_ciber', 'Gran Maratón de Ciberseguridad', `Sala ${room}`);
+  try {
+    const r = await fetch('api.php', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'join', room, name, emoji:selectedAvatar})
+    });
+    const j = await r.json();
+    if(j.ok){
+      pid = j.playerId;
+      saveSession();
+      state = j.state;
+      document.getElementById('login').style.display = 'none';
+      document.getElementById('play').style.display = 'block';
+      if (window.ND && ND.getUser()) {
+        ND.heartbeat('maraton_ciber', 'Gran Maratón de Ciberseguridad', `Sala ${room}`);
+      }
+      renderUI();
+      poll();
+    } else {
+      document.getElementById('err').textContent = j.error || 'No se pudo entrar a la sala';
     }
-    renderUI();
-    poll();
-  } else {
-    document.getElementById('err').textContent = j.error || 'No se pudo entrar a la sala';
+  } catch (e) {
+    document.getElementById('err').textContent = 'Error de conexión con la sala';
   }
 }
 
@@ -319,7 +323,8 @@ async function syncScoreToHub(me) {
     : Math.min(100, Math.round(me.pos * 5));
   const dur = state.startedAt && state.finishedAt ? Math.max(10, state.finishedAt - state.startedAt) : 60;
   try {
-    await ND.saveScore('maraton_ciber', pts, 1, dur, `maraton_${room}_${pid}`);
+    ND.resetSubmitLock();
+    await ND.saveScore('maraton_ciber', pts, 1, dur, `maraton_${room}_${pid}_${state.startedAt || 0}`);
   } catch {}
 }
 
@@ -340,6 +345,7 @@ async function poll(){
         myElapsed = null;
       }
       if(state.status !== 'finished') finishedCelebrated = false;
+      if(state.status === 'waiting') scoreSavedToHub = false;
 
       if(state.status === 'playing'){
         localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
@@ -535,14 +541,22 @@ async function sendAnswer(choice){
   playTone('select');
   renderUI();
 
-  const r = await fetch('api.php', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({action:'answer', room, playerId: pid, choice})
-  });
-  const j = await r.json();
-  if(j.ok){
-    myElapsed = j.elapsed;
+  try{
+    const r = await fetch('api.php', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'answer', room, playerId: pid, choice})
+    });
+    const j = await r.json();
+    if(j.ok){
+      myElapsed = j.elapsed;
+      renderUI();
+    } else if(j.error !== 'Ya respondiste esta pregunta'){
+      myChoice = null;
+      renderUI();
+    }
+  }catch(e){
+    myChoice = null;
     renderUI();
   }
 }

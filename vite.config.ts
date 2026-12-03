@@ -18,14 +18,14 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
           const folders = [
             {src: 'src/assets', dest: 'src/assets'},
             {src: 'css', dest: 'css'},
             {src: 'js', dest: 'js'},
           ];
           for (const folder of folders) {
-            const srcPath = path.resolve(__dirname, folder.src);
+            const srcPath = path.resolve(import.meta.dirname, folder.src);
             const destPath = path.resolve(distDir, folder.dest);
             if (fs.existsSync(distDir) && fs.existsSync(srcPath)) {
               fs.cpSync(srcPath, destPath, {recursive: true, force: true});
@@ -33,7 +33,7 @@ export default defineConfig(() => {
           }
           const maratonFiles = ['maraton/cards.js', 'maraton/api.php'];
           for (const relFile of maratonFiles) {
-            const srcFile = path.resolve(__dirname, relFile);
+            const srcFile = path.resolve(import.meta.dirname, relFile);
             const destFile = path.resolve(distDir, relFile);
             if (fs.existsSync(distDir) && fs.existsSync(srcFile)) {
               fs.mkdirSync(path.dirname(destFile), {recursive: true});
@@ -46,20 +46,20 @@ export default defineConfig(() => {
     build: {
       rollupOptions: {
         input: {
-          main: path.resolve(__dirname, 'index.html'),
-          tablero: path.resolve(__dirname, 'tablero.html'),
-          actividad: path.resolve(__dirname, 'actividad.html'),
-          m2_arcade: path.resolve(__dirname, 'm2_arcade.html'),
-          m6_viborita: path.resolve(__dirname, 'm6_viborita.html'),
-          maraton_index: path.resolve(__dirname, 'maraton/index.html'),
-          maraton_player: path.resolve(__dirname, 'maraton/player.html'),
-          maraton_presenter: path.resolve(__dirname, 'maraton/presenter.html'),
+          main: path.resolve(import.meta.dirname, 'index.html'),
+          tablero: path.resolve(import.meta.dirname, 'tablero.html'),
+          actividad: path.resolve(import.meta.dirname, 'actividad.html'),
+          m2_arcade: path.resolve(import.meta.dirname, 'm2_arcade.html'),
+          m6_viborita: path.resolve(import.meta.dirname, 'm6_viborita.html'),
+          maraton_index: path.resolve(import.meta.dirname, 'maraton/index.html'),
+          maraton_player: path.resolve(import.meta.dirname, 'maraton/player.html'),
+          maraton_presenter: path.resolve(import.meta.dirname, 'maraton/presenter.html'),
         },
       },
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

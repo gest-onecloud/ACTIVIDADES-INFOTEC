@@ -180,9 +180,26 @@
           }
           lastSubmissionCount = subCount;
 
+          // Board modules + Maraton
+          const boardModules = (window.ND_MODULES || []).concat([
+            {
+              id: 'maraton_integrador',
+              title: '🏁 Gran Maratón de Ciberseguridad (Competencia en Vivo)',
+              activities: [
+                {
+                  id: 'maraton_ciber',
+                  title: 'Gran Maratón de Ciberseguridad',
+                  tag: 'Maratón en vivo',
+                  tagClass: 'tag-arcade',
+                },
+              ],
+            },
+          ]);
+          const totalBoardActs = boardModules.reduce((acc, m) => acc + (m.activities ? m.activities.length : 0), 0) || 20;
+
           // Global podium & table
           const persons = data.persons || [];
-          renderPodium(document.getElementById('global-podium'), persons, (p) => `${p.total_points} pts · ${p.completed}/20`);
+          renderPodium(document.getElementById('global-podium'), persons, (p) => `${p.total_points} pts · ${p.completed}/${totalBoardActs}`);
           const tbody = document.getElementById('global-tbody');
           if (!persons.length) {
             tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);">Aún no hay participantes registrados.</td></tr>';
@@ -194,7 +211,7 @@
                 <td class="tabular-nums"><strong>${i + 1}</strong></td>
                 <td><strong>${esc(p.alias)}</strong></td>
                 <td class="tabular-nums"><strong>${p.total_points}</strong> pts</td>
-                <td class="tabular-nums">${p.completed}/20</td>
+                <td class="tabular-nums">${p.completed}/${totalBoardActs}</td>
                 <td class="tabular-nums">${p.avg_points}</td>
               </tr>`
               )
@@ -248,20 +265,6 @@
 
           const modsWrap = document.getElementById('modules-accordions');
           const scoresMap = data.scores || {};
-          const boardModules = (window.ND_MODULES || []).concat([
-            {
-              id: 'maraton_integrador',
-              title: '🏁 Gran Maratón de Ciberseguridad (Competencia en Vivo)',
-              activities: [
-                {
-                  id: 'maraton_ciber',
-                  title: 'Gran Maratón de Ciberseguridad',
-                  tag: 'Maratón en vivo',
-                  tagClass: 'tag-arcade',
-                },
-              ],
-            },
-          ]);
           modsWrap.innerHTML = boardModules
             .map((mod) => {
               const isModOpen = openMods.has(mod.id);

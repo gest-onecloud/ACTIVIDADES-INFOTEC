@@ -630,7 +630,7 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
-    let goal = Math.round(Number(body.goal ?? 30));
+    let goal = Math.round(Number(body.goal ?? 25));
     if (Number.isNaN(goal) || goal < 0) goal = 0;
     let duration = Math.round(Number(body.duration ?? 45));
     if (Number.isNaN(duration) || duration < 10) duration = 10;

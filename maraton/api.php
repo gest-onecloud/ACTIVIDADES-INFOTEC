@@ -91,7 +91,7 @@ function withRoomLock($file, $callback) {
 
 if ($action === 'create') {
     $code = strtoupper(substr(md5(uniqid((string)mt_rand(), true)), 0, 6));
-    $goal = intval($data['goal'] ?? 30);
+    $goal = intval($data['goal'] ?? 25);
     if ($goal < 0) $goal = 0;
     $duration = intval($data['duration'] ?? 45);
     if ($duration < 10) $duration = 10;

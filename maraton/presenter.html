@@ -398,12 +398,16 @@ function getPool(){
 }
 
 async function api(body){
-  const r = await fetch('api.php', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...body, role:'presenter'})
-  });
-  return r.json();
+  try{
+    const r = await fetch('api.php', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...body, role:'presenter'})
+    });
+    return await r.json();
+  }catch(e){
+    return {ok:false, error:'Error de comunicación con la sala'};
+  }
 }
 
 async function createRoom(){
@@ -413,8 +417,12 @@ async function createRoom(){
   if(j.ok){
     room = j.room;
     usedQuestions = [];
-    localStorage.setItem('maraton_presenter_room', room);
-    localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
+    lastResolvedRound = -1;
+    lastTickSec = -1;
+    try{
+      localStorage.setItem('maraton_presenter_room', room);
+      localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
+    }catch(e){}
     enterRoomUI(j.state);
   }
 }
@@ -441,10 +449,14 @@ function copyInvite(btn){
 
 function newRoom(){
   clearTimeout(pollTimer);
-  localStorage.removeItem('maraton_presenter_room');
+  try{ localStorage.removeItem('maraton_presenter_room'); }catch(e){}
   room = ''; state = null;
+  usedQuestions = [];
+  lastResolvedRound = -1;
+  lastTickSec = -1;
   document.getElementById('game').style.display = 'none';
   document.getElementById('setup').style.display = 'block';
+  setSetupMotive(selectedMotive);
 }
 
 (async function restore(){
@@ -533,7 +545,14 @@ function renderAll(){
   document.getElementById('goalLabel').textContent = state.goal > 0 ? `Meta: ${state.goal} casillas` : 'Meta libre';
   const liveGoalEl = document.getElementById('liveGoal');
   if (liveGoalEl) {
-    liveGoalEl.value = String(state.goal ?? 25);
+    const goalVal = String(state.goal ?? 25);
+    if (!Array.from(liveGoalEl.options).some(o => o.value === goalVal)) {
+      const opt = document.createElement('option');
+      opt.value = goalVal;
+      opt.textContent = goalVal === '0' ? 'Libre' : goalVal;
+      liveGoalEl.appendChild(opt);
+    }
+    liveGoalEl.value = goalVal;
     liveGoalEl.disabled = state.status === 'finished';
   }
 
@@ -744,12 +763,15 @@ async function handleNext(){
 
 async function resolveCard(){
   if(!state || !state.currentCard || lastResolvedRound === state.roundId) return;
-  lastResolvedRound = state.roundId;
+  const targetRound = state.roundId;
+  lastResolvedRound = targetRound;
   const j = await api({action:'resolve', room, correct: state.currentCard.correct});
   if(j.ok){
     state = j.state;
     playTone('resolve');
     renderAll();
+  } else if(lastResolvedRound === targetRound) {
+    lastResolvedRound = -1;
   }
 }
 
@@ -777,7 +799,8 @@ async function finishGame(){
 async function resetGame(){
   usedQuestions = [];
   lastResolvedRound = -1;
-  localStorage.setItem('maraton_used_' + room, JSON.stringify([]));
+  lastTickSec = -1;
+  try{ localStorage.setItem('maraton_used_' + room, JSON.stringify([])); }catch(e){}
   const j = await api({action:'reset', room});
   if(j.ok){
     state = j.state;
