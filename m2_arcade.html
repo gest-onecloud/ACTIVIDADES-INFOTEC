@@ -29,62 +29,76 @@
 
       <div class="hud-grid">
         <div class="hud-box" id="hud-timer-box">
-          <div class="hud-label">Tiempo</div>
-          <div class="hud-value tabular-nums" id="hud-time">01:30</div>
+          <div class="hud-label">Tiempo (5:00)</div>
+          <div class="hud-value tabular-nums" id="hud-time">05:00</div>
         </div>
         <div class="hud-box">
-          <div class="hud-label">Puntos (0–100)</div>
-          <div class="hud-value tabular-nums" id="hud-score">0</div>
+          <div class="hud-label">Puntos · Tablero</div>
+          <div class="hud-value tabular-nums" id="hud-score">0 · 0/100</div>
         </div>
         <div class="hud-box">
-          <div class="hud-label">Vidas / Combo</div>
-          <div class="hud-value tabular-nums" id="hud-lives">❤️❤️❤️ · x1</div>
+          <div class="hud-label">Vidas · Combo · Oleada</div>
+          <div class="hud-value tabular-nums" id="hud-lives">❤️ 10 · x1 · O1</div>
         </div>
         <div class="hud-box">
           <div class="hud-label">Power-Ups</div>
-          <div class="hud-value" id="hud-pw" style="font-size:0.98rem;">Ninguno activo</div>
+          <div class="hud-value" id="hud-pw" style="font-size:0.96rem;">Ninguno activo</div>
         </div>
       </div>
 
+      <!-- Barra superior con tips educativos en vivo de cada ítem -->
+      <div class="arcade-tip-banner" role="status" aria-live="polite">
+        <span class="arcade-tip-badge">Tip SOC en vivo</span>
+        <span id="live-tip">Presiona "Iniciar partida" para defender la red durante 5:00. Atrapa controles válidos y esquiva riesgos.</span>
+      </div>
+
       <div class="game-stage-grid">
-        <div class="canvas-frame">
-          <canvas id="arcade-canvas" width="440" height="580" aria-label="Área de juego SOC Network Defender 2.0"></canvas>
+        <div style="display:flex;flex-direction:column;align-items:center;width:100%;">
+          <div class="canvas-frame">
+            <canvas id="arcade-canvas" width="440" height="580" aria-label="Área de juego SOC Network Defender 2.0"></canvas>
+          </div>
+          <!-- Botones táctiles responsivos -->
+          <div class="arcade-touch-controls" aria-label="Controles táctiles de escudo">
+            <button type="button" id="btn-touch-left" class="arcade-touch-btn">◀ Izquierda</button>
+            <button type="button" id="btn-touch-right" class="arcade-touch-btn">Derecha ▶</button>
+          </div>
         </div>
 
         <aside class="card panel-card" style="width:100%;">
           <h2 class="panel-title">Control de Defensa SOC</h2>
           <p style="font-size:0.9rem;color:var(--muted);margin:0 0 12px;">
-            Mueve tu escudo con <strong>mouse, toque/arrastre o flechas ← → / A D</strong>.
-            Atrapa herramientas y controles válidos; esquiva las malas prácticas.
+            Mueve tu escudo con <strong>mouse, toque/arrastre, botones táctiles o teclado (← → / A D)</strong>.
+            Supera oleadas crecientes y mantén tu combo <strong>x1–x4</strong>.
           </p>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
             <button type="button" id="btn-start" class="btn btn-primary">Iniciar partida</button>
             <button type="button" id="btn-pause" class="btn btn-outline" disabled>Pausar</button>
+            <button type="button" id="btn-finish-early" class="btn btn-outline" disabled>Finalizar</button>
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:0.82rem;margin-bottom:12px;">
             <div style="background:var(--success-bg);padding:10px;border-radius:10px;color:#14532D;">
-              <strong>✓ Atrapa (+pts)</strong>
-              <div>Nmap, SSH, SIEM, SOAR, BlueTeam, ST&amp;E, Wireshark, PurpleTeam</div>
+              <strong>✓ Buenos (+20 × Combo)</strong>
+              <div>Nmap, SSH, SIEM, SOAR, BlueTeam, PurpleTeam, ST&amp;E, Wireshark</div>
             </div>
             <div style="background:var(--error-bg);padding:10px;border-radius:10px;color:#7F1D1D;">
-              <strong>✗ Esquiva (-vida)</strong>
-              <div>Telnet, SinLogs, FalsoNegativo, EscaneoSinPermiso, PassDebil, WEP</div>
+              <strong>✗ Malos (-1 vida, -15 pts)</strong>
+              <div>Telnet, SinLogs, FalsoNeg, WEP, PassDefault, Wardialing</div>
             </div>
           </div>
 
           <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.83rem;">
-            <strong>Power-Ups especiales:</strong>
-            <div>🛡️ Escudo (protege 7s) · 🧲 Imán (atrae buenos 7s) · ❤️ +1 Vida</div>
+            <strong>3 Power-Ups especiales:</strong>
+            <div>🛡️ Escudo (6s inmune) · 🧲 Imán (6s atrae buenos) · ❤️ +1 Vida</div>
           </div>
 
-          <div class="tip-bar" id="live-tip">
-            Tip SOC: Presiona "Iniciar partida" para defender la red durante 90 segundos.
+          <div style="margin-top:10px;font-size:0.8rem;color:var(--muted);">
+            Escala del tablero: <strong>1,000 pts arcade = 100/100</strong> puntos oficiales en el Ranking M2.
           </div>
 
           <div id="gameover-panel" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-            <h3 style="margin:0 0 6px;color:var(--green-deep);">Resumen de Defensa</h3>
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">Resumen de Defensa SOC</h3>
             <p id="go-summary" style="margin:0 0 12px;font-size:0.92rem;color:var(--muted);"></p>
             <div id="go-status" style="margin-bottom:10px;"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -103,30 +117,35 @@
         if (!user) return;
         const esc = ND.esc;
 
+        const TOTAL_TIME_SEC = 300;
+        const INITIAL_LIVES = 10;
+        const MAX_LIVES = 12;
+        const TARGET_ARCADE_FOR_100 = 1000;
+
         const GOOD_ITEMS = [
-          { label: 'Nmap', tip: 'Nmap mapea hosts, puertos abiertos y servicios durante el reconocimiento autorizado.' },
-          { label: 'SSH', tip: 'SSH cifra la administración remota y reemplaza protocolos en texto claro.' },
-          { label: 'SIEM', tip: 'SIEM agrega y correlaciona logs en tiempo real para detectar incidentes.' },
-          { label: 'SOAR', tip: 'SOAR automatiza playbooks de contención y respuesta repetitiva.' },
-          { label: 'BlueTeam', tip: 'Blue Team defiende, endurece activos y monitorea el perímetro SOC.' },
-          { label: 'ST&E', tip: 'Security Test & Evaluation valida controles técnicos y documenta riesgos.' },
-          { label: 'Wireshark', tip: 'Wireshark inspecciona paquetes y protocolos para confirmar ataques.' },
-          { label: 'PurpleTeam', tip: 'Purple Team une ataque y defensa para mejorar reglas de detección.' },
+          { label: 'Nmap', tip: 'Nmap localiza hosts, detecta sistemas operativos e identifica puertos y servicios abiertos.' },
+          { label: 'SSH', tip: 'SSH cifra la administración remota y sustituye protocolos inseguros en texto claro como Telnet.' },
+          { label: 'SIEM', tip: 'SIEM agrega eventos duplicados, correlaciona registros y conserva evidencia forense a largo plazo.' },
+          { label: 'SOAR', tip: 'SOAR orquesta operaciones de seguridad y responde a eventos de bajo nivel sin intervención humana.' },
+          { label: 'BlueTeam', tip: 'Blue Team defiende, endurece activos, monitorea alertas y contiene amenazas en el SOC.' },
+          { label: 'PurpleTeam', tip: 'Purple Team colabora entre ataque (Rojo) y defensa (Azul) para afinar reglas y controles.' },
+          { label: 'ST&E', tip: 'ST&E valida la seguridad de la red integrada y operativa verificando uniformidad con su documentación.' },
+          { label: 'Wireshark', tip: 'Wireshark analiza paquetes y protocolos para comparar tráfico en claro (Telnet) frente a cifrado (SSH).' },
         ];
 
         const BAD_ITEMS = [
-          { label: 'Telnet', tip: '¡Cuidado! Telnet transmite contraseñas y comandos en texto plano.' },
-          { label: 'SinLogs', tip: '¡Error! Operar sin logs impide el análisis forense y la correlación SIEM.' },
-          { label: 'FalsoNegativo', tip: 'Un Falso Negativo oculta una vulnerabilidad crítica real sin alertar.' },
-          { label: 'EscaneoSinPermiso', tip: 'Escanear sin autorización viola reglas de enfrentamiento (RoE) y leyes.' },
-          { label: 'PassDebil', tip: 'Las contraseñas débiles caen rápido ante herramientas como L0phtCrack.' },
-          { label: 'WEP', tip: 'WEP es un cifrado Wi-Fi obsoleto vulnerable en minutos.' },
+          { label: 'Telnet', tip: '¡Riesgo! Telnet envía usuarios, contraseñas y comandos en texto claro sin cifrado.' },
+          { label: 'SinLogs', tip: '¡Falla crítica! Operar sin registros impide la correlación en el SIEM y el análisis forense.' },
+          { label: 'FalsoNeg', tip: 'Un Falso Negativo omite una vulnerabilidad crítica real, dejando el activo expuesto sin alerta.' },
+          { label: 'WEP', tip: 'WEP es un protocolo inalámbrico obsoleto cuyo cifrado puede romperse en minutos.' },
+          { label: 'PassDefault', tip: 'Las contraseñas predeterminadas o débiles caen rápido ante herramientas como L0phtCrack.' },
+          { label: 'Wardialing', tip: 'Wardialing explora accesos o módems sin control ni autorización exponiendo rutas olvidadas.' },
         ];
 
         const POWER_UPS = [
-          { kind: 'shield', icon: '🛡️', label: 'Escudo 7s', tip: 'Power-Up 🛡️ Escudo activado: bloquea malas prácticas por 7 segundos.' },
-          { kind: 'magnet', icon: '🧲', label: 'Imán 7s', tip: 'Power-Up 🧲 Imán activado: atrae controles válidos hacia tu plataforma.' },
-          { kind: 'life', icon: '❤️', label: '+1 Vida', tip: 'Power-Up ❤️ +1 Vida: refuerzas la resiliencia del SOC.' },
+          { kind: 'shield', icon: '🛡️', label: 'Escudo 6s', tip: 'Power-Up 🛡️ Escudo activado: inmunidad total frente a malas prácticas por 6 segundos.' },
+          { kind: 'magnet', icon: '🧲', label: 'Imán 6s', tip: 'Power-Up 🧲 Imán activado: atrae controles válidos hacia tu escudo por 6 segundos.' },
+          { kind: 'life', icon: '❤️', label: '+1 Vida', tip: 'Power-Up ❤️ +1 Vida: refuerzas la resiliencia operativa del SOC.' },
         ];
 
         const canvas = document.getElementById('arcade-canvas');
@@ -152,6 +171,9 @@
         const liveTip = document.getElementById('live-tip');
         const btnStart = document.getElementById('btn-start');
         const btnPause = document.getElementById('btn-pause');
+        const btnFinishEarly = document.getElementById('btn-finish-early');
+        const btnTouchLeft = document.getElementById('btn-touch-left');
+        const btnTouchRight = document.getElementById('btn-touch-right');
         const goPanel = document.getElementById('gameover-panel');
         const goSummary = document.getElementById('go-summary');
         const goStatus = document.getElementById('go-status');
@@ -159,37 +181,49 @@
         const btnReplay = document.getElementById('btn-replay');
 
         let state = 'MENU'; // MENU | PLAYING | PAUSED | OVER
-        let paddleX = W / 2 - 56;
-        const paddleW = 112;
-        const paddleH = 18;
-        const paddleY = H - 38;
+        let paddleX = W / 2 - 58;
+        const paddleW = 116;
+        const paddleH = 20;
+        const paddleY = H - 40;
 
-        let rawScore = 0;
-        let lives = 3;
+        let arcadeScore = 0;
+        let lives = INITIAL_LIVES;
         let combo = 1;
+        let wave = 1;
+        let goodCatches = 0;
         let items = [];
+        let popups = [];
         let spawnTimer = 0;
-        let timeLeft = 90;
+        let timeLeft = TOTAL_TIME_SEC;
         let shieldUntil = 0;
         let magnetUntil = 0;
+        let waveBannerUntil = 0;
         let lastFrame = 0;
         let secondAcc = 0;
         let keys = { left: false, right: false };
+        let touchHold = { left: false, right: false };
         let attempts = 0;
         let sessionToken = '';
         let hbTimer = null;
 
-        function normalizedScore() {
-          return Math.max(0, Math.min(100, Math.round(rawScore)));
+        function normalizedBoardScore() {
+          return Math.max(0, Math.min(100, Math.round((arcadeScore / TARGET_ARCADE_FOR_100) * 100)));
+        }
+
+        function computeWave() {
+          const elapsed = TOTAL_TIME_SEC - timeLeft;
+          const byTime = Math.floor(elapsed / 50) + 1;
+          const byCatch = Math.floor(goodCatches / 10) + 1;
+          return Math.min(6, Math.max(byTime, byCatch));
         }
 
         function updateHud() {
-          hudScore.textContent = String(normalizedScore());
-          hudLives.textContent = `${'❤️'.repeat(Math.max(0, lives)) || '💀'} · x${combo}`;
+          hudScore.textContent = `${arcadeScore} · ${normalizedBoardScore()}/100`;
+          hudLives.textContent = `❤️ ${Math.max(0, lives)} · x${combo} · O${wave}`;
           hudTime.textContent = ND.formatDuration(timeLeft);
           hudTimerBox.classList.remove('timer-warn', 'timer-danger');
           if (timeLeft <= 20) hudTimerBox.classList.add('timer-danger');
-          else if (timeLeft <= 45) hudTimerBox.classList.add('timer-warn');
+          else if (timeLeft <= 60) hudTimerBox.classList.add('timer-warn');
 
           const now = performance.now();
           const active = [];
@@ -198,31 +232,36 @@
           hudPw.textContent = active.length ? active.join(' · ') : 'Ninguno activo';
         }
 
+        function addPopup(x, y, text, color) {
+          popups.push({ x, y, text, color, life: 0.9 });
+        }
+
         function spawnItem() {
+          const speedMult = 1 + (wave - 1) * 0.14;
           const r = Math.random();
-          if (r < 0.11) {
+          if (r < 0.12) {
             const pw = POWER_UPS[Math.floor(Math.random() * POWER_UPS.length)];
             items.push({
               type: 'pw',
               kind: pw.kind,
               label: `${pw.icon} ${pw.label}`,
               tip: pw.tip,
-              x: 44 + Math.random() * (W - 88),
+              x: 48 + Math.random() * (W - 96),
               y: -24,
-              vy: 155 + Math.random() * 55,
-              w: 108,
+              vy: (150 + Math.random() * 45) * speedMult,
+              w: 112,
               h: 28,
             });
-          } else if (r < 0.66) {
+          } else if (r < 0.65) {
             const g = GOOD_ITEMS[Math.floor(Math.random() * GOOD_ITEMS.length)];
             items.push({
               type: 'good',
               label: g.label,
               tip: g.tip,
-              x: 40 + Math.random() * (W - 80),
+              x: 44 + Math.random() * (W - 88),
               y: -24,
-              vy: 145 + Math.random() * 85,
-              w: Math.max(82, g.label.length * 9 + 22),
+              vy: (145 + Math.random() * 75) * speedMult,
+              w: Math.max(84, g.label.length * 9 + 22),
               h: 28,
             });
           } else {
@@ -231,10 +270,10 @@
               type: 'bad',
               label: b.label,
               tip: b.tip,
-              x: 45 + Math.random() * (W - 90),
+              x: 46 + Math.random() * (W - 92),
               y: -24,
-              vy: 165 + Math.random() * 90,
-              w: Math.max(90, b.label.length * 8.5 + 22),
+              vy: (160 + Math.random() * 80) * speedMult,
+              w: Math.max(88, b.label.length * 9 + 22),
               h: 28,
             });
           }
@@ -246,29 +285,34 @@
           attempts++;
           sessionToken = `m2_arcade_${Date.now()}_${attempts}`;
           state = 'PLAYING';
-          rawScore = 0;
-          lives = 3;
+          arcadeScore = 0;
+          lives = INITIAL_LIVES;
           combo = 1;
+          wave = 1;
+          goodCatches = 0;
           items = [];
-          spawnTimer = 0.2;
-          timeLeft = 90;
+          popups = [];
+          spawnTimer = 0.25;
+          timeLeft = TOTAL_TIME_SEC;
           shieldUntil = 0;
           magnetUntil = 0;
+          waveBannerUntil = performance.now() + 1800;
           secondAcc = 0;
           lastFrame = performance.now();
           goPanel.hidden = true;
           btnStart.disabled = true;
           btnPause.disabled = false;
+          btnFinishEarly.disabled = false;
           btnPause.textContent = 'Pausar';
           btnSubmit.disabled = false;
           btnSubmit.textContent = 'Enviar puntaje al tablero';
           goStatus.innerHTML = '';
-          liveTip.textContent = 'Defensa activa: atrapa controles válidos y evita protocolos o prácticas inseguras.';
-          ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', 'En partida');
+          liveTip.textContent = 'Oleada 1 activa: atrapa controles válidos (+20×combo) y esquiva malas prácticas (-1 vida, -15 pts).';
+          ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', 'Oleada 1');
           if (hbTimer) clearInterval(hbTimer);
           hbTimer = setInterval(() => {
             if (state === 'PLAYING') {
-              ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', `${normalizedScore()} pts · ${timeLeft}s`);
+              ND.heartbeat('m2_arcade', 'SOC Network Defender 2.0', `O${wave} · ${normalizedBoardScore()}/100 pts`);
             }
           }, 25000);
           updateHud();
@@ -276,28 +320,32 @@
         }
 
         function endGame(reason) {
+          if (state === 'OVER') return;
           state = 'OVER';
           if (hbTimer) clearInterval(hbTimer);
           btnStart.disabled = false;
           btnPause.disabled = true;
-          const finalPts = normalizedScore();
-          const durationSec = Math.max(1, 90 - timeLeft);
-          if (finalPts >= 70) {
+          btnFinishEarly.disabled = true;
+          touchHold.left = false;
+          touchHold.right = false;
+          const finalBoardPts = normalizedBoardScore();
+          const durationSec = Math.max(1, TOTAL_TIME_SEC - timeLeft);
+          if (finalBoardPts >= 70) {
             ND.SFX.victory();
             ND.confetti();
           } else {
             ND.SFX.timeout();
           }
-          goSummary.textContent = `${reason} Puntaje final: ${finalPts}/100 en ${ND.formatDuration(durationSec)}.`;
+          goSummary.textContent = `${reason} Puntaje arcade: ${arcadeScore} pts · Tablero: ${finalBoardPts}/100 · Oleada ${wave} · Duración: ${ND.formatDuration(durationSec)}.`;
           goPanel.hidden = false;
 
           btnSubmit.onclick = async () => {
             btnSubmit.disabled = true;
             btnSubmit.textContent = 'Enviando...';
             try {
-              const res = await ND.saveScore('m2_arcade', finalPts, attempts, durationSec, sessionToken);
+              const res = await ND.saveScore('m2_arcade', finalBoardPts, attempts, durationSec, sessionToken);
               btnSubmit.textContent = 'Puntaje registrado ✓';
-              goStatus.innerHTML = `<div class="alert alert-success">Guardado (${res.points} pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
+              goStatus.innerHTML = `<div class="alert alert-success">Guardado (${res.points}/100 pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
             } catch (err) {
               btnSubmit.disabled = false;
               btnSubmit.textContent = 'Reintentar envío';
@@ -314,8 +362,8 @@
           const dt = Math.min(0.05, (now - lastFrame) / 1000);
           lastFrame = now;
 
-          if (keys.left) paddleX -= 370 * dt;
-          if (keys.right) paddleX += 370 * dt;
+          if (keys.left || touchHold.left) paddleX -= 390 * dt;
+          if (keys.right || touchHold.right) paddleX += 390 * dt;
           paddleX = Math.max(8, Math.min(W - paddleW - 8, paddleX));
 
           secondAcc += dt;
@@ -323,9 +371,16 @@
             secondAcc -= 1;
             timeLeft = Math.max(0, timeLeft - 1);
             if (timeLeft <= 10 && timeLeft > 0) ND.SFX.tick();
+            const nextWave = computeWave();
+            if (nextWave > wave) {
+              wave = nextWave;
+              waveBannerUntil = now + 2000;
+              ND.SFX.powerup();
+              liveTip.textContent = `⚡ ¡Oleada ${wave}! Aumenta la velocidad del tráfico en red.`;
+            }
             if (timeLeft === 0) {
               updateHud();
-              endGame('¡Turno SOC completado!');
+              endGame('¡Turno SOC de 5:00 completado!');
               draw();
               return;
             }
@@ -334,7 +389,8 @@
           spawnTimer -= dt;
           if (spawnTimer <= 0) {
             spawnItem();
-            spawnTimer = 0.65 + Math.random() * 0.45;
+            const minGap = Math.max(0.32, 0.62 - (wave - 1) * 0.05);
+            spawnTimer = minGap + Math.random() * 0.38;
           }
 
           const magnetActive = magnetUntil > now;
@@ -345,7 +401,7 @@
             it.y += it.vy * dt;
             if (magnetActive && it.type === 'good') {
               const targetX = paddleX + paddleW / 2;
-              it.x += (targetX - it.x) * 3.4 * dt;
+              it.x += (targetX - it.x) * 3.8 * dt;
             }
 
             const left = it.x - it.w / 2;
@@ -358,31 +414,47 @@
 
             if (hitPaddle) {
               if (it.type === 'good') {
-                rawScore = Math.min(100, rawScore + 3.5 * combo);
+                const gained = 20 * combo;
+                arcadeScore += gained;
+                goodCatches++;
                 combo = Math.min(4, combo + 1);
                 ND.SFX.correct(combo);
-                liveTip.textContent = `✓ ${it.label}: ${it.tip}`;
+                addPopup(it.x, paddleY - 14, `+${gained}${combo > 1 ? ` x${combo}` : ''}`, '#86EFAC');
+                liveTip.textContent = `✓ ${it.label} (+${gained}): ${it.tip}`;
+                const nextWave = computeWave();
+                if (nextWave > wave) {
+                  wave = nextWave;
+                  waveBannerUntil = now + 2000;
+                }
               } else if (it.type === 'pw') {
                 ND.SFX.powerup();
-                if (it.kind === 'shield') shieldUntil = now + 7000;
-                else if (it.kind === 'magnet') magnetUntil = now + 7000;
-                else if (it.kind === 'life') lives = Math.min(5, lives + 1);
-                rawScore = Math.min(100, rawScore + 4);
+                if (it.kind === 'shield') {
+                  shieldUntil = now + 6000;
+                  addPopup(it.x, paddleY - 14, '🛡️ 6s', '#FDE047');
+                } else if (it.kind === 'magnet') {
+                  magnetUntil = now + 6000;
+                  addPopup(it.x, paddleY - 14, '🧲 6s', '#FDE047');
+                } else if (it.kind === 'life') {
+                  lives = Math.min(MAX_LIVES, lives + 1);
+                  addPopup(it.x, paddleY - 14, '❤️ +1 Vida', '#FDA4AF');
+                }
                 liveTip.textContent = it.tip;
               } else {
                 if (shieldActive) {
                   ND.SFX.flip();
+                  addPopup(it.x, paddleY - 14, '🛡️ Bloqueado', '#93C5FD');
                   liveTip.textContent = `🛡️ Escudo bloqueó "${it.label}": ${it.tip}`;
                 } else {
                   lives--;
                   combo = 1;
-                  rawScore = Math.max(0, rawScore - 5);
+                  arcadeScore = Math.max(0, arcadeScore - 15);
                   ND.SFX.wrong();
-                  liveTip.textContent = `✗ Impacto de ${it.label}: ${it.tip}`;
+                  addPopup(it.x, paddleY - 14, '-15 · -1❤️', '#FCA5A5');
+                  liveTip.textContent = `✗ Impacto de ${it.label} (-1 vida, -15 pts): ${it.tip}`;
                   if (lives <= 0) {
                     items.splice(i, 1);
                     updateHud();
-                    endGame('Se agotaron las vidas del escudo SOC.');
+                    endGame('Se agotaron las 10 vidas del escudo SOC.');
                     draw();
                     return;
                   }
@@ -397,6 +469,12 @@
             }
           }
 
+          for (let i = popups.length - 1; i >= 0; i--) {
+            popups[i].y -= 36 * dt;
+            popups[i].life -= dt;
+            if (popups[i].life <= 0) popups.splice(i, 1);
+          }
+
           updateHud();
           draw();
           requestAnimationFrame(loop);
@@ -407,7 +485,7 @@
           ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.fillRect(0, 0, W, H);
 
-          // Subtle cyber grid
+          // Cyber Grid
           ctx.strokeStyle = 'rgba(201, 162, 39, 0.08)';
           ctx.lineWidth = 1;
           for (let gx = 0; gx <= W; gx += 44) {
@@ -422,6 +500,17 @@
             ctx.lineTo(W, gy);
             ctx.stroke();
           }
+
+          // Top canvas wave badge
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.beginPath();
+          ctx.roundRect(12, 10, 128, 24, 6);
+          ctx.fill();
+          ctx.fillStyle = '#E8D595';
+          ctx.font = 'bold 11px Segoe UI, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`OLEADA ${wave} · COMBO x${combo}`, 20, 22);
 
           // Items
           ctx.font = 'bold 12px Segoe UI, sans-serif';
@@ -449,29 +538,54 @@
             ctx.fillText(it.label, it.x, it.y);
           }
 
+          // Floating Popups
+          ctx.font = 'bold 13px Segoe UI, sans-serif';
+          for (const p of popups) {
+            ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+            ctx.fillStyle = p.color;
+            ctx.fillText(p.text, p.x, p.y);
+          }
+          ctx.globalAlpha = 1;
+
           // Shield Paddle
           const now = performance.now();
           const hasShield = shieldUntil > now;
+          const hasMagnet = magnetUntil > now;
           ctx.fillStyle = hasShield ? '#EAB308' : '#C9A227';
           ctx.beginPath();
           ctx.roundRect(paddleX, paddleY, paddleW, paddleH, 9);
           ctx.fill();
-          ctx.strokeStyle = hasShield ? '#93C5FD' : '#FEF3C7';
-          ctx.lineWidth = hasShield ? 3 : 1.5;
+          ctx.strokeStyle = hasShield ? '#93C5FD' : hasMagnet ? '#FDE047' : '#FEF3C7';
+          ctx.lineWidth = hasShield || hasMagnet ? 3 : 1.5;
           ctx.stroke();
           ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.font = 'bold 11px Segoe UI, sans-serif';
-          ctx.fillText(hasShield ? '🛡️ ESCUDO SOC ACTIVO' : 'ESCUDO SOC', paddleX + paddleW / 2, paddleY + paddleH / 2 + 0.5);
+          ctx.fillText(
+            hasShield ? '🛡️ ESCUDO INMUNE' : hasMagnet ? '🧲 IMÁN ACTIVO' : 'ESCUDO SOC',
+            paddleX + paddleW / 2,
+            paddleY + paddleH / 2 + 0.5
+          );
+
+          // Wave Banner
+          if (state === 'PLAYING' && waveBannerUntil > now) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            ctx.beginPath();
+            ctx.roundRect(W / 2 - 90, 52, 180, 34, 10);
+            ctx.fill();
+            ctx.fillStyle = '#FEF08A';
+            ctx.font = 'bold 15px Segoe UI, sans-serif';
+            ctx.fillText(`⚡ OLEADA ${wave}`, W / 2, 69);
+          }
 
           if (state === 'MENU' || state === 'PAUSED') {
-            ctx.fillStyle = isGuinda ? 'rgba(54, 11, 23, 0.76)' : 'rgba(7, 37, 27, 0.72)';
+            ctx.fillStyle = isGuinda ? 'rgba(54, 11, 23, 0.78)' : 'rgba(7, 37, 27, 0.74)';
             ctx.fillRect(0, 0, W, H);
             ctx.fillStyle = '#F6F2EA';
             ctx.font = 'bold 22px Segoe UI, sans-serif';
             ctx.fillText(state === 'MENU' ? 'SOC Network Defender 2.0' : 'Juego en Pausa', W / 2, H / 2 - 14);
             ctx.font = '14px Segoe UI, sans-serif';
             ctx.fillStyle = '#E8D595';
-            ctx.fillText('Presiona "Iniciar partida" o "Reanudar"', W / 2, H / 2 + 16);
+            ctx.fillText(state === 'MENU' ? 'Presiona "Iniciar partida" (5:00 · 10 vidas)' : 'Presiona "Reanudar"', W / 2, H / 2 + 16);
           }
         }
 
@@ -501,6 +615,24 @@
           }
         });
 
+        function bindTouchBtn(btn, side) {
+          const press = (e) => {
+            e.preventDefault();
+            touchHold[side] = true;
+            btn.classList.add('pressed');
+          };
+          const release = () => {
+            touchHold[side] = false;
+            btn.classList.remove('pressed');
+          };
+          btn.addEventListener('pointerdown', press);
+          btn.addEventListener('pointerup', release);
+          btn.addEventListener('pointerleave', release);
+          btn.addEventListener('pointercancel', release);
+        }
+        bindTouchBtn(btnTouchLeft, 'left');
+        bindTouchBtn(btnTouchRight, 'right');
+
         window.addEventListener('keydown', (e) => {
           if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
           if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
@@ -522,6 +654,12 @@
             btnPause.textContent = 'Pausar';
             lastFrame = performance.now();
             requestAnimationFrame(loop);
+          }
+        });
+        btnFinishEarly.addEventListener('click', () => {
+          if (state === 'PLAYING' || state === 'PAUSED') {
+            endGame('Partida finalizada por el analista.');
+            draw();
           }
         });
 

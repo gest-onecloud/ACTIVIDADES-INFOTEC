@@ -1873,6 +1873,179 @@ button {
   background: #691C32;
 }
 
+/* Builder Live Preview, Dragging & Stage 3 Teams/Sniffers */
+.builder-preview {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--cream);
+  border: 1px solid rgba(201, 162, 39, 0.45);
+}
+
+.builder-preview-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--gold-dark);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.builder-preview-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--green-deep);
+}
+
+.builder-preview-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+}
+
+.order-row[draggable="true"] {
+  cursor: grab;
+}
+
+.order-row.dragging,
+.chip-item.dragging {
+  opacity: 0.52;
+  border-color: var(--gold);
+}
+
+.order-row.drag-over {
+  border-color: var(--gold);
+  background: var(--gold-tint);
+}
+
+.stage-subsection {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.stage-subhead {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--green-deep);
+  margin: 0 0 6px;
+}
+
+.analyzer-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.analyzer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-strong);
+  background: #FFFFFF;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  transition: border-color 0.14s, background-color 0.14s, transform 0.1s;
+}
+
+.analyzer-toggle:hover:not(:disabled) {
+  border-color: var(--green-mid);
+  background: var(--cream);
+}
+
+.analyzer-toggle.selected {
+  background: var(--green-mid);
+  border-color: var(--green-deep);
+  color: #FFFFFF;
+}
+
+.analyzer-toggle.correct {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: #14532D;
+}
+
+.analyzer-toggle.wrong {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: #7F1D1D;
+}
+
+/* Arcade Top Educational Tip Bar & Tactile Touch Controls */
+.arcade-tip-banner {
+  background: var(--surface-emblem);
+  color: var(--cream);
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  border-radius: 12px;
+  padding: 11px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.arcade-tip-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--gold);
+  color: var(--dg3);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.arcade-touch-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+  width: 100%;
+  max-width: 456px;
+}
+
+.arcade-touch-btn {
+  min-height: 48px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(201, 162, 39, 0.55);
+  background: var(--green-mid);
+  color: #FFFFFF;
+  font-size: 0.96rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color 0.1s, transform 0.1s;
+}
+
+.arcade-touch-btn:active,
+.arcade-touch-btn.pressed {
+  background: var(--gold);
+  color: var(--dg3);
+  transform: scale(0.98);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

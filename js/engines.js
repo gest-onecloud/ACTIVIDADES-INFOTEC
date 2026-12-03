@@ -94,7 +94,7 @@
         </div>
         <div class="hud-box">
           <div class="hud-label">Racha</div>
-          <div class="hud-value tabular-nums" id="hud-streak-val">0</div>
+          <div class="hud-value tabular-nums" id="hud-streak-val">🔥 0</div>
         </div>
       </div>
 
@@ -141,13 +141,17 @@
       if (npcTextEl && text) npcTextEl.textContent = text;
     }
 
+    function formatStreak(n) {
+      return `🔥 ${n}`;
+    }
+
     function updateHud(done, total, label) {
       state.progressDone = done;
       state.progressTotal = Math.max(1, total);
       if (label) progLabelEl.textContent = label;
       progValEl.textContent = `${done} / ${state.progressTotal}`;
       errValEl.textContent = String(state.errors);
-      streakValEl.textContent = String(state.streak);
+      streakValEl.textContent = formatStreak(state.streak);
       const pct = Math.min(100, Math.round((done / state.progressTotal) * 100));
       progFillEl.style.width = `${pct}%`;
     }
@@ -157,7 +161,7 @@
       if (state.streak > state.maxStreak) state.maxStreak = state.streak;
       global.ND.SFX.correct(state.streak);
       errValEl.textContent = String(state.errors);
-      streakValEl.textContent = String(state.streak);
+      streakValEl.textContent = formatStreak(state.streak);
       if (msg) setGuide(msg);
     }
 
@@ -166,7 +170,7 @@
       state.streak = 0;
       global.ND.SFX.wrong();
       errValEl.textContent = String(state.errors);
-      streakValEl.textContent = '0';
+      streakValEl.textContent = formatStreak(0);
       if (msg) setGuide(msg);
     }
 
@@ -295,18 +299,20 @@
       emitStep(`0/${total} parejas`);
 
       function render() {
+        const leftColTitle = spec.leftHeader || 'Concepto / Comando';
+        const rightColTitle = spec.rightHeader || 'Significado / Función';
         stageBody.innerHTML = `
           <p style="margin:0 0 14px;color:var(--muted);font-size:0.92rem;">
-            Selecciona un concepto de la columna izquierda y haz clic en su definición correspondiente a la derecha.
+            Selecciona un elemento de la columna izquierda y haz clic (o arrástralo) hacia su función correspondiente a la derecha.
           </p>
           <div class="match-grid">
             <div class="match-col">
-              <div class="match-col-title">Concepto / Comando</div>
+              <div class="match-col-title">${esc(leftColTitle)}</div>
               ${pairs
                 .map((p, idx) => {
                   const isMatched = matchedSet.has(idx);
                   const isSel = selectedLeft === idx;
-                  return `<button type="button" class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="left" data-idx="${idx}" ${isMatched ? 'disabled' : ''}>
+                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="left" data-idx="${idx}" ${isMatched ? 'disabled' : ''}>
                     <span style="font-size:1.15rem;" aria-hidden="true">${esc(p.icon || '🔹')}</span>
                     <span>${esc(p.left)}</span>
                   </button>`;
@@ -314,12 +320,12 @@
                 .join('')}
             </div>
             <div class="match-col">
-              <div class="match-col-title">Significado / Función</div>
+              <div class="match-col-title">${esc(rightColTitle)}</div>
               ${rightItems
                 .map((item) => {
                   const isMatched = matchedSet.has(item.idx);
                   const isSel = selectedRight === item.idx;
-                  return `<button type="button" class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="right" data-idx="${item.idx}" ${isMatched ? 'disabled' : ''}>
+                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="right" data-idx="${item.idx}" ${isMatched ? 'disabled' : ''}>
                     <span>${esc(item.text)}</span>
                   </button>`;
                 })
@@ -344,6 +350,30 @@
             } else {
               render();
             }
+          });
+
+          btn.addEventListener('dragstart', (e) => {
+            const side = btn.getAttribute('data-side');
+            const idx = btn.getAttribute('data-idx');
+            e.dataTransfer.setData('text/plain', JSON.stringify({ side, idx: Number(idx) }));
+            btn.classList.add('dragging');
+          });
+          btn.addEventListener('dragend', () => btn.classList.remove('dragging'));
+          btn.addEventListener('dragover', (e) => {
+            e.preventDefault();
+          });
+          btn.addEventListener('drop', (e) => {
+            e.preventDefault();
+            try {
+              const payload = JSON.parse(e.dataTransfer.getData('text/plain') || '{}');
+              const targetSide = btn.getAttribute('data-side');
+              const targetIdx = Number(btn.getAttribute('data-idx'));
+              if (payload.side && payload.side !== targetSide && typeof payload.idx === 'number') {
+                selectedLeft = payload.side === 'left' ? payload.idx : targetIdx;
+                selectedRight = payload.side === 'right' ? payload.idx : targetIdx;
+                checkPair();
+              }
+            } catch {}
           });
         });
       }
@@ -1012,27 +1042,44 @@
       const stages = spec.stages || [];
       let sIdx = 0;
       let earnedWeight = 0;
+      const hudLabel = spec.id === 'm2_equipos' ? 'Etapa' : 'Fase Forense';
+      const doneMessage = spec.completionText || 'Completaste el ordenamiento forense NIST 800-86 y RFC 3227.';
 
-      updateHud(0, stages.length, 'Fase Forense');
-      emitStep(`Fase 1/${stages.length}`);
+      updateHud(0, stages.length, hudLabel);
+      emitStep(`Etapa 1/${stages.length}`);
+
+      function goNextStage() {
+        sIdx++;
+        if (sIdx < stages.length) {
+          emitStep(`Etapa ${sIdx + 1}/${stages.length}`);
+          renderStage();
+        } else {
+          finishActivity((earnedWeight / stages.length) * 100, doneMessage);
+        }
+      }
 
       function renderStage() {
         const st = stages[sIdx];
         if (st.type === 'order') {
           let currentList = shuffle(st.correctOrder.map((label, idx) => ({ label, correctPos: idx })));
           let checked = false;
+          let dragIdx = null;
 
           function paintOrder() {
+            const previewSteps = currentList
+              .map((it, idx) => `<span class="builder-preview-step">${idx + 1}. ${esc(it.label.split('(')[0].trim())}</span>`)
+              .join(' <span aria-hidden="true">→</span> ');
+
             stageBody.innerHTML = `
               <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
                 Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
               </div>
-              <p style="margin:0 0 14px;color:var(--muted);font-size:0.92rem;">${esc(st.instruction)}</p>
+              <p style="margin:0 0 14px;color:var(--muted);font-size:0.92rem;">${esc(st.instruction)} (Usa los botones ↑ ↓ o arrastra las tarjetas para reordenar).</p>
               <div class="order-list">
                 ${currentList
                   .map(
                     (item, idx) => `
-                  <div class="order-row">
+                  <div class="order-row" draggable="${checked ? 'false' : 'true'}" data-row-idx="${idx}">
                     <div style="display:flex;align-items:center;gap:10px;">
                       <span class="option-key">${idx + 1}</span>
                       <span style="font-weight:700;">${esc(item.label)}</span>
@@ -1045,6 +1092,10 @@
                   )
                   .join('')}
               </div>
+              <div class="builder-preview">
+                <div class="builder-preview-title">Vista previa de la secuencia</div>
+                <div class="builder-preview-chain">${previewSteps}</div>
+              </div>
               <div id="ord-fb"></div>
               <div style="margin-top:14px;display:flex;justify-content:flex-end;">
                 <button type="button" id="btn-ord-check" class="btn btn-primary" ${checked ? 'disabled' : ''}>Verificar orden</button>
@@ -1053,6 +1104,7 @@
 
             stageBody.querySelectorAll('[data-move]').forEach((btn) => {
               btn.addEventListener('click', () => {
+                if (checked) return;
                 const dir = btn.getAttribute('data-move');
                 const i = Number(btn.getAttribute('data-idx'));
                 const swapIdx = dir === 'up' ? i - 1 : i + 1;
@@ -1064,7 +1116,37 @@
               });
             });
 
+            stageBody.querySelectorAll('.order-row').forEach((row) => {
+              row.addEventListener('dragstart', (e) => {
+                if (checked) return;
+                dragIdx = Number(row.getAttribute('data-row-idx'));
+                row.classList.add('dragging');
+                e.dataTransfer.setData('text/plain', String(dragIdx));
+              });
+              row.addEventListener('dragend', () => row.classList.remove('dragging'));
+              row.addEventListener('dragover', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                row.classList.add('drag-over');
+              });
+              row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+              row.addEventListener('drop', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                row.classList.remove('drag-over');
+                const toIdx = Number(row.getAttribute('data-row-idx'));
+                if (dragIdx !== null && dragIdx !== toIdx) {
+                  const [moved] = currentList.splice(dragIdx, 1);
+                  currentList.splice(toIdx, 0, moved);
+                  dragIdx = null;
+                  global.ND.SFX.click();
+                  paintOrder();
+                }
+              });
+            });
+
             document.getElementById('btn-ord-check').addEventListener('click', () => {
+              if (checked) return;
               checked = true;
               let exact = 0;
               currentList.forEach((it, idx) => {
@@ -1079,34 +1161,244 @@
                 state.streak = 0;
                 global.ND.SFX.wrong();
                 errValEl.textContent = String(state.errors);
-                streakValEl.textContent = '0';
+                streakValEl.textContent = formatStreak(0);
               }
-              updateHud(sIdx + 1, stages.length, 'Fase Forense');
+              updateHud(sIdx + 1, stages.length, hudLabel);
               document.getElementById('ord-fb').innerHTML = `
                 <div class="feedback-banner ${exact === currentList.length ? 'ok' : 'bad'}">
                   <strong>Posiciones correctas: ${exact} de ${currentList.length}.</strong>
                   <div style="margin-top:6px;">Orden oficial: ${esc(st.correctOrder.join(' → '))}</div>
                 </div>
                 <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-                  <button type="button" id="btn-ord-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar laboratorio'}</button>
+                  <button type="button" id="btn-ord-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar reto'}</button>
                 </div>
               `;
               document.getElementById('btn-ord-next').addEventListener('click', () => {
                 global.ND.SFX.click();
-                sIdx++;
-                if (sIdx < stages.length) {
-                  emitStep(`Fase ${sIdx + 1}/${stages.length}`);
-                  renderStage();
-                } else {
-                  finishActivity((earnedWeight / stages.length) * 100, 'Completaste el ordenamiento forense NIST 800-86 y RFC 3227.');
-                }
+                goNextStage();
               });
             });
           }
 
           paintOrder();
+        } else if (st.type === 'teams_and_sniffers') {
+          const teamPool = shuffle((st.teamItems || []).map((it, i) => ({ ...it, uid: `tm_${i}` })));
+          const snifferList = shuffle((st.snifferCandidates || []).map((it, i) => ({ ...it, uid: `sn_${i}` })));
+          const placements = {};
+          const selectedSniffers = new Set();
+          let selectedTeamUid = null;
+          let checked = false;
+
+          function paintStage3() {
+            const unassigned = teamPool.filter((it) => !placements[it.uid]);
+            const expectedSniffers = snifferList.filter((s) => s.isSniffer).length;
+            const assignedSummary = st.zones
+              .map((z) => {
+                const count = teamPool.filter((it) => placements[it.uid] === z.id).length;
+                return `${z.label}: ${count ? '✓' : '—'}`;
+              })
+              .join(' · ');
+            const snifferNames = snifferList.filter((s) => selectedSniffers.has(s.uid)).map((s) => s.label);
+
+            stageBody.innerHTML = `
+              <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
+                Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              </div>
+              <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)}</p>
+
+              <h3 class="stage-subhead">1. Empareja los Equipos de Ejercicios (clic/toque o arrastre)</h3>
+              <div class="token-pool" id="team-pool">
+                ${
+                  unassigned.length
+                    ? unassigned
+                        .map((it) => `<button type="button" draggable="true" class="chip-item ${selectedTeamUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`)
+                        .join('')
+                    : '<span style="color:var(--muted);font-size:0.86rem;">Todos los equipos emparejados.</span>'
+                }
+              </div>
+
+              <div class="zones-grid">
+                ${st.zones
+                  .map((z) => {
+                    const placed = teamPool.filter((it) => placements[it.uid] === z.id);
+                    return `
+                    <div class="zone-box" data-zone="${esc(z.id)}">
+                      <div class="zone-title">${esc(z.label)}</div>
+                      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint || '')}</div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        ${placed.map((it) => `<button type="button" draggable="true" class="chip-item" data-uid="${it.uid}">${esc(it.label)} ✕</button>`).join('')}
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+
+              <div class="stage-subsection">
+                <h3 class="stage-subhead">2. Identifica los ${expectedSniffers} Analizadores de Paquetes del Módulo 2</h3>
+                <p style="margin:0 0 8px;color:var(--muted);font-size:0.86rem;">
+                  Selecciona únicamente los analizadores de paquetes (descarta escáneres de vulnerabilidades, auditoría de contraseñas o integridad).
+                </p>
+                <div class="analyzer-chip-grid" id="sniffer-grid">
+                  ${snifferList
+                    .map((s) => {
+                      const isSel = selectedSniffers.has(s.uid);
+                      let cls = isSel ? 'selected' : '';
+                      if (checked) {
+                        if (s.isSniffer && isSel) cls = 'correct';
+                        else if (!s.isSniffer && isSel) cls = 'wrong';
+                        else if (s.isSniffer && !isSel) cls = 'wrong';
+                      }
+                      return `<button type="button" class="analyzer-toggle ${cls}" data-snuid="${s.uid}" ${checked ? 'disabled' : ''}>
+                        <span>${isSel ? '📡' : '▫️'}</span>
+                        <span>${esc(s.label)}</span>
+                      </button>`;
+                    })
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="builder-preview">
+                <div class="builder-preview-title">Vista previa de la Etapa 3</div>
+                <div style="font-size:0.84rem;color:var(--ink);font-weight:600;">
+                  <div><strong>Equipos:</strong> ${esc(assignedSummary)}</div>
+                  <div style="margin-top:4px;"><strong>Analizadores seleccionados (${snifferNames.length}/${expectedSniffers}):</strong> ${snifferNames.length ? esc(snifferNames.join(', ')) : 'Ninguno aún'}</div>
+                </div>
+              </div>
+
+              <div id="st3-fb"></div>
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btn-st3-reset" class="btn btn-outline" ${checked ? 'disabled' : ''}>Limpiar etapa</button>
+                <button type="button" id="btn-st3-check" class="btn btn-primary" ${checked || unassigned.length > 0 || selectedSniffers.size === 0 ? 'disabled' : ''}>Verificar Etapa 3</button>
+              </div>
+            `;
+
+            stageBody.querySelectorAll('.chip-item').forEach((chip) => {
+              chip.addEventListener('dragstart', (e) => {
+                if (checked) return;
+                e.dataTransfer.setData('text/plain', chip.getAttribute('data-uid'));
+                chip.classList.add('dragging');
+              });
+              chip.addEventListener('dragend', () => chip.classList.remove('dragging'));
+              chip.addEventListener('click', (e) => {
+                if (checked) return;
+                e.stopPropagation();
+                const uid = chip.getAttribute('data-uid');
+                global.ND.SFX.click();
+                if (placements[uid]) {
+                  delete placements[uid];
+                  selectedTeamUid = null;
+                } else {
+                  selectedTeamUid = selectedTeamUid === uid ? null : uid;
+                }
+                paintStage3();
+              });
+            });
+
+            stageBody.querySelectorAll('.zone-box').forEach((box) => {
+              box.addEventListener('dragover', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                box.classList.add('drag-over');
+              });
+              box.addEventListener('dragleave', () => box.classList.remove('drag-over'));
+              box.addEventListener('drop', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                box.classList.remove('drag-over');
+                const uid = e.dataTransfer.getData('text/plain');
+                if (uid) {
+                  placements[uid] = box.getAttribute('data-zone');
+                  selectedTeamUid = null;
+                  global.ND.SFX.click();
+                  paintStage3();
+                }
+              });
+              box.addEventListener('click', () => {
+                if (checked || !selectedTeamUid) return;
+                placements[selectedTeamUid] = box.getAttribute('data-zone');
+                selectedTeamUid = null;
+                global.ND.SFX.click();
+                paintStage3();
+              });
+            });
+
+            stageBody.querySelectorAll('.analyzer-toggle').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                if (checked) return;
+                const uid = btn.getAttribute('data-snuid');
+                global.ND.SFX.click();
+                if (selectedSniffers.has(uid)) selectedSniffers.delete(uid);
+                else selectedSniffers.add(uid);
+                paintStage3();
+              });
+            });
+
+            document.getElementById('btn-st3-reset').addEventListener('click', () => {
+              if (checked) return;
+              Object.keys(placements).forEach((k) => delete placements[k]);
+              selectedSniffers.clear();
+              selectedTeamUid = null;
+              global.ND.SFX.click();
+              paintStage3();
+            });
+
+            document.getElementById('btn-st3-check').addEventListener('click', () => {
+              if (checked) return;
+              checked = true;
+              let teamOk = 0;
+              const wrongTeams = [];
+              teamPool.forEach((it) => {
+                if (placements[it.uid] === it.zone) teamOk++;
+                else wrongTeams.push(`${it.label} → ${st.zones.find((z) => z.id === it.zone)?.label}`);
+              });
+
+              let truePos = 0;
+              let falsePos = 0;
+              snifferList.forEach((s) => {
+                const sel = selectedSniffers.has(s.uid);
+                if (s.isSniffer && sel) truePos++;
+                else if (!s.isSniffer && sel) falsePos++;
+              });
+              const missedSniffers = expectedSniffers - truePos;
+              const snifferRatio = Math.max(0, truePos - falsePos) / Math.max(1, expectedSniffers);
+              const teamRatio = teamOk / Math.max(1, teamPool.length);
+              const stageRatio = teamRatio * 0.5 + snifferRatio * 0.5;
+              earnedWeight += stageRatio;
+
+              const totalErrs = wrongTeams.length + falsePos + missedSniffers;
+              if (totalErrs === 0) {
+                recordCorrect('¡Excelente! Equipos y los 7 analizadores de paquetes identificados con precisión.');
+              } else {
+                state.errors += totalErrs;
+                state.streak = 0;
+                global.ND.SFX.wrong();
+                errValEl.textContent = String(state.errors);
+                streakValEl.textContent = formatStreak(0);
+                setGuide('Revisa los equipos y los 7 analizadores oficiales (Wireshark, PCPdump, Ettercap, Kismet, ngrep, ntop, EtherApe).');
+              }
+
+              updateHud(sIdx + 1, stages.length, hudLabel);
+              paintStage3();
+              document.getElementById('st3-fb').innerHTML = `
+                <div class="feedback-banner ${totalErrs === 0 ? 'ok' : 'bad'}">
+                  <strong>Equipos: ${teamOk}/${teamPool.length} · Analizadores correctos: ${truePos}/${expectedSniffers}${falsePos ? ` (${falsePos} extra incorrecto)` : ''}.</strong>
+                  ${wrongTeams.length ? `<div style="margin-top:6px;">Equipos: ${esc(wrongTeams.join(' · '))}</div>` : ''}
+                  <div style="margin-top:6px;">Analizadores del Módulo 2: Wireshark, PCPdump, Ettercap, Kismet, ngrep, ntop y EtherApe.</div>
+                </div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-st3-finish" class="btn btn-gold">Finalizar reto →</button>
+                </div>
+              `;
+              document.getElementById('btn-st3-finish').addEventListener('click', () => {
+                global.ND.SFX.click();
+                goNextStage();
+              });
+            });
+          }
+
+          paintStage3();
         } else {
-          // Reuse zone classification inside order_and_zones
+          // Zone classification inside order_and_zones (supports click/tap + drag & drop + live preview)
           const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `oz_${i}` })));
           const placements = {};
           let selectedUid = null;
@@ -1114,16 +1406,23 @@
 
           function paintZ() {
             const unassigned = poolItems.filter((it) => !placements[it.uid]);
+            const zoneSummary = st.zones
+              .map((z) => {
+                const count = poolItems.filter((it) => placements[it.uid] === z.id).length;
+                return `${z.label}: ${count}`;
+              })
+              .join(' · ');
+
             stageBody.innerHTML = `
               <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
                 Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
               </div>
-              <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)}</p>
-              <div class="token-pool">
+              <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)} (Toca un elemento y la zona destino, o arrástralo).</p>
+              <div class="token-pool" id="oz-pool">
                 ${
                   unassigned.length
                     ? unassigned
-                        .map((it) => `<button type="button" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`)
+                        .map((it) => `<button type="button" draggable="true" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`)
                         .join('')
                     : '<span style="color:var(--muted);font-size:0.86rem;">Todos los elementos clasificados.</span>'
                 }
@@ -1134,20 +1433,32 @@
                     const placed = poolItems.filter((it) => placements[it.uid] === z.id);
                     return `<div class="zone-box" data-zone="${esc(z.id)}">
                       <div class="zone-title">${esc(z.label)}</div>
+                      ${z.hint ? `<div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint)}</div>` : ''}
                       <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                        ${placed.map((it) => `<button type="button" class="chip-item" data-uid="${it.uid}">${esc(it.label)} ✕</button>`).join('')}
+                        ${placed.map((it) => `<button type="button" draggable="true" class="chip-item" data-uid="${it.uid}">${esc(it.label)} ✕</button>`).join('')}
                       </div>
                     </div>`;
                   })
                   .join('')}
               </div>
+              <div class="builder-preview">
+                <div class="builder-preview-title">Vista previa de clasificación</div>
+                <div style="font-size:0.84rem;font-weight:700;color:var(--green-deep);">${esc(zoneSummary)} · Pendientes: ${unassigned.length}</div>
+              </div>
               <div id="oz-fb"></div>
-              <div style="margin-top:14px;display:flex;justify-content:flex-end;">
-                <button type="button" id="btn-oz-check" class="btn btn-primary" ${unassigned.length > 0 ? 'disabled' : ''}>Verificar evidencia</button>
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btn-oz-reset" class="btn btn-outline" ${checked ? 'disabled' : ''}>Limpiar etapa</button>
+                <button type="button" id="btn-oz-check" class="btn btn-primary" ${unassigned.length > 0 || checked ? 'disabled' : ''}>Verificar clasificación</button>
               </div>
             `;
 
             stageBody.querySelectorAll('.chip-item').forEach((chip) => {
+              chip.addEventListener('dragstart', (e) => {
+                if (checked) return;
+                e.dataTransfer.setData('text/plain', chip.getAttribute('data-uid'));
+                chip.classList.add('dragging');
+              });
+              chip.addEventListener('dragend', () => chip.classList.remove('dragging'));
               chip.addEventListener('click', (e) => {
                 if (checked) return;
                 e.stopPropagation();
@@ -1162,7 +1473,26 @@
                 paintZ();
               });
             });
+
             stageBody.querySelectorAll('.zone-box').forEach((box) => {
+              box.addEventListener('dragover', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                box.classList.add('drag-over');
+              });
+              box.addEventListener('dragleave', () => box.classList.remove('drag-over'));
+              box.addEventListener('drop', (e) => {
+                if (checked) return;
+                e.preventDefault();
+                box.classList.remove('drag-over');
+                const uid = e.dataTransfer.getData('text/plain');
+                if (uid) {
+                  placements[uid] = box.getAttribute('data-zone');
+                  selectedUid = null;
+                  global.ND.SFX.click();
+                  paintZ();
+                }
+              });
               box.addEventListener('click', () => {
                 if (checked || !selectedUid) return;
                 placements[selectedUid] = box.getAttribute('data-zone');
@@ -1172,32 +1502,46 @@
               });
             });
 
+            document.getElementById('btn-oz-reset').addEventListener('click', () => {
+              if (checked) return;
+              Object.keys(placements).forEach((k) => delete placements[k]);
+              selectedUid = null;
+              global.ND.SFX.click();
+              paintZ();
+            });
+
             document.getElementById('btn-oz-check').addEventListener('click', () => {
+              if (checked) return;
               checked = true;
               let okCount = 0;
+              const wrongNames = [];
               poolItems.forEach((it) => {
                 if (placements[it.uid] === it.zone) okCount++;
+                else wrongNames.push(`${it.label} → ${st.zones.find((z) => z.id === it.zone)?.label}`);
               });
               earnedWeight += okCount / poolItems.length;
               if (okCount === poolItems.length) {
-                recordCorrect('Clasificación forense impecable.');
+                recordCorrect(`¡Clasificación impecable! (${okCount}/${poolItems.length}).`);
               } else {
                 state.errors += poolItems.length - okCount;
                 state.streak = 0;
                 global.ND.SFX.wrong();
                 errValEl.textContent = String(state.errors);
+                streakValEl.textContent = formatStreak(0);
               }
-              updateHud(sIdx + 1, stages.length, 'Fase Forense');
+              updateHud(sIdx + 1, stages.length, hudLabel);
               document.getElementById('oz-fb').innerHTML = `
                 <div class="feedback-banner ${okCount === poolItems.length ? 'ok' : 'bad'}">
-                  Acertaste ${okCount} de ${poolItems.length} elementos de evidencia y cadena de custodia.
+                  <strong>Acertaste ${okCount} de ${poolItems.length} elementos.</strong>
+                  ${wrongNames.length ? `<div style="margin-top:6px;">Correcciones: ${esc(wrongNames.join(' · '))}</div>` : ''}
                 </div>
                 <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-                  <button type="button" id="btn-oz-finish" class="btn btn-gold">Finalizar laboratorio</button>
+                  <button type="button" id="btn-oz-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar reto'}</button>
                 </div>
               `;
-              document.getElementById('btn-oz-finish').addEventListener('click', () => {
-                finishActivity((earnedWeight / stages.length) * 100, 'Completaste el flujo forense NIST 800-86, RFC 3227 y Cadena de Custodia.');
+              document.getElementById('btn-oz-next').addEventListener('click', () => {
+                global.ND.SFX.click();
+                goNextStage();
               });
             });
           }
