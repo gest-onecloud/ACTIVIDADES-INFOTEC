@@ -27,4 +27,4 @@ jobs:
           remote_path: '/'
           sftp_only: true
           port: 22
-          delete_remote_files: false
+          delete_remote_files: true
