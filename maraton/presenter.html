@@ -57,32 +57,6 @@
     display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
     background:#e8f6f0;color:#0b3d2e;font-size:.76rem;font-weight:800;letter-spacing:.03em;
   }
-  .motive-field{margin-bottom:1.2rem}
-  .motive-field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;font-weight:600}
-  .motive-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
-  .motive-opt{
-    display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;
-    padding:.7rem .8rem;border-radius:11px;cursor:pointer;text-align:left;
-    border:1.5px solid rgba(255,255,255,.18);background:#09221e;color:var(--text);
-    font-family:inherit;transition:all .16s ease;
-  }
-  .motive-opt:hover{border-color:rgba(245,184,46,.55)}
-  .motive-opt.active{
-    border-color:var(--gold);background:rgba(245,184,46,.16);
-    box-shadow:0 0 0 2px rgba(245,184,46,.2);
-  }
-  .motive-opt strong{font-size:.9rem}
-  .motive-opt span{font-size:.75rem;color:var(--muted)}
-  .motive-opt.active span{color:#ffe29a}
-  .motive-note{font-size:.78rem;color:var(--muted);margin-top:.45rem;line-height:1.35}
-  .motive-pill{
-    padding:.35rem .75rem;border-radius:999px;font-size:.82rem;font-weight:800;
-    background:rgba(245,184,46,.16);border:1px solid rgba(245,184,46,.42);color:#ffd970;
-  }
-  .q-mod{
-    display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
-    background:#e8f6f0;color:#0b3d2e;font-size:.76rem;font-weight:800;letter-spacing:.03em;
-  }
   .btn-primary{
     width:100%;padding:.85rem 1.2rem;border:none;border-radius:12px;cursor:pointer;
     background:linear-gradient(135deg,var(--gold),#e09f1f);color:#1f1604;
@@ -554,15 +528,6 @@ function renderAll(){
   btnMotive.textContent = motiveKey === 'curso6' ? '🎯 Motivo: Curso 6' : '🎯 Motivo: Bootcamp';
   btnMotive.disabled = state.status === 'finished';
 
-  const motiveKey = state.motive === 'curso6' ? 'curso6' : 'bootcamp';
-  selectedMotive = motiveKey;
-  const motiveMeta = getMotiveMeta(motiveKey);
-  const poolLen = getPool().length;
-  document.getElementById('motiveBadge').textContent = `${motiveMeta.label} (${poolLen})`;
-  const btnMotive = document.getElementById('btnMotive');
-  btnMotive.textContent = motiveKey === 'curso6' ? '🎯 Motivo: Curso 6' : '🎯 Motivo: Bootcamp';
-  btnMotive.disabled = state.status === 'finished';
-
   document.getElementById('playerCount').textContent = `👥 ${total} jugador${total===1?'':'es'}`;
   document.getElementById('answerCount').textContent = `📩 ${answered}/${total}`;
   document.getElementById('goalLabel').textContent = state.goal > 0 ? `Meta: ${state.goal} casillas` : 'Meta libre';
@@ -753,17 +718,6 @@ async function changeGoal(val){
   const j = await api({action:'config', room, goal});
   if(j.ok){
     state = j.state;
-    renderAll();
-  }
-}
-
-async function toggleMotive(){
-  if(!room || !state || state.status === 'finished') return;
-  const next = state.motive === 'curso6' ? 'bootcamp' : 'curso6';
-  const j = await api({action:'config', room, motive: next});
-  if(j.ok){
-    state = j.state;
-    selectedMotive = state.motive || next;
     renderAll();
   }
 }
