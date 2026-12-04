@@ -31,7 +31,7 @@ export default defineConfig(() => {
               fs.cpSync(srcPath, destPath, {recursive: true, force: true});
             }
           }
-          const maratonFiles = ['maraton/cards.js', 'maraton/api.php'];
+          const maratonFiles = ['maraton/cards.js', 'maraton/api.php', 'save_score.php', '.htaccess'];
           for (const relFile of maratonFiles) {
             const srcFile = path.resolve(import.meta.dirname, relFile);
             const destFile = path.resolve(distDir, relFile);

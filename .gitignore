@@ -10,3 +10,6 @@ users.csv
 scores.csv
 active_now.json
 maraton/rooms/
+_private_data/
+nd_private_data/
+

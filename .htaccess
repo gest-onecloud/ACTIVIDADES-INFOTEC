@@ -1,0 +1,42 @@
+Options -Indexes
+
+# Proteger archivos sensibles de datos, llaves y configuración contra descarga directa
+<FilesMatch "(?i)\.(csv|json|pem|key|log|bak|env|ini|sql|sqlite|db)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Proteger dotfiles ocultos (excepto .well-known)
+<FilesMatch "^\.(?!well-known)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Bloquear acceso HTTP directo a carpetas privadas y salas JSON del Maratón
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule (^|/)(_private_data|nd_private_data|maraton/rooms)(/|$) - [F,L,NC]
+  RewriteRule (^|/)\.(?!well-known) - [F,L]
+</IfModule>
+
+<IfModule mod_alias.c>
+  RedirectMatch 403 (?i)(^|/)(_private_data|nd_private_data|maraton/rooms)(/|$)
+</IfModule>
+
+# Cabeceras de seguridad compatibles con despliegue HTTP sin SSL
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "same-origin"
+  Header always set X-XSS-Protection "1; mode=block"
+</IfModule>

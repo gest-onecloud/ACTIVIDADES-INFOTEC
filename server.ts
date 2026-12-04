@@ -1,18 +1,155 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, unlinkSync, chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
-const USERS_FILE = path.join(ROOT_DIR, 'users.csv');
-const SCORES_FILE = path.join(ROOT_DIR, 'scores.csv');
-const ACTIVE_FILE = path.join(ROOT_DIR, 'active_now.json');
+const REQUIRE_ENCRYPTION = true;
 const ACTIVE_TTL_SEC = 90;
+const NONCE_TTL_SEC = 600;
+const SESSION_TTL_MS = 7200 * 1000;
+const MAX_ENC_CHUNKS = 64;
 
-const USERS_HEADER = ['id', 'alias', 'email', 'registered_at'];
+const USERS_HEADER = ['id', 'alias', 'email_hmac', 'email_enc', 'registered_at'];
 const SCORES_HEADER = ['alias', 'activity', 'points', 'attempts', 'recorded_at', 'duration_sec'];
+
+function resolvePrivateDataDir(): string {
+  const outsideDir = path.resolve(ROOT_DIR, '..', 'nd_private_data');
+  try {
+    mkdirSync(outsideDir, { recursive: true, mode: 0o750 });
+    const probe = path.join(outsideDir, `.rw_probe_${process.pid}`);
+    writeFileSync(probe, '1');
+    unlinkSync(probe);
+    return outsideDir;
+  } catch {
+    const localDir = path.join(ROOT_DIR, '_private_data');
+    mkdirSync(localDir, { recursive: true, mode: 0o750 });
+    const htaccessPath = path.join(localDir, '.htaccess');
+    if (!existsSync(htaccessPath)) {
+      writeFileSync(
+        htaccessPath,
+        'Options -Indexes\n<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n',
+        'utf8'
+      );
+    }
+    const indexPhpPath = path.join(localDir, 'index.php');
+    if (!existsSync(indexPhpPath)) {
+      writeFileSync(indexPhpPath, '<?php\nhttp_response_code(403);\nexit;\n', 'utf8');
+    }
+    return localDir;
+  }
+}
+
+const DATA_DIR = resolvePrivateDataDir();
+const USERS_FILE = path.join(DATA_DIR, 'users.csv');
+const SCORES_FILE = path.join(DATA_DIR, 'scores.csv');
+const ACTIVE_FILE = path.join(DATA_DIR, 'active_now.json');
+const NONCE_FILE = path.join(DATA_DIR, 'used_nonces.json');
+const SECRET_KEY_FILE = path.join(DATA_DIR, 'secret.key');
+const RSA_PRIV_FILE = path.join(DATA_DIR, 'rsa_private.pem');
+const RSA_PUB_FILE = path.join(DATA_DIR, 'rsa_public.pem');
+
+function ensureAppSecret(): Buffer {
+  if (existsSync(SECRET_KEY_FILE)) {
+    const raw = readFileSync(SECRET_KEY_FILE, 'utf8');
+    const trimmed = raw.trim();
+    if (/^[a-f0-9]{64}$/i.test(trimmed)) {
+      return Buffer.from(trimmed, 'hex');
+    }
+    if (trimmed.length > 0) {
+      return crypto.createHash('sha256').update(raw).digest();
+    }
+  }
+  const secretHex = crypto.randomBytes(32).toString('hex');
+  writeFileSync(SECRET_KEY_FILE, `${secretHex}\n`, { encoding: 'utf8', mode: 0o600 });
+  try { chmodSync(SECRET_KEY_FILE, 0o600); } catch {}
+  return Buffer.from(secretHex, 'hex');
+}
+
+function ensureRsaKeypair(): { privatePem: string; publicPem: string } {
+  if (existsSync(RSA_PRIV_FILE) && existsSync(RSA_PUB_FILE)) {
+    const privatePem = readFileSync(RSA_PRIV_FILE, 'utf8');
+    const publicPem = readFileSync(RSA_PUB_FILE, 'utf8');
+    if (privatePem.includes('PRIVATE KEY') && publicPem.includes('BEGIN PUBLIC KEY')) {
+      return { privatePem, publicPem };
+    }
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  writeFileSync(RSA_PRIV_FILE, privateKey, { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(RSA_PUB_FILE, publicKey, { encoding: 'utf8', mode: 0o644 });
+  try { chmodSync(RSA_PRIV_FILE, 0o600); } catch {}
+  return { privatePem: privateKey, publicPem: publicKey };
+}
+
+const APP_SECRET = ensureAppSecret();
+const RSA_KEYS = ensureRsaKeypair();
+
+const sessionStore = new Map<string, { token: string; expiresAt: number }>();
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function getOrCreateSession(req: express.Request, res: express.Response): { sid: string; token: string } {
+  const now = Date.now();
+  for (const [k, v] of sessionStore.entries()) {
+    if (v.expiresAt < now) sessionStore.delete(k);
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  let sid = cookies['ND_CYBER_SESS'] || '';
+  let entry = sid ? sessionStore.get(sid) : undefined;
+  if (!sid || !entry || entry.expiresAt < now) {
+    sid = crypto.randomBytes(24).toString('hex');
+    entry = { token: crypto.randomBytes(24).toString('hex'), expiresAt: now + SESSION_TTL_MS };
+    sessionStore.set(sid, entry);
+  } else {
+    entry.expiresAt = now + SESSION_TTL_MS;
+  }
+  res.setHeader('Set-Cookie', `ND_CYBER_SESS=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200`);
+  return { sid, token: entry.token };
+}
+
+function getExistingSessionToken(req: express.Request): string | null {
+  const cookies = parseCookies(req.headers.cookie);
+  const sid = cookies['ND_CYBER_SESS'];
+  if (!sid) return null;
+  const entry = sessionStore.get(sid);
+  if (!entry || entry.expiresAt < Date.now()) return null;
+  return entry.token;
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
+function computeEmailHmac(emailLower: string): string {
+  return crypto.createHmac('sha256', APP_SECRET).update(emailLower, 'utf8').digest('hex');
+}
+
+function encryptEmailGcm(emailLower: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', APP_SECRET, iv);
+  const encrypted = Buffer.concat([cipher.update(emailLower, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString('base64');
+}
 
 // Simple per-file mutex queue to serialize CSV/JSON read-modify-write safely
 const queues = new Map<string, Promise<unknown>>();
@@ -176,6 +313,36 @@ async function writeActive(data: Record<string, ActiveEntry>): Promise<void> {
   await fs.rename(tmp, ACTIVE_FILE);
 }
 
+async function checkAndRecordNonce(reqId: string): Promise<boolean> {
+  if (!/^[a-fA-F0-9_-]{16,64}$/.test(reqId)) {
+    return false;
+  }
+  return withFileLock('nonces', async () => {
+    let map: Record<string, number> = {};
+    if (existsSync(NONCE_FILE)) {
+      try {
+        map = JSON.parse(await fs.readFile(NONCE_FILE, 'utf8')) as Record<string, number>;
+      } catch {
+        map = {};
+      }
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const [k, ts] of Object.entries(map)) {
+      if (nowSec - Number(ts) > NONCE_TTL_SEC) {
+        delete map[k];
+      }
+    }
+    if (map[reqId] !== undefined) {
+      return false;
+    }
+    map[reqId] = nowSec;
+    const tmp = `${NONCE_FILE}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(map), 'utf8');
+    await fs.rename(tmp, NONCE_FILE);
+    return true;
+  });
+}
+
 interface ScoreRow {
   alias: string;
   activity: string;
@@ -189,150 +356,177 @@ function isValidEmail(email: string): boolean {
   return email.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
+function verifySameOrigin(req: express.Request): boolean {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (!host) return true;
+  const headerUrl = String(req.headers.origin || req.headers.referer || '');
+  if (!headerUrl) return true;
+  try {
+    const parsed = new URL(headerUrl);
+    return parsed.host.toLowerCase() === host || parsed.hostname.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
 async function handleSaveScoreApi(req: express.Request, res: express.Response): Promise<void> {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
-  const input: Record<string, unknown> = {
-    ...(req.query as Record<string, unknown>),
-    ...(typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {}),
-  };
-  const action = String(input.action ?? '').trim().toLowerCase();
+  const rawBody = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
+  const queryAction = String(req.query.action ?? '').trim().toLowerCase();
 
-  if (req.method === 'GET' && (action === 'list' || action === '')) {
-    const [users, scoresRaw, activeMap] = await Promise.all([
-      withFileLock('users', () => readCsv(USERS_FILE, USERS_HEADER)),
-      withFileLock('scores', () => readCsv(SCORES_FILE, SCORES_HEADER)),
-      withFileLock('active', () => readAndPruneActive()),
-    ]);
-
-    const today = todayCdmx();
-    let todayCount = 0;
-    const allSubmissions: ScoreRow[] = [];
-
-    for (const row of scoresRaw) {
-      const alias = unsanitizeCsvDisplay(row.alias ?? '');
-      const activity = (row.activity ?? '').trim();
-      const points = Math.max(0, Math.min(100, Math.round(Number(row.points) || 0)));
-      const attempts = Math.max(1, Math.round(Number(row.attempts) || 1));
-      const recorded_at = (row.recorded_at ?? '').trim();
-      const duration_sec = Math.max(0, Math.round(Number(row.duration_sec) || 0));
-
-      if (recorded_at.startsWith(today)) {
-        todayCount++;
-      }
-
-      allSubmissions.push({ alias, activity, points, attempts, recorded_at, duration_sec });
-    }
-
-    const bestByUserAct = new Map<string, Map<string, ScoreRow>>();
-    for (const sub of allSubmissions) {
-      const uKey = sub.alias.toLowerCase();
-      let userMap = bestByUserAct.get(uKey);
-      if (!userMap) {
-        userMap = new Map<string, ScoreRow>();
-        bestByUserAct.set(uKey, userMap);
-      }
-      const cur = userMap.get(sub.activity);
-      if (
-        !cur ||
-        sub.points > cur.points ||
-        (sub.points === cur.points && sub.attempts < cur.attempts) ||
-        (sub.points === cur.points && sub.attempts === cur.attempts && sub.duration_sec < cur.duration_sec)
-      ) {
-        userMap.set(sub.activity, sub);
-      }
-    }
-
-    const scoresByActivity: Record<string, ScoreRow[]> = {};
-    for (const userMap of bestByUserAct.values()) {
-      for (const [actId, entry] of userMap.entries()) {
-        if (!scoresByActivity[actId]) scoresByActivity[actId] = [];
-        scoresByActivity[actId].push(entry);
-      }
-    }
-    for (const list of Object.values(scoresByActivity)) {
-      list.sort((a, b) => {
-        if (a.points !== b.points) return b.points - a.points;
-        if (a.attempts !== b.attempts) return a.attempts - b.attempts;
-        if (a.duration_sec !== b.duration_sec) return a.duration_sec - b.duration_sec;
-        return a.recorded_at.localeCompare(b.recorded_at);
+  if (req.method === 'GET') {
+    if (queryAction === 'pubkey') {
+      const sess = getOrCreateSession(req, res);
+      res.json({
+        ok: true,
+        pubkey: RSA_KEYS.publicPem,
+        token: sess.token,
+        server_time: nowCdmx(),
       });
+      return;
     }
 
-    const userCanonical = new Map<string, string>();
-    for (const u of users) {
-      const alias = unsanitizeCsvDisplay(u.alias ?? '');
-      if (alias) userCanonical.set(alias.toLowerCase(), alias);
-    }
-    for (const [uKey, userMap] of bestByUserAct.entries()) {
-      if (!userCanonical.has(uKey)) {
-        const first = userMap.values().next().value;
-        if (first) userCanonical.set(uKey, first.alias);
+    if (queryAction === 'list' || queryAction === '') {
+      const [users, scoresRaw, activeMap] = await Promise.all([
+        withFileLock('users', () => readCsv(USERS_FILE, USERS_HEADER)),
+        withFileLock('scores', () => readCsv(SCORES_FILE, SCORES_HEADER)),
+        withFileLock('active', () => readAndPruneActive()),
+      ]);
+
+      const today = todayCdmx();
+      let todayCount = 0;
+      const allSubmissions: ScoreRow[] = [];
+
+      for (const row of scoresRaw) {
+        const alias = unsanitizeCsvDisplay(row.alias ?? '');
+        const activity = (row.activity ?? '').trim();
+        const points = Math.max(0, Math.min(100, Math.round(Number(row.points) || 0)));
+        const attempts = Math.max(1, Math.round(Number(row.attempts) || 1));
+        const recorded_at = (row.recorded_at ?? '').trim();
+        const duration_sec = Math.max(0, Math.round(Number(row.duration_sec) || 0));
+
+        if (recorded_at.startsWith(today)) {
+          todayCount++;
+        }
+
+        allSubmissions.push({ alias, activity, points, attempts, recorded_at, duration_sec });
       }
-    }
 
-    const persons = Array.from(userCanonical.entries()).map(([uKey, displayAlias]) => {
-      const acts = bestByUserAct.get(uKey);
-      let total_points = 0;
-      let total_attempts = 0;
-      let total_duration = 0;
-      let last_at = '';
-      const completed = acts ? acts.size : 0;
-      if (acts) {
-        for (const entry of acts.values()) {
-          total_points += entry.points;
-          total_attempts += entry.attempts;
-          total_duration += entry.duration_sec;
-          if (entry.recorded_at > last_at) last_at = entry.recorded_at;
+      const bestByUserAct = new Map<string, Map<string, ScoreRow>>();
+      for (const sub of allSubmissions) {
+        const uKey = sub.alias.toLowerCase();
+        let userMap = bestByUserAct.get(uKey);
+        if (!userMap) {
+          userMap = new Map<string, ScoreRow>();
+          bestByUserAct.set(uKey, userMap);
+        }
+        const cur = userMap.get(sub.activity);
+        if (
+          !cur ||
+          sub.points > cur.points ||
+          (sub.points === cur.points && sub.attempts < cur.attempts) ||
+          (sub.points === cur.points && sub.attempts === cur.attempts && sub.duration_sec < cur.duration_sec)
+        ) {
+          userMap.set(sub.activity, sub);
         }
       }
-      return {
-        alias: displayAlias,
-        total_points,
-        completed,
-        avg_points: completed > 0 ? Math.round((total_points / completed) * 10) / 10 : 0,
-        total_attempts,
-        total_duration,
-        last_at,
-      };
-    });
 
-    persons.sort((a, b) => {
-      if (a.total_points !== b.total_points) return b.total_points - a.total_points;
-      if (a.completed !== b.completed) return b.completed - a.completed;
-      if (a.total_attempts !== b.total_attempts) return a.total_attempts - b.total_attempts;
-      if (a.total_duration !== b.total_duration) return a.total_duration - b.total_duration;
-      return a.alias.localeCompare(b.alias, 'es', { sensitivity: 'base' });
-    });
+      const scoresByActivity: Record<string, ScoreRow[]> = {};
+      for (const userMap of bestByUserAct.values()) {
+        for (const [actId, entry] of userMap.entries()) {
+          if (!scoresByActivity[actId]) scoresByActivity[actId] = [];
+          scoresByActivity[actId].push(entry);
+        }
+      }
+      for (const list of Object.values(scoresByActivity)) {
+        list.sort((a, b) => {
+          if (a.points !== b.points) return b.points - a.points;
+          if (a.attempts !== b.attempts) return a.attempts - b.attempts;
+          if (a.duration_sec !== b.duration_sec) return a.duration_sec - b.duration_sec;
+          return a.recorded_at.localeCompare(b.recorded_at);
+        });
+      }
 
-    const recent = allSubmissions.slice(-40).reverse();
-    const nowSec = Math.floor(Date.now() / 1000);
-    const active = Object.values(activeMap)
-      .map((entry) => ({
-        alias: entry.alias,
-        activity: entry.activity,
-        title: entry.title,
-        step: entry.step,
-        seconds_ago: Math.max(0, nowSec - entry.last_seen),
-        updated_at: entry.updated_at,
-      }))
-      .sort((a, b) => a.seconds_ago - b.seconds_ago);
+      const userCanonical = new Map<string, string>();
+      for (const u of users) {
+        const alias = unsanitizeCsvDisplay(u.alias ?? '');
+        if (alias) userCanonical.set(alias.toLowerCase(), alias);
+      }
+      for (const [uKey, userMap] of bestByUserAct.entries()) {
+        if (!userCanonical.has(uKey)) {
+          const first = userMap.values().next().value;
+          if (first) userCanonical.set(uKey, first.alias);
+        }
+      }
 
-    res.json({
-      ok: true,
-      persons,
-      scores: scoresByActivity,
-      recent,
-      active,
-      stats: {
-        users: users.length,
-        submissions: allSubmissions.length,
-        today: todayCount,
-        active_now: active.length,
-      },
-      server_time: nowCdmx(),
-    });
+      const persons = Array.from(userCanonical.entries()).map(([uKey, displayAlias]) => {
+        const acts = bestByUserAct.get(uKey);
+        let total_points = 0;
+        let total_attempts = 0;
+        let total_duration = 0;
+        let last_at = '';
+        const completed = acts ? acts.size : 0;
+        if (acts) {
+          for (const entry of acts.values()) {
+            total_points += entry.points;
+            total_attempts += entry.attempts;
+            total_duration += entry.duration_sec;
+            if (entry.recorded_at > last_at) last_at = entry.recorded_at;
+          }
+        }
+        return {
+          alias: displayAlias,
+          total_points,
+          completed,
+          avg_points: completed > 0 ? Math.round((total_points / completed) * 10) / 10 : 0,
+          total_attempts,
+          total_duration,
+          last_at,
+        };
+      });
+
+      persons.sort((a, b) => {
+        if (a.total_points !== b.total_points) return b.total_points - a.total_points;
+        if (a.completed !== b.completed) return b.completed - a.completed;
+        if (a.total_attempts !== b.total_attempts) return a.total_attempts - b.total_attempts;
+        if (a.total_duration !== b.total_duration) return a.total_duration - b.total_duration;
+        return a.alias.localeCompare(b.alias, 'es', { sensitivity: 'base' });
+      });
+
+      const recent = allSubmissions.slice(-40).reverse();
+      const nowSec = Math.floor(Date.now() / 1000);
+      const active = Object.values(activeMap)
+        .map((entry) => ({
+          alias: entry.alias,
+          activity: entry.activity,
+          title: entry.title,
+          step: entry.step,
+          seconds_ago: Math.max(0, nowSec - entry.last_seen),
+          updated_at: entry.updated_at,
+        }))
+        .sort((a, b) => a.seconds_ago - b.seconds_ago);
+
+      res.json({
+        ok: true,
+        persons,
+        scores: scoresByActivity,
+        recent,
+        active,
+        stats: {
+          users: users.length,
+          submissions: allSubmissions.length,
+          today: todayCount,
+          active_now: active.length,
+        },
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Acción GET no válida.' });
     return;
   }
 
@@ -340,6 +534,69 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
     res.status(405).json({ ok: false, error: 'Método no permitido.' });
     return;
   }
+
+  if (!verifySameOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Origen de solicitud no autorizado.' });
+    return;
+  }
+
+  let input: Record<string, unknown>;
+  if (REQUIRE_ENCRYPTION) {
+    const encChunks = rawBody.enc;
+    if (!Array.isArray(encChunks) || encChunks.length === 0 || encChunks.length > MAX_ENC_CHUNKS) {
+      res.status(400).json({ ok: false, error: 'Esta API requiere envío cifrado RSA.' });
+      return;
+    }
+
+    let decryptedB64 = '';
+    try {
+      for (const chunk of encChunks) {
+        if (typeof chunk !== 'string' || !chunk) {
+          res.status(400).json({ ok: false, error: 'Bloque cifrado inválido.' });
+          return;
+        }
+        const cipherBuf = Buffer.from(chunk, 'base64');
+        const plainBuf = crypto.privateDecrypt(
+          { key: RSA_KEYS.privatePem, padding: crypto.constants.RSA_PKCS1_PADDING },
+          cipherBuf
+        );
+        decryptedB64 += plainBuf.toString('utf8');
+      }
+    } catch {
+      res.status(403).json({ ok: false, error: 'Llave pública desactualizada o bloque inválido.', code: 'RSA_DECRYPT_FAILED' });
+      return;
+    }
+
+    try {
+      const jsonStr = Buffer.from(decryptedB64, 'base64').toString('utf8');
+      const parsed = JSON.parse(jsonStr);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        res.status(400).json({ ok: false, error: 'Carga útil descifrada inválida.' });
+        return;
+      }
+      input = parsed as Record<string, unknown>;
+    } catch {
+      res.status(400).json({ ok: false, error: 'Carga útil descifrada inválida.' });
+      return;
+    }
+
+    const sessionToken = getExistingSessionToken(req);
+    const reqToken = String(input.token ?? '');
+    if (!sessionToken || !reqToken || !timingSafeHexEqual(sessionToken, reqToken)) {
+      res.status(403).json({ ok: false, error: 'Token de seguridad expirado o inválido.', code: 'TOKEN_INVALID' });
+      return;
+    }
+
+    const reqId = String(input.req_id ?? '');
+    if (!(await checkAndRecordNonce(reqId))) {
+      res.status(403).json({ ok: false, error: 'Identificador de solicitud duplicado o inválido.', code: 'NONCE_REPLAY' });
+      return;
+    }
+  } else {
+    input = rawBody;
+  }
+
+  const action = String(input.action ?? '').trim().toLowerCase();
 
   if (action === 'register') {
     const alias = String(input.alias ?? '').trim();
@@ -358,24 +615,26 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       const users = await readCsv(USERS_FILE, USERS_HEADER);
       const aliasLower = alias.toLowerCase();
       const emailLower = email.toLowerCase();
+      const emailHmac = computeEmailHmac(emailLower);
 
       for (const u of users) {
         const uAlias = unsanitizeCsvDisplay(u.alias ?? '');
-        const uEmail = unsanitizeCsvDisplay(u.email ?? '');
         if (uAlias.toLowerCase() === aliasLower) {
           return { status: 409, body: { ok: false, error: 'Ese alias ya está registrado. Elige otro o inicia sesión.' } };
         }
-        if (uEmail.toLowerCase() === emailLower) {
+        if (u.email_hmac && timingSafeHexEqual(u.email_hmac, emailHmac)) {
           return { status: 409, body: { ok: false, error: 'Ese correo ya está registrado. Inicia sesión con tu cuenta.' } };
         }
       }
 
       const nextId = users.length + 1;
       const registeredAt = nowCdmx();
+      const emailEnc = encryptEmailGcm(emailLower);
       await appendCsvRow(USERS_FILE, USERS_HEADER, [
         nextId,
         sanitizeCsvCell(alias),
-        sanitizeCsvCell(emailLower),
+        emailHmac,
+        emailEnc,
         registeredAt,
       ]);
 
@@ -386,7 +645,6 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
           user: {
             id: nextId,
             alias,
-            email: emailLower,
             registered_at: registeredAt,
           },
           server_time: registeredAt,
@@ -409,16 +667,15 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
     const users = await withFileLock('users', () => readCsv(USERS_FILE, USERS_HEADER));
     const aliasLower = alias.toLowerCase();
     const emailLower = email.toLowerCase();
+    const emailHmac = computeEmailHmac(emailLower);
     for (const u of users) {
       const uAlias = unsanitizeCsvDisplay(u.alias ?? '');
-      const uEmail = unsanitizeCsvDisplay(u.email ?? '');
-      if (uAlias.toLowerCase() === aliasLower && uEmail.toLowerCase() === emailLower) {
+      if (uAlias.toLowerCase() === aliasLower && u.email_hmac && timingSafeHexEqual(u.email_hmac, emailHmac)) {
         res.json({
           ok: true,
           user: {
             id: Number(u.id),
             alias: uAlias,
-            email: uEmail,
             registered_at: u.registered_at,
           },
           server_time: nowCdmx(),
@@ -866,6 +1123,25 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '128kb' }));
   app.use(express.urlencoded({ extended: true, limit: '128kb' }));
+
+  // Block direct HTTP downloads of sensitive data, keys, dotfiles, and private directories
+  app.use((req, res, next) => {
+    const p = req.path;
+    if (
+      /^\/(_private_data|nd_private_data|maraton\/rooms)(\/|$)/i.test(p) ||
+      /(^|\/)\.(?!well-known)/i.test(p) ||
+      /\.(csv|pem|key|log|bak|env|sql|sqlite|db)$/i.test(p) ||
+      /^\/(active_now|used_nonces|metadata)\.json$/i.test(p) ||
+      /^\/maraton\/rooms\/.*\.json$/i.test(p)
+    ) {
+      res.status(403).type('text/plain').send('Forbidden');
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    next();
+  });
 
   app.all('/save_score.php', (req, res) => {
     handleSaveScoreApi(req, res).catch((err) => {

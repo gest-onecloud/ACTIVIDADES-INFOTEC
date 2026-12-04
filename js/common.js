@@ -5,7 +5,11 @@
   const SCORES_KEY = 'nd_cyber_scores_v1';
   const SFX_KEY = 'nd_cyber_sfx_v1';
   const THEME_KEY = 'nd_cyber_theme_v1';
+  const PREVIEW_USERS_KEY = 'nd_preview_users_v1';
+  const PREVIEW_SCORES_KEY = 'nd_preview_scores_v1';
   const API_URL = '/save_score.php';
+  const JSENCRYPT_CDN = 'https://cdn.jsdelivr.net/npm/jsencrypt@3.5.4/bin/jsencrypt.min.js';
+  const RSA_CHUNK_SIZE = 200;
 
   function normalizeTheme(theme) {
     return theme === 'guinda' ? 'guinda' : 'verde';
@@ -69,12 +73,31 @@
     return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   }
 
+  function sanitizeStoredUser(user) {
+    if (!user || !user.alias) return null;
+    const clean = {
+      id: user.id !== undefined ? user.id : null,
+      alias: String(user.alias),
+    };
+    if (user.registered_at) {
+      clean.registered_at = String(user.registered_at);
+    }
+    return clean;
+  }
+
   function getUser() {
     try {
       const raw = localStorage.getItem(USER_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.alias && parsed.email) return parsed;
+      if (parsed && parsed.alias) {
+        if ('email' in parsed) {
+          const clean = sanitizeStoredUser(parsed);
+          localStorage.setItem(USER_KEY, JSON.stringify(clean));
+          return clean;
+        }
+        return sanitizeStoredUser(parsed);
+      }
       return null;
     } catch {
       return null;
@@ -82,7 +105,9 @@
   }
 
   function setUser(user) {
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    const clean = sanitizeStoredUser(user);
+    if (!clean) return;
+    localStorage.setItem(USER_KEY, JSON.stringify(clean));
   }
 
   function logout() {
@@ -134,17 +159,433 @@
     return map;
   }
 
-  async function apiPost(params) {
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'Error de comunicación con el servidor.');
+  // =========================================================================
+  // Seguridad en tránsito HTTP (RSA-2048 con JSEncrypt, sin crypto.subtle)
+  // + Modo Preview Local automático si save_score.php no responde JSON válido
+  // =========================================================================
+  const securityState = {
+    pubkey: null,
+    token: null,
+    previewMode: false,
+    probed: false,
+    inFlight: null,
+  };
+
+  let jsEncryptPromise = null;
+
+  function ensureJSEncrypt() {
+    if (typeof global.JSEncrypt === 'function') {
+      return Promise.resolve(global.JSEncrypt);
     }
-    return data;
+    if (jsEncryptPromise) return jsEncryptPromise;
+    jsEncryptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = JSENCRYPT_CDN;
+      script.async = true;
+      script.onload = () => {
+        if (typeof global.JSEncrypt === 'function') {
+          resolve(global.JSEncrypt);
+        } else {
+          reject(new Error('No se pudo inicializar el módulo de cifrado RSA.'));
+        }
+      };
+      script.onerror = () => {
+        jsEncryptPromise = null;
+        reject(new Error('No se pudo cargar la librería de cifrado RSA.'));
+      };
+      document.head.appendChild(script);
+    });
+    return jsEncryptPromise;
+  }
+
+  function generateReqId() {
+    try {
+      if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        global.crypto.getRandomValues(bytes);
+        let hex = '';
+        for (let i = 0; i < bytes.length; i++) {
+          hex += bytes[i].toString(16).padStart(2, '0');
+        }
+        return hex;
+      }
+    } catch {}
+    const randA = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+    const randB = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+    return `${Date.now().toString(16)}${randA}${randB}`;
+  }
+
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
+  }
+
+  function renderPreviewNotice() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (document.getElementById('nd-preview-badge')) return;
+    const badge = document.createElement('div');
+    badge.id = 'nd-preview-badge';
+    badge.setAttribute('role', 'status');
+    badge.style.cssText =
+      'position:fixed;bottom:12px;right:12px;z-index:950;display:flex;align-items:center;gap:8px;' +
+      'padding:7px 12px;border-radius:10px;background:var(--dg2, #07291E);color:var(--cream, #F6F2EA);' +
+      'border:1px solid var(--gold, #C9A227);box-shadow:0 8px 20px rgba(0,0,0,.22);' +
+      'font-size:0.78rem;font-weight:700;font-family:system-ui,-apple-system,sans-serif;';
+    badge.innerHTML =
+      '<span>🧪 Modo Preview Local · Guardado temporal en navegador</span>' +
+      '<button type="button" aria-label="Ocultar aviso" style="background:transparent;border:none;color:var(--gold,#C9A227);cursor:pointer;font-weight:900;font-size:0.95rem;padding:0 2px;line-height:1;">×</button>';
+    const closeBtn = badge.querySelector('button');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => badge.remove());
+    }
+    document.body.appendChild(badge);
+  }
+
+  function enablePreviewMode() {
+    securityState.previewMode = true;
+    securityState.probed = true;
+    securityState.pubkey = null;
+    securityState.token = null;
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', renderPreviewNotice, { once: true });
+    } else {
+      renderPreviewNotice();
+    }
+    return securityState;
+  }
+
+  function nowCdmxLocal() {
+    try {
+      const parts = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'America/Mexico_City',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(new Date());
+      const map = {};
+      for (const p of parts) {
+        if (p.type !== 'literal') map[p.type] = p.value;
+      }
+      const hh = map.hour === '24' ? '00' : map.hour;
+      return `${map.year}-${map.month}-${map.day} ${hh}:${map.minute}:${map.second}`;
+    } catch {
+      return new Date().toISOString().slice(0, 19).replace('T', ' ');
+    }
+  }
+
+  function previewHashEmail(emailLower) {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < emailLower.length; i++) {
+      const ch = emailLower.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= ch + (i << 3);
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  }
+
+  function readPreviewJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : fallback;
+      return parsed ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function previewApiPost(params) {
+    const action = String(params.action || '').toLowerCase();
+    const nowStr = nowCdmxLocal();
+
+    if (action === 'register') {
+      const alias = String(params.alias || '').trim();
+      const emailLower = String(params.email || '').trim().toLowerCase();
+      if (alias.length < 3 || alias.length > 32) {
+        return Promise.reject(new Error('El alias debe tener entre 3 y 32 caracteres.'));
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailLower)) {
+        return Promise.reject(new Error('Ingresa un correo electrónico válido.'));
+      }
+      const users = readPreviewJson(PREVIEW_USERS_KEY, []);
+      const emailHash = previewHashEmail(emailLower);
+      if (users.some((u) => String(u.alias || '').toLowerCase() === alias.toLowerCase())) {
+        return Promise.reject(new Error('Ese alias ya está registrado en modo preview. Elige otro o inicia sesión.'));
+      }
+      if (users.some((u) => u.emailHash === emailHash)) {
+        return Promise.reject(new Error('Ese correo ya está registrado en modo preview. Inicia sesión con tu cuenta.'));
+      }
+      const nextUser = { id: users.length + 1, alias, emailHash, registered_at: nowStr };
+      users.push(nextUser);
+      localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(users));
+      return Promise.resolve({
+        ok: true,
+        user: { id: nextUser.id, alias: nextUser.alias, registered_at: nextUser.registered_at },
+        server_time: nowStr,
+      });
+    }
+
+    if (action === 'login') {
+      const alias = String(params.alias || '').trim();
+      const emailLower = String(params.email || '').trim().toLowerCase();
+      const users = readPreviewJson(PREVIEW_USERS_KEY, []);
+      const emailHash = previewHashEmail(emailLower);
+      const found = users.find(
+        (u) => String(u.alias || '').toLowerCase() === alias.toLowerCase() && u.emailHash === emailHash
+      );
+      if (!found) {
+        return Promise.reject(new Error('Alias o correo no coinciden en modo preview.'));
+      }
+      return Promise.resolve({
+        ok: true,
+        user: { id: found.id, alias: found.alias, registered_at: found.registered_at },
+        server_time: nowStr,
+      });
+    }
+
+    if (action === 'heartbeat') {
+      return Promise.resolve({ ok: true, active_now: 1, server_time: nowStr });
+    }
+
+    // Save score in preview mode
+    const alias = String(params.alias || '').trim();
+    const activity = String(params.activity || '').trim();
+    const points = Math.max(0, Math.min(100, Math.round(Number(params.points) || 0)));
+    const attempts = Math.max(1, Math.round(Number(params.attempts) || 1));
+    const duration_sec = Math.max(0, Math.round(Number(params.duration_sec) || 0));
+    const subs = readPreviewJson(PREVIEW_SCORES_KEY, []);
+    const row = { alias, activity, points, attempts, recorded_at: nowStr, duration_sec };
+    subs.push(row);
+    localStorage.setItem(PREVIEW_SCORES_KEY, JSON.stringify(subs));
+    return Promise.resolve({ ok: true, ...row, server_time: nowStr });
+  }
+
+  function previewFetchBoard() {
+    const users = readPreviewJson(PREVIEW_USERS_KEY, []);
+    const subs = readPreviewJson(PREVIEW_SCORES_KEY, []);
+    const nowStr = nowCdmxLocal();
+    const today = nowStr.slice(0, 10);
+    let todayCount = 0;
+
+    const bestByUserAct = {};
+    for (const sub of subs) {
+      if (String(sub.recorded_at || '').startsWith(today)) todayCount++;
+      const uKey = String(sub.alias || '').toLowerCase();
+      const aKey = String(sub.activity || '');
+      if (!bestByUserAct[uKey]) bestByUserAct[uKey] = {};
+      const cur = bestByUserAct[uKey][aKey];
+      const better =
+        !cur ||
+        sub.points > cur.points ||
+        (sub.points === cur.points && sub.attempts < cur.attempts) ||
+        (sub.points === cur.points && sub.attempts === cur.attempts && sub.duration_sec < cur.duration_sec);
+      if (better) bestByUserAct[uKey][aKey] = sub;
+    }
+
+    const scores = {};
+    for (const acts of Object.values(bestByUserAct)) {
+      for (const [actId, entry] of Object.entries(acts)) {
+        if (!scores[actId]) scores[actId] = [];
+        scores[actId].push(entry);
+      }
+    }
+    for (const list of Object.values(scores)) {
+      list.sort((a, b) => b.points - a.points || a.attempts - b.attempts || a.duration_sec - b.duration_sec);
+    }
+
+    const canonical = {};
+    for (const u of users) {
+      if (u.alias) canonical[String(u.alias).toLowerCase()] = u.alias;
+    }
+    const curUser = getUser();
+    if (curUser && curUser.alias) {
+      canonical[curUser.alias.toLowerCase()] = curUser.alias;
+    }
+    for (const [uKey, acts] of Object.entries(bestByUserAct)) {
+      if (!canonical[uKey]) {
+        const first = Object.values(acts)[0];
+        if (first) canonical[uKey] = first.alias;
+      }
+    }
+
+    const persons = Object.entries(canonical).map(([uKey, alias]) => {
+      const acts = Object.values(bestByUserAct[uKey] || {});
+      let total_points = 0;
+      let total_attempts = 0;
+      let total_duration = 0;
+      let last_at = '';
+      for (const e of acts) {
+        total_points += e.points;
+        total_attempts += e.attempts;
+        total_duration += e.duration_sec;
+        if (e.recorded_at > last_at) last_at = e.recorded_at;
+      }
+      const completed = acts.length;
+      return {
+        alias,
+        total_points,
+        completed,
+        avg_points: completed > 0 ? Math.round((total_points / completed) * 10) / 10 : 0,
+        total_attempts,
+        total_duration,
+        last_at,
+      };
+    });
+    persons.sort((a, b) => b.total_points - a.total_points || b.completed - a.completed || a.alias.localeCompare(b.alias));
+
+    return {
+      ok: true,
+      preview: true,
+      persons,
+      scores,
+      recent: subs.slice(-40).reverse(),
+      active: curUser ? [{ alias: curUser.alias, activity: 'preview', title: 'Modo Preview Local', step: 'Navegador', seconds_ago: 0, updated_at: nowStr }] : [],
+      stats: {
+        users: Object.keys(canonical).length,
+        submissions: subs.length,
+        today: todayCount,
+        active_now: curUser ? 1 : 0,
+      },
+      server_time: nowStr,
+    };
+  }
+
+  async function parseJsonResponseSafe(res) {
+    const text = await res.text();
+    try {
+      return { parsed: JSON.parse(text), isJson: true };
+    } catch {
+      return { parsed: null, isJson: false };
+    }
+  }
+
+  async function getSecurityContext(forceRefresh) {
+    if (!forceRefresh && securityState.probed) {
+      if (securityState.previewMode) return securityState;
+      if (securityState.pubkey && securityState.token) return securityState;
+    }
+    if (!forceRefresh && securityState.inFlight) {
+      return securityState.inFlight;
+    }
+
+    securityState.inFlight = (async () => {
+      try {
+        const res = await fetch(`${API_URL}?action=pubkey&_=${Date.now()}`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        const { parsed, isJson } = await parseJsonResponseSafe(res);
+        if (
+          res.ok &&
+          isJson &&
+          parsed &&
+          parsed.ok === true &&
+          typeof parsed.pubkey === 'string' &&
+          parsed.pubkey.includes('BEGIN PUBLIC KEY') &&
+          typeof parsed.token === 'string' &&
+          parsed.token.length >= 16
+        ) {
+          securityState.pubkey = parsed.pubkey;
+          securityState.token = parsed.token;
+          securityState.previewMode = false;
+          securityState.probed = true;
+          return securityState;
+        }
+        return enablePreviewMode();
+      } catch {
+        return enablePreviewMode();
+      } finally {
+        securityState.inFlight = null;
+      }
+    })();
+
+    return securityState.inFlight;
+  }
+
+  async function encryptPayloadChunks(payloadObj, pubkeyPem) {
+    const JSEncryptCtor = await ensureJSEncrypt();
+    const rsa = new JSEncryptCtor({ default_key_size: 2048 });
+    rsa.setPublicKey(pubkeyPem);
+
+    const b64Payload = utf8ToBase64(JSON.stringify(payloadObj));
+    const chunks = [];
+    for (let i = 0; i < b64Payload.length; i += RSA_CHUNK_SIZE) {
+      const part = b64Payload.slice(i, i + RSA_CHUNK_SIZE);
+      const encrypted = rsa.encrypt(part);
+      if (!encrypted) {
+        throw new Error('No se pudo cifrar el paquete de seguridad.');
+      }
+      chunks.push(encrypted);
+    }
+    return chunks;
+  }
+
+  async function apiPost(params) {
+    const initialCtx = await getSecurityContext(false);
+    if (initialCtx.previewMode) {
+      return previewApiPost(params);
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ctx = attempt === 0 ? initialCtx : await getSecurityContext(true);
+      if (ctx.previewMode) {
+        return previewApiPost(params);
+      }
+
+      const envelopePayload = Object.assign({}, params, {
+        token: ctx.token,
+        req_id: generateReqId(),
+      });
+
+      const encChunks = await encryptPayloadChunks(envelopePayload, ctx.pubkey);
+
+      let res;
+      try {
+        res = await fetch(API_URL, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enc: encChunks }),
+        });
+      } catch {
+        if (attempt === 0) {
+          enablePreviewMode();
+          return previewApiPost(params);
+        }
+        throw new Error('Error de red al enviar la solicitud.');
+      }
+
+      const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (!isJson || !parsed) {
+        enablePreviewMode();
+        return previewApiPost(params);
+      }
+
+      if (res.status === 403 && attempt === 0) {
+        // Refresca token y llave pública una vez automáticamente y reintenta con nuevo req_id
+        securityState.token = null;
+        securityState.pubkey = null;
+        continue;
+      }
+
+      if (!res.ok || !parsed.ok) {
+        throw new Error(parsed.error || 'Error de comunicación con el servidor.');
+      }
+      return parsed;
+    }
+
+    throw new Error('No se pudo validar la sesión de seguridad. Recarga la página.');
   }
 
   async function register(alias, email) {
@@ -162,19 +603,13 @@
   function heartbeat(activity, title, step) {
     const user = getUser();
     if (!user || !activity) return Promise.resolve(null);
-    return fetch(API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'heartbeat',
-        alias: user.alias,
-        activity,
-        title: title || activity,
-        step: step || '',
-      }),
-    })
-      .then((r) => r.json())
-      .catch(() => null);
+    return apiPost({
+      action: 'heartbeat',
+      alias: user.alias,
+      activity,
+      title: title || activity,
+      step: step || '',
+    }).catch(() => null);
   }
 
   // Strict double-submit prevention per activity session
@@ -224,12 +659,30 @@
   }
 
   async function fetchBoard() {
-    const res = await fetch(`${API_URL}?action=list&_=${Date.now()}`, { cache: 'no-store' });
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'No se pudo consultar el tablero.');
+    if (securityState.previewMode) {
+      return previewFetchBoard();
     }
-    return data;
+    try {
+      const res = await fetch(`${API_URL}?action=list&_=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (!isJson || !parsed) {
+        enablePreviewMode();
+        return previewFetchBoard();
+      }
+      if (!res.ok || !parsed.ok) {
+        throw new Error(parsed.error || 'No se pudo consultar el tablero.');
+      }
+      return parsed;
+    } catch (err) {
+      if (err && err.name === 'TypeError') {
+        enablePreviewMode();
+        return previewFetchBoard();
+      }
+      throw err;
+    }
   }
 
   // Web Audio API Synthesizer (no external MP3 files)
@@ -516,6 +969,9 @@
     return el;
   }
 
+  // Scrub any legacy plaintext email from localStorage immediately on script load
+  getUser();
+
   global.ND = {
     STORAGE_KEY: USER_KEY,
     THEME_KEY,
@@ -533,6 +989,7 @@
     saveScore,
     resetSubmitLock,
     fetchBoard,
+    isPreviewMode: () => securityState.previewMode,
     renderSoundToggle,
     getTheme,
     setTheme,
