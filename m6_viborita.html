@@ -28,8 +28,8 @@
       </div>
 
       <div class="hud-grid">
-        <div class="hud-box">
-          <div class="hud-label">Tiempo</div>
+        <div class="hud-box timer-paused" id="hud-timer-box">
+          <div class="hud-label" id="hud-time-label">Tiempo · ⏸️ Inicia al interactuar</div>
           <div class="hud-value tabular-nums" id="hud-time">00:00</div>
         </div>
         <div class="hud-box">
@@ -74,7 +74,7 @@
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-            <button type="button" id="btn-start" class="btn btn-primary">Iniciar misión</button>
+            <button type="button" id="btn-start" class="btn btn-primary">¡Iniciar Misión!</button>
             <button type="button" id="btn-pause" class="btn btn-outline" disabled>Pausar</button>
           </div>
 
@@ -164,6 +164,8 @@
         const btnStart = document.getElementById('btn-start');
         const btnPause = document.getElementById('btn-pause');
         const hudTime = document.getElementById('hud-time');
+        const hudTimerBox = document.getElementById('hud-timer-box');
+        const hudTimeLabel = document.getElementById('hud-time-label');
         const hudScore = document.getElementById('hud-score');
         const hudLen = document.getElementById('hud-len');
         const hudPw = document.getElementById('hud-pw');
@@ -183,13 +185,25 @@
         let powerItem = null;
         let rawPoints = 0;
         let collectedCount = 0;
-        let startTime = 0;
+        let activeMs = 0;
+        let lastPlayTick = 0;
         let elapsedSec = 0;
         let tickTimer = null;
         let secTimer = null;
         let hbTimer = null;
         let attempts = 0;
         let sessionToken = '';
+        let bagGood = [];
+        let bagBad = [];
+        let bagPw = [];
+
+        function nextFromBag(bag, source, getKey) {
+          if (!bag.length) {
+            const shuffled = (window.ND && ND.shuffleFisherYates) ? ND.shuffleFisherYates(source, null, getKey) : source.slice();
+            bag.push(...shuffled);
+          }
+          return bag.pop();
+        }
 
         let shieldUntil = 0;
         let doubleUntil = 0;
@@ -214,21 +228,21 @@
 
         function spawnGood() {
           const pos = freeCell();
-          const item = GOOD_PRACTICES[Math.floor(Math.random() * GOOD_PRACTICES.length)];
+          const item = nextFromBag(bagGood, GOOD_PRACTICES, (x) => x.label);
           goodFood = { ...pos, ...item };
         }
 
         function spawnBad() {
           if (badItems.length >= 4) return;
           const pos = freeCell();
-          const item = BAD_ERRORS[Math.floor(Math.random() * BAD_ERRORS.length)];
+          const item = nextFromBag(bagBad, BAD_ERRORS, (x) => x.label);
           badItems.push({ ...pos, ...item });
         }
 
         function maybeSpawnPower() {
           if (powerItem || Math.random() > 0.35) return;
           const pos = freeCell();
-          const pw = POWER_UPS[Math.floor(Math.random() * POWER_UPS.length)];
+          const pw = nextFromBag(bagPw, POWER_UPS, (x) => x.kind);
           powerItem = { ...pos, ...pw };
         }
 
@@ -279,8 +293,14 @@
           shieldUntil = 0;
           doubleUntil = 0;
           slowUntil = 0;
-          startTime = Date.now();
+          bagGood = [];
+          bagBad = [];
+          bagPw = [];
+          activeMs = 0;
+          lastPlayTick = Date.now();
           elapsedSec = 0;
+          hudTimerBox.classList.remove('timer-paused');
+          if (hudTimeLabel) hudTimeLabel.textContent = 'Tiempo';
           spawnGood();
           spawnBad();
           spawnBad();
@@ -298,7 +318,10 @@
           if (secTimer) clearInterval(secTimer);
           secTimer = setInterval(() => {
             if (status === 'PLAYING') {
-              elapsedSec = Math.floor((Date.now() - startTime) / 1000);
+              const now = Date.now();
+              activeMs += Math.max(0, Math.min(2000, now - lastPlayTick));
+              lastPlayTick = now;
+              elapsedSec = Math.floor(activeMs / 1000);
               updateHud();
             }
           }, 500);
@@ -543,7 +566,7 @@
             ctx.fillText(status === 'MENU' ? 'Viborita 2.0 · CSIRT' : 'Misión en Pausa', canvas.width / 2, canvas.height / 2 - 12);
             ctx.font = '14px Segoe UI, sans-serif';
             ctx.fillStyle = '#E8D595';
-            ctx.fillText('Presiona "Iniciar misión" para comenzar', canvas.width / 2, canvas.height / 2 + 16);
+            ctx.fillText('Presiona "¡Iniciar Misión!" para comenzar', canvas.width / 2, canvas.height / 2 + 16);
           }
         }
 
@@ -608,12 +631,17 @@
         btnReplay.addEventListener('click', startGame);
         btnPause.addEventListener('click', () => {
           if (status === 'PLAYING') {
+            const now = Date.now();
+            activeMs += Math.max(0, Math.min(2000, now - lastPlayTick));
+            elapsedSec = Math.floor(activeMs / 1000);
             status = 'PAUSED';
             if (tickTimer) clearTimeout(tickTimer);
             btnPause.textContent = 'Reanudar';
+            updateHud();
             draw();
           } else if (status === 'PAUSED') {
             status = 'PLAYING';
+            lastPlayTick = Date.now();
             btnPause.textContent = 'Pausar';
             scheduleTick();
           }

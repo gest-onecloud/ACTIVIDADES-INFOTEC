@@ -29,7 +29,7 @@
   .wrap{max-width:1280px;margin:0 auto;position:relative;z-index:2}
 
   .setup-box{
-    max-width:520px;margin:4rem auto;background:rgba(255,255,255,.06);
+    max-width:740px;margin:3.5rem auto;background:rgba(255,255,255,.06);
     border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:2rem;
     backdrop-filter:blur(12px);box-shadow:0 20px 50px rgba(0,0,0,.4);
   }
@@ -43,29 +43,63 @@
   }
   .motive-field{margin-bottom:1.2rem}
   .motive-field label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;font-weight:600}
-  .motive-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  .motive-toggle{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.55rem}
+  @media(max-width:600px){.motive-toggle{grid-template-columns:1fr}}
   .motive-opt{
     display:flex;flex-direction:column;align-items:flex-start;gap:.18rem;
     padding:.7rem .8rem;border-radius:11px;cursor:pointer;text-align:left;
     border:1.5px solid rgba(255,255,255,.18);background:var(--field-bg);color:var(--text);
     font-family:inherit;transition:all .16s ease;
   }
-  .motive-opt:hover{border-color:rgba(245,184,46,.55)}
+  .motive-opt:hover:not(:disabled){border-color:rgba(245,184,46,.55)}
   .motive-opt.active{
     border-color:var(--gold);background:rgba(245,184,46,.16);
     box-shadow:0 0 0 2px rgba(245,184,46,.2);
   }
-  .motive-opt strong{font-size:.9rem}
-  .motive-opt span{font-size:.75rem;color:var(--muted)}
+  .motive-opt.soon,.motive-opt:disabled{opacity:.52;cursor:not-allowed}
+  .motive-opt strong{font-size:.88rem}
+  .motive-opt span{font-size:.74rem;color:var(--muted)}
   .motive-opt.active span{color:#ffe29a}
   .motive-note{font-size:.78rem;color:var(--muted);margin-top:.45rem;line-height:1.35}
   .motive-pill{
     padding:.35rem .75rem;border-radius:999px;font-size:.82rem;font-weight:800;
     background:rgba(245,184,46,.16);border:1px solid rgba(245,184,46,.42);color:#ffd970;
   }
+  .q-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin-bottom:.55rem}
   .q-mod{
-    display:inline-block;margin-bottom:.5rem;padding:.2rem .6rem;border-radius:999px;
+    display:inline-block;padding:.2rem .6rem;border-radius:999px;
     background:var(--q-mod-bg);color:var(--q-mod-ink);font-size:.76rem;font-weight:800;letter-spacing:.03em;
+  }
+  .q-diff{
+    display:inline-block;padding:.2rem .6rem;border-radius:999px;font-size:.74rem;font-weight:800;
+    background:#fff3cd;color:#664d03;border:1px solid #ffecb5;
+  }
+  .phase-banner{
+    margin-bottom:.75rem;padding:.55rem .8rem;border-radius:10px;font-size:.86rem;font-weight:700;
+    display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;
+  }
+  .phase-reading{background:rgba(245,184,46,.14);border:1px solid rgba(245,184,46,.42);color:#ffd970}
+  .phase-answering{background:rgba(0,229,163,.14);border:1px solid rgba(0,229,163,.42);color:var(--accent)}
+  .phase-reveal{background:rgba(14,168,116,.18);border:1px solid rgba(14,168,116,.5);color:#aef7dc}
+  .tutor-pin-box{
+    background:rgba(0,0,0,.22);border:1px solid rgba(245,184,46,.35);border-radius:12px;
+    padding:.9rem 1rem;margin-bottom:1.1rem;
+  }
+  .tutor-pin-box label{display:block;font-size:.8rem;color:var(--gold);margin-bottom:.35rem;font-weight:800}
+  .tutor-pin-box input{
+    width:100%;padding:.65rem .8rem;border-radius:10px;border:1px solid rgba(255,255,255,.22);
+    background:var(--field-bg);color:#fff;font-size:.95rem;
+  }
+  .tutor-pin-hint{font-size:.77rem;color:var(--muted);margin-top:.35rem;line-height:1.35}
+  .tutor-pin-err{font-size:.8rem;color:#ff8ea1;font-weight:700;margin-top:.35rem}
+  .unlock-bar{
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;
+    background:rgba(230,57,86,.18);border:1px solid rgba(230,57,86,.48);border-radius:12px;
+    padding:.65rem .9rem;margin-bottom:.9rem;font-size:.86rem;
+  }
+  .unlock-bar input{
+    padding:.42rem .65rem;border-radius:8px;border:1px solid rgba(255,255,255,.25);
+    background:var(--field-bg);color:#fff;font-size:.88rem;
   }
   .setup-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-bottom:.4rem}
   .theme-sw{
@@ -255,29 +289,57 @@
         </select>
       </div>
       <div class="field">
-        <label>Tiempo por pregunta</label>
+        <label>Tiempo para responder</label>
         <select id="cfgDuration">
-          <option value="30">30 segundos</option>
-          <option value="45" selected>45 segundos</option>
-          <option value="60">60 segundos</option>
+          <option value="15">15 segundos (Relámpago)</option>
+          <option value="25" selected>25 segundos (Estándar Maratón)</option>
+          <option value="35">35 segundos (Intermedio)</option>
+          <option value="45">45 segundos (Amplio)</option>
+          <option value="60">60 segundos (Análisis)</option>
         </select>
       </div>
     </div>
     <div class="motive-field">
       <label>Motivo del Maratón (Mazo de preguntas)</label>
       <div class="motive-toggle">
-        <button type="button" class="motive-opt active" id="setupMotiveBootcamp" onclick="setSetupMotive('bootcamp')">
-          <strong>🎓 Bootcamp · Examen Final</strong>
+        <button type="button" class="motive-opt active" id="setupMotiveBootcamp" data-setup-motive="bootcamp" onclick="setSetupMotive('bootcamp')">
+          <strong>🎓 Todos / Bootcamp</strong>
           <span id="setupCntBootcamp">500 fichas CyberOps</span>
         </button>
-        <button type="button" class="motive-opt" id="setupMotiveCurso6" onclick="setSetupMotive('curso6')">
-          <strong>🛡️ Clase del Curso 6</strong>
+        <button type="button" class="motive-opt" id="setupMotiveCurso1" data-setup-motive="curso1" onclick="setSetupMotive('curso1')">
+          <strong>📘 Curso 1 · Intro Ciber</strong>
+          <span id="setupCntCurso1">60 fichas · Módulos 1–5</span>
+        </button>
+        <button type="button" class="motive-opt" id="setupMotiveCurso2" data-setup-motive="curso2" onclick="setSetupMotive('curso2')">
+          <strong>🌐 Curso 2 · Redes Básicas</strong>
+          <span id="setupCntCurso2">60 fichas · Módulos 1–17</span>
+        </button>
+        <button type="button" class="motive-opt" id="setupMotiveCurso3" data-setup-motive="curso3" onclick="setSetupMotive('curso3')">
+          <strong>🖧 Curso 3 · Dispositivos y Config</strong>
+          <span id="setupCntCurso3">60 fichas · Módulos 1–12</span>
+        </button>
+        <button type="button" class="motive-opt soon" disabled title="Curso 4: Seguridad de Terminales en preparación">
+          <strong>🛡️ Curso 4 · Seguridad Terminales</strong>
+          <span>Próximamente</span>
+        </button>
+        <button type="button" class="motive-opt" id="setupMotiveCurso5" data-setup-motive="curso5" onclick="setSetupMotive('curso5')">
+          <strong>🧱 Curso 5 · Defensa</strong>
+          <span id="setupCntCurso5">44 fichas · Módulos 1–11</span>
+        </button>
+        <button type="button" class="motive-opt" id="setupMotiveCurso6" data-setup-motive="curso6" onclick="setSetupMotive('curso6')">
+          <strong>🛡️ Curso 6 · Amenazas</strong>
           <span id="setupCntCurso6">54 fichas · Módulos 1–6</span>
         </button>
       </div>
       <div class="motive-note" id="setupMotiveDesc">500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.</div>
     </div>
-    <button class="btn-primary" onclick="createRoom()">🚀 Crear Sala en Vivo</button>
+    <div class="tutor-pin-box">
+      <label for="cfgTutorPin">🔐 Control del Tutor (PIN de Aula)</label>
+      <input type="password" id="cfgTutorPin" maxlength="64" placeholder="Ingresa o define tu PIN de Tutor (mín. 4 caracteres)" autocomplete="off">
+      <div class="tutor-pin-hint" id="tutorAuthHint">Verificando estado del control de Tutor en el servidor...</div>
+      <div class="tutor-pin-err" id="tutorAuthErr" style="display:none"></div>
+    </div>
+    <button class="btn-primary" id="btnCreateRoom" onclick="createRoom()">🚀 Crear Sala en Vivo</button>
     <div style="margin-top:1rem;text-align:center;">
       <a href="../index.html" style="color:var(--muted);text-decoration:none;font-size:.88rem;">← Volver al Hub Maestro</a>
     </div>
@@ -294,9 +356,25 @@
       </div>
       <div class="controls">
         <button class="btn btn-gold" id="btnNext" onclick="handleNext()">▶ Iniciar Ronda</button>
-        <button class="btn btn-light" id="btnMotive" onclick="toggleMotive()" title="Cambiar motivo del maratón">🎯 Motivo: Bootcamp</button>
+        <button class="btn btn-accent" id="btnStartAnswering" onclick="startAnsweringPhase()" style="display:none">▶️ Iniciar tiempo de respuesta (Espacio)</button>
+        <select id="liveDuration" class="goal-select" onchange="changeDuration(this.value)" title="Tiempo para responder">
+          <option value="15">⏱️ 15s</option>
+          <option value="25" selected>⏱️ 25s</option>
+          <option value="35">⏱️ 35s</option>
+          <option value="45">⏱️ 45s</option>
+          <option value="60">⏱️ 60s</option>
+        </select>
+        <select id="liveMotive" class="goal-select" onchange="changeMotive(this.value)" title="Cambiar motivo del maratón">
+          <option value="bootcamp">🎯 Bootcamp (Todos)</option>
+          <option value="curso1">📘 Curso 1 · Intro</option>
+          <option value="curso2">🌐 Curso 2 · Redes</option>
+          <option value="curso3">🖧 Curso 3 · Dispositivos y Config</option>
+          <option value="curso4" disabled>🛡️ Curso 4 · Seguridad de Terminales (Próximamente)</option>
+          <option value="curso5">🧱 Curso 5 · Defensa</option>
+          <option value="curso6">🛡️ Curso 6 · Amenazas</option>
+        </select>
         <button class="btn btn-light" id="btnPause" onclick="togglePause()" disabled>⏸ Pausar</button>
-        <button class="btn btn-accent" id="btnResolve" onclick="resolveCard()" disabled>⚡ Resolver ya</button>
+        <button class="btn btn-accent" id="btnResolve" onclick="resolveCard()" disabled>⚡ Cerrar y revelar</button>
         <button class="btn btn-danger" id="btnFinish" onclick="finishGame()">🏁 Terminar</button>
         <button class="btn btn-light" onclick="resetGame()">🔄 Reiniciar</button>
         <button class="btn btn-light" id="btnSound" onclick="toggleSound()">🔊</button>
@@ -306,16 +384,26 @@
       </div>
     </div>
 
+    <div id="tutorUnlockBanner" class="unlock-bar" style="display:none">
+      <span>🔐 Sesión recargada: ingresa tu PIN de Tutor para desbloquear los controles en vivo.</span>
+      <div style="display:flex;gap:.45rem;align-items:center">
+        <input type="password" id="unlockPinInput" placeholder="PIN de Tutor" maxlength="64" autocomplete="off">
+        <button class="btn btn-gold" onclick="unlockTutorSession()">Desbloquear</button>
+      </div>
+    </div>
+
     <div class="invite-bar">
       <div>🔗 Comparte este enlace con tus jugadores: <span class="invite-url" id="inviteUrl"></span></div>
       <button class="btn btn-light" onclick="copyInvite(this)">📋 Copiar enlace</button>
     </div>
 
     <div id="goalAlert" class="goal-alert" style="display:none"></div>
+    <div id="inactiveNotice" class="goal-alert" style="display:none;border-color:#e63956;background:rgba(230,57,86,.16)"></div>
     <div id="podiumArea" style="display:none"></div>
 
     <div class="grid">
       <div class="panel">
+        <div id="phaseBanner" class="phase-banner phase-reading" style="display:none"></div>
         <div class="timer-head">
           <span class="round-tag" id="roundTag">Listo para arrancar</span>
           <span class="timer-num" id="timer">--</span>
@@ -324,7 +412,7 @@
         <div class="card-white" id="cardBox">
           <div class="waiting-stage">
             <h3>Esperando jugadores en el lobby</h3>
-            <p>Cuando estén listos, presiona <b>"▶ Iniciar Ronda"</b> para lanzar la primera pregunta.</p>
+            <p>Cuando estén listos, presiona <b>"▶ Iniciar Ronda"</b> para mostrar la primera pregunta en fase de lectura.</p>
           </div>
         </div>
       </div>
@@ -350,25 +438,43 @@
   </div>
 </div>
 
+<script src="../js/jsencrypt.min.js"></script>
+<script src="../js/common.js"></script>
 <script src="cards.js"></script>
 <script>
 const FALLBACK_CARDS = [
-  {q:"¿Cuál es la forma más efectiva de proteger una cuenta además de usar una contraseña fuerte?",opts:["Cambiar el fondo de pantalla","Activar autenticación multifactor (MFA)","Usar el mismo correo en todo","Guardar la clave en un post-it"],correct:1,why:"MFA añade una segunda capa de verificación que bloquea el 99% de ataques automatizados de robo de credenciales."},
-  {q:"Recibes un correo urgente de tu banco pidiendo verificar tu cuenta en un enlace extraño. ¿Qué es?",opts:["Phishing","Backup automático","Cifrado extremo","Firewall"],correct:0,why:"El phishing suplanta entidades legítimas usando urgencia para robar tus datos en sitios falsos."},
-  {q:"¿Qué significa el candado HTTPS en la barra del navegador?",opts:["Que el sitio no tiene virus","Que la comunicación viaja cifrada","Que es una página del gobierno","Que no usa cookies"],correct:1,why:"HTTPS cifra el tráfico entre tu dispositivo y el servidor para evitar interceptación, aunque un sitio malicioso también puede tener HTTPS."}
+  {id:'fb_01',q:"¿Cuál es la forma más efectiva de proteger una cuenta además de usar una contraseña fuerte?",opts:["Cambiar el fondo de pantalla","Activar autenticación multifactor (MFA)","Usar el mismo correo en todo","Guardar la clave en un post-it"],correct:1,why:"MFA añade una segunda capa de verificación que bloquea el 99% de ataques automatizados de robo de credenciales.",mod:"Fundamentos",cat:"Fundamentos",diff:"Básica"},
+  {id:'fb_02',q:"Recibes un correo urgente de tu banco pidiendo verificar tu cuenta en un enlace extraño. ¿Qué es?",opts:["Phishing","Backup automático","Cifrado extremo","Firewall"],correct:0,why:"El phishing suplanta entidades legítimas usando urgencia para robar tus datos en sitios falsos.",mod:"Ingeniería Social",cat:"Ingeniería Social",diff:"Básica"},
+  {id:'fb_03',q:"¿Qué significa el candado HTTPS en la barra del navegador?",opts:["Que el sitio no tiene virus","Que la comunicación viaja cifrada","Que es una página del gobierno","Que no usa cookies"],correct:1,why:"HTTPS cifra el tráfico entre tu dispositivo y el servidor para evitar interceptación, aunque un sitio malicioso también puede tener HTTPS.",mod:"Criptografía Web",cat:"Criptografía Web",diff:"Básica"}
 ];
 
+function normMotive(m){ return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
 let room = localStorage.getItem('maraton_presenter_room') || '';
+let tutorKey = '';
+let tutorConfigured = false;
 let state = null;
-let selectedMotive = (new URLSearchParams(location.search).get('motive') === 'curso6') ? 'curso6' : 'bootcamp';
-let usedQuestions = [];
+let selectedMotive = normMotive(new URLSearchParams(location.search).get('motive'));
+let deckOrder = [];
+let deckCursor = 0;
 let localDeadline = 0;
 let lastResolvedRound = -1;
+let lastInactiveCount = 0;
 let soundEnabled = true;
 let pollTimer = null;
 let lastTickSec = -1;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+function getCardKey(c){
+  return (c && (c.id || c.q)) ? String(c.id || c.q) : '';
+}
+
+function resolvePhase(){
+  if (!state) return 'READING';
+  if (state.phase === 'READING' || state.phase === 'ANSWERING' || state.phase === 'REVEAL') return state.phase;
+  if (state.status === 'resolved' || state.status === 'finished') return 'REVEAL';
+  return state.cardStarted ? 'ANSWERING' : 'READING';
+}
 
 let audioCtx = null;
 function playTone(type){
@@ -386,6 +492,7 @@ function playTone(type){
       o.connect(g); g.connect(audioCtx.destination);
       o.start(now + delay); o.stop(now + delay + dur);
     };
+    if(type==='start') { beep(587, 0.09, 0, 'triangle', 0.12); beep(880, 0.14, 0.09, 'triangle', 0.13); }
     if(type==='tick') beep(880, 0.06, 0, 'triangle', 0.06);
     if(type==='resolve') { beep(523, 0.12, 0); beep(659, 0.12, 0.1); beep(784, 0.22, 0.2); }
     if(type==='win') { beep(523,0.12,0); beep(659,0.12,0.12); beep(784,0.12,0.24); beep(1046,0.35,0.36); }
@@ -419,20 +526,29 @@ function togglePresenterTheme(){
 setPresenterTheme(getPresenterTheme());
 
 function getMotiveMeta(m){
-  const key = m === 'curso6' ? 'curso6' : 'bootcamp';
+  const key = normMotive(m);
   const def = {
     bootcamp: { id:'bootcamp', label:'🎓 Bootcamp · Examen Final', badge:'🎓 Bootcamp', desc:'500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.' },
+    curso1: { id:'curso1', label:'📘 Curso 1: Introducción a la Ciberseguridad', badge:'📘 Curso 1', desc:'60 reactivos oficiales de los Módulos 1 al 5: Cubo McCumber, malware, contraseñas, organización y ética.' },
+    curso2: { id:'curso2', label:'🌐 Curso 2: Conceptos básicos de redes', badge:'🌐 Curso 2', desc:'60 reactivos oficiales (C2_001–C2_060) de los Módulos 1 al 17: OSI/TCP-IP, IPv4/IPv6, Ethernet, ARP, VLANs, ICMP y diagnóstico.' },
+    curso3: { id:'curso3', label:'🖧 Curso 3: Dispositivos de Red y Configuración Inicial', badge:'🖧 Curso 3', desc:'60 reactivos oficiales (C3_001–C3_060) de los Módulos 1 al 12: diseño jerárquico, nube, binario/hex, Ethernet, IPv4/IPv6, ARP, DNS/DHCP, TCP/UDP, Cisco IOS CLI e ICMP.' },
+    curso5: { id:'curso5', label:'🧱 Curso 5: Defensa de la Red', badge:'🧱 Curso 5', desc:'44 reactivos de los Módulos 1 al 11: monitoreo, ACLs, firewalls, IPS, endpoints, PKI, Wi-Fi, nube y hardening.' },
     curso6: { id:'curso6', label:'🛡️ Clase del Curso 6', badge:'🛡️ Curso 6', desc:'54 reactivos de los Módulos 1 al 6: gobernanza, CLI/pentest, CTI, CVSS, riesgos y forense.' }
   };
   return (window.MARATON_MOTIVES && window.MARATON_MOTIVES[key]) || def[key];
 }
 
 function setSetupMotive(m){
-  selectedMotive = m === 'curso6' ? 'curso6' : 'bootcamp';
-  document.getElementById('setupMotiveBootcamp').classList.toggle('active', selectedMotive === 'bootcamp');
-  document.getElementById('setupMotiveCurso6').classList.toggle('active', selectedMotive === 'curso6');
+  selectedMotive = normMotive(m);
+  document.querySelectorAll('.motive-opt[data-setup-motive]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-setup-motive') === selectedMotive);
+  });
   const decks = window.MARATON_DECKS || {};
   if (decks.bootcamp) document.getElementById('setupCntBootcamp').textContent = `${decks.bootcamp.length} fichas CyberOps`;
+  if (decks.curso1) document.getElementById('setupCntCurso1').textContent = `${decks.curso1.length} fichas · Módulos 1–5`;
+  if (decks.curso2) document.getElementById('setupCntCurso2').textContent = `${decks.curso2.length} fichas · Módulos 1–17`;
+  if (decks.curso3) document.getElementById('setupCntCurso3').textContent = `${decks.curso3.length} fichas · Módulos 1–12`;
+  if (decks.curso5) document.getElementById('setupCntCurso5').textContent = `${decks.curso5.length} fichas · Módulos 1–11`;
   if (decks.curso6) document.getElementById('setupCntCurso6').textContent = `${decks.curso6.length} fichas · Módulos 1–6`;
   document.getElementById('setupMotiveDesc').textContent = getMotiveMeta(selectedMotive).desc;
 }
@@ -446,12 +562,80 @@ function getPool(){
   return (window.ALL_CARDS && window.ALL_CARDS.length) ? window.ALL_CARDS : FALLBACK_CARDS;
 }
 
+function buildShuffledDeck(motiveKey){
+  const pool = getPool();
+  let prevOrder = null;
+  try {
+    const raw = sessionStorage.getItem('maraton_prev_deck_' + motiveKey);
+    if (raw) prevOrder = JSON.parse(raw);
+  } catch {}
+  const shuffled = (window.ND && ND.shuffleFisherYates)
+    ? ND.shuffleFisherYates(pool, prevOrder, getCardKey)
+    : pool.slice();
+  deckOrder = shuffled;
+  deckCursor = 0;
+  try {
+    sessionStorage.setItem('maraton_prev_deck_' + motiveKey, JSON.stringify(shuffled.map(getCardKey)));
+  } catch {}
+}
+
+async function refreshTutorStatus(){
+  const hint = document.getElementById('tutorAuthHint');
+  const inp = document.getElementById('cfgTutorPin');
+  try {
+    const st = window.ND && ND.maratonTutorStatus ? await ND.maratonTutorStatus() : { configured: false };
+    tutorConfigured = !!st.configured;
+    if (hint) {
+      hint.textContent = tutorConfigured
+        ? (st.via_env
+          ? 'Clave de Tutor protegida por servidor: ingresa la clave autorizada para abrir la sala.'
+          : 'Control de Tutor ya configurado: ingresa el PIN de Tutor vigente para desbloquear la sala.')
+        : 'Primera configuración: define un PIN de Tutor (mín. 4 caracteres) para proteger el control de fase y sala.';
+    }
+    if (inp) {
+      inp.placeholder = tutorConfigured ? 'Ingresa el PIN de Tutor vigente' : 'Define tu PIN de Tutor (mín. 4 caracteres)';
+    }
+  } catch {
+    if (hint) hint.textContent = 'Define o ingresa un PIN de Tutor (mín. 4 caracteres).';
+  }
+}
+refreshTutorStatus();
+
+async function pushTutorSync(st){
+  if (!tutorKey || !st || !window.ND || !ND.maratonTutorUpdate) return;
+  try {
+    const phase = resolvePhase();
+    const card = st.currentCard || null;
+    const activeCount = Object.keys(st.players || {}).length;
+    await ND.maratonTutorUpdate(tutorKey, {
+      room_code: room,
+      room_status: st.status || 'waiting',
+      motive: normMotive(st.motive || selectedMotive),
+      q_index: Number(st.qIndex || st.roundId || 0),
+      question_id: card ? getCardKey(card) : '',
+      phase,
+      answer_duration_sec: Number(st.duration || 25),
+      active_count: activeCount,
+      current_card_public: card ? {
+        id: getCardKey(card),
+        q: card.q,
+        opts: card.opts,
+        cat: card.cat || card.mod || '',
+        diff: card.diff || '',
+        mod: card.mod || '',
+        correct: (phase === 'REVEAL' || st.status === 'resolved' || st.status === 'finished') ? card.correct : undefined,
+        why: (phase === 'REVEAL' || st.status === 'resolved' || st.status === 'finished') ? card.why : undefined,
+      } : null,
+    });
+  } catch {}
+}
+
 async function api(body){
   try{
     const r = await fetch('api.php', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...body, role:'presenter'})
+      body:JSON.stringify({...body, role:'presenter', tutorKey})
     });
     return await r.json();
   }catch(e){
@@ -460,25 +644,75 @@ async function api(body){
 }
 
 async function createRoom(){
+  const errEl = document.getElementById('tutorAuthErr');
+  errEl.style.display = 'none';
+  const pin = document.getElementById('cfgTutorPin').value.trim();
+  if (pin.length < 4) {
+    errEl.textContent = 'Ingresa o define un PIN de Tutor de al menos 4 caracteres.';
+    errEl.style.display = 'block';
+    return;
+  }
+  const btn = document.getElementById('btnCreateRoom');
+  btn.disabled = true;
+  try {
+    if (window.ND && ND.maratonTutorClaim) {
+      await ND.maratonTutorClaim(pin);
+    }
+    tutorKey = pin;
+    tutorConfigured = true;
+  } catch (err) {
+    btn.disabled = false;
+    errEl.textContent = (err && err.message) ? err.message : 'PIN de Tutor inválido.';
+    errEl.style.display = 'block';
+    return;
+  }
+
   const goal = parseInt(document.getElementById('cfgGoal').value, 10);
   const duration = parseInt(document.getElementById('cfgDuration').value, 10);
   const j = await api({action:'create', goal, duration, motive: selectedMotive});
+  btn.disabled = false;
   if(j.ok){
     room = j.room;
-    usedQuestions = [];
     lastResolvedRound = -1;
+    lastInactiveCount = 0;
     lastTickSec = -1;
+    buildShuffledDeck(selectedMotive);
     try{
       localStorage.setItem('maraton_presenter_room', room);
-      localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
     }catch(e){}
     enterRoomUI(j.state);
+    pushTutorSync(j.state);
+  } else {
+    errEl.textContent = j.error || 'No se pudo crear la sala.';
+    errEl.style.display = 'block';
+  }
+}
+
+async function unlockTutorSession(){
+  const inp = document.getElementById('unlockPinInput');
+  const pin = (inp ? inp.value : '').trim();
+  if (pin.length < 4) return;
+  try {
+    if (window.ND && ND.maratonTutorClaim) {
+      await ND.maratonTutorClaim(pin);
+    }
+    tutorKey = pin;
+    const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&tutorKey=${encodeURIComponent(tutorKey)}&t=${Date.now()}`);
+    const j = await r.json();
+    if (j.ok) {
+      state = j.state;
+      renderAll();
+      pushTutorSync(state);
+    }
+  } catch (err) {
+    if (inp) { inp.value = ''; inp.placeholder = (err && err.message) ? err.message : 'PIN incorrecto'; }
   }
 }
 
 function enterRoomUI(initialState){
   state = initialState;
   if (state && state.motive) selectedMotive = state.motive;
+  if (!deckOrder.length) buildShuffledDeck(selectedMotive);
   document.getElementById('setup').style.display = 'none';
   document.getElementById('game').style.display = 'block';
   document.getElementById('roomCode').textContent = room;
@@ -500,18 +734,20 @@ function newRoom(){
   clearTimeout(pollTimer);
   try{ localStorage.removeItem('maraton_presenter_room'); }catch(e){}
   room = ''; state = null;
-  usedQuestions = [];
+  deckOrder = [];
+  deckCursor = 0;
   lastResolvedRound = -1;
+  lastInactiveCount = 0;
   lastTickSec = -1;
   document.getElementById('game').style.display = 'none';
   document.getElementById('setup').style.display = 'block';
   setSetupMotive(selectedMotive);
+  refreshTutorStatus();
 }
 
 (async function restore(){
   if(!room) return;
   try{
-    usedQuestions = JSON.parse(localStorage.getItem('maraton_used_' + room) || '[]');
     const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&t=${Date.now()}`);
     const j = await r.json();
     if(j.ok) enterRoomUI(j.state);
@@ -522,18 +758,20 @@ function newRoom(){
 async function poll(){
   if(!room) return;
   try{
-    const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&t=${Date.now()}`);
+    const qUrl = `api.php?action=state&room=${encodeURIComponent(room)}&role=presenter&tutorKey=${encodeURIComponent(tutorKey)}&t=${Date.now()}`;
+    const r = await fetch(qUrl);
     const j = await r.json();
     if(j.ok){
       state = j.state;
-      if(state.status === 'playing'){
+      const phase = resolvePhase();
+      if(state.status === 'playing' && phase === 'ANSWERING'){
         localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
       }
       renderAll();
 
       const total = Object.keys(state.players || {}).length;
       const answered = (state.answeredIds || []).length;
-      if(total > 0 && answered >= total && state.status === 'playing' && state.currentCard && lastResolvedRound !== state.roundId){
+      if(total > 0 && answered >= total && state.status === 'playing' && phase === 'ANSWERING' && state.currentCard && lastResolvedRound !== state.roundId){
         resolveCard();
       }
     }
@@ -548,15 +786,16 @@ function startPolling(){
 
 setInterval(()=>{
   if(!state) return;
-  const duration = Number(state.duration || 45);
+  const duration = Number(state.duration || 25);
+  const phase = resolvePhase();
   let rem = 0;
 
-  if(state.status === 'playing' && state.currentCard){
+  if(state.status === 'playing' && phase === 'ANSWERING' && state.currentCard){
     rem = Math.max(0, (localDeadline - performance.now()) / 1000);
     const sec = Math.ceil(rem);
     const timerEl = document.getElementById('timer');
-    timerEl.textContent = sec;
-    timerEl.className = 'timer-num' + (sec <= 5 ? ' crit' : sec <= 12 ? ' warn' : '');
+    timerEl.textContent = sec + 's';
+    timerEl.className = 'timer-num' + (sec <= 5 ? ' crit' : sec <= 10 ? ' warn' : '');
     document.getElementById('timerBar').style.width = Math.max(0, Math.min(100, (rem / duration) * 100)) + '%';
 
     if(sec <= 5 && sec > 0 && sec !== lastTickSec){
@@ -579,15 +818,35 @@ function renderAll(){
   const players = Object.values(state.players || {});
   const total = players.length;
   const answered = (state.answeredIds || []).length;
+  const phase = resolvePhase();
+  const needsUnlock = !tutorKey;
 
-  const motiveKey = state.motive === 'curso6' ? 'curso6' : 'bootcamp';
+  const unlockBanner = document.getElementById('tutorUnlockBanner');
+  if (unlockBanner) unlockBanner.style.display = needsUnlock ? 'flex' : 'none';
+
+  const motiveKey = normMotive(state.motive);
   selectedMotive = motiveKey;
   const motiveMeta = getMotiveMeta(motiveKey);
   const poolLen = getPool().length;
   document.getElementById('motiveBadge').textContent = `${motiveMeta.label} (${poolLen})`;
-  const btnMotive = document.getElementById('btnMotive');
-  btnMotive.textContent = motiveKey === 'curso6' ? '🎯 Motivo: Curso 6' : '🎯 Motivo: Bootcamp';
-  btnMotive.disabled = state.status === 'finished';
+  const liveMotiveEl = document.getElementById('liveMotive');
+  if (liveMotiveEl) {
+    liveMotiveEl.value = motiveKey;
+    liveMotiveEl.disabled = state.status === 'finished' || needsUnlock;
+  }
+
+  const liveDurEl = document.getElementById('liveDuration');
+  if (liveDurEl) {
+    const dVal = String(state.duration || 25);
+    if (!Array.from(liveDurEl.options).some(o => o.value === dVal)) {
+      const opt = document.createElement('option');
+      opt.value = dVal;
+      opt.textContent = `⏱️ ${dVal}s`;
+      liveDurEl.appendChild(opt);
+    }
+    liveDurEl.value = dVal;
+    liveDurEl.disabled = state.status === 'finished' || needsUnlock || (state.status === 'playing' && phase === 'ANSWERING');
+  }
 
   document.getElementById('playerCount').textContent = `👥 ${total} jugador${total===1?'':'es'}`;
   document.getElementById('answerCount').textContent = `📩 ${answered}/${total}`;
@@ -602,29 +861,51 @@ function renderAll(){
       liveGoalEl.appendChild(opt);
     }
     liveGoalEl.value = goalVal;
-    liveGoalEl.disabled = state.status === 'finished';
+    liveGoalEl.disabled = state.status === 'finished' || needsUnlock;
   }
 
-  const statusMap = {
-    waiting: '⏳ En lobby',
-    playing: '🟢 En vivo',
-    paused: '⏸ Pausado',
-    resolved: '✅ Ronda resuelta',
-    finished: '🏁 Finalizado'
-  };
-  document.getElementById('statusBadge').textContent = statusMap[state.status] || state.status;
+  let statusBadgeTxt = '⏳ En lobby';
+  if (state.status === 'playing') {
+    statusBadgeTxt = phase === 'READING' ? '📖 Fase Lectura' : '🟢 Respondiendo';
+  } else if (state.status === 'paused') statusBadgeTxt = '⏸ Pausado';
+  else if (state.status === 'resolved') statusBadgeTxt = '✅ Revelado';
+  else if (state.status === 'finished') statusBadgeTxt = '🏁 Finalizado';
+  document.getElementById('statusBadge').textContent = statusBadgeTxt;
 
   const btnNext = document.getElementById('btnNext');
+  const btnStartAns = document.getElementById('btnStartAnswering');
   const btnPause = document.getElementById('btnPause');
   const btnResolve = document.getElementById('btnResolve');
   const btnFinish = document.getElementById('btnFinish');
 
-  btnNext.disabled = state.status === 'finished';
-  btnNext.textContent = !state.currentCard ? '▶ Iniciar Ronda' : (state.status === 'playing' ? '⏭ Saltar y Siguiente' : '▶ Siguiente Pregunta');
-  btnPause.disabled = !(state.status === 'playing' || state.status === 'paused') || !state.currentCard;
+  const inReading = state.status === 'playing' && phase === 'READING' && !!state.currentCard;
+  const inAnswering = (state.status === 'playing' || state.status === 'paused') && phase === 'ANSWERING' && !!state.currentCard;
+
+  if (btnStartAns) {
+    btnStartAns.style.display = inReading ? 'inline-flex' : 'none';
+    btnStartAns.disabled = needsUnlock;
+  }
+  btnNext.disabled = state.status === 'finished' || needsUnlock;
+  btnNext.textContent = !state.currentCard
+    ? '▶ Iniciar Ronda'
+    : (state.status === 'resolved' ? '➡️ Siguiente pregunta' : '⏭ Saltar pregunta');
+  btnPause.disabled = !inAnswering || needsUnlock;
   btnPause.textContent = state.status === 'paused' ? '▶ Reanudar' : '⏸ Pausar';
-  btnResolve.disabled = state.status !== 'playing' || !state.currentCard;
-  btnFinish.disabled = state.status === 'finished';
+  btnResolve.disabled = state.status !== 'playing' || !state.currentCard || needsUnlock;
+  btnFinish.disabled = state.status === 'finished' || needsUnlock;
+
+  const inactiveNotice = document.getElementById('inactiveNotice');
+  const remList = Object.values(state.removedInactive || {});
+  if (inactiveNotice) {
+    if (remList.length > lastInactiveCount) {
+      const latest = remList[remList.length - 1];
+      inactiveNotice.style.display = 'flex';
+      inactiveNotice.innerHTML = `<span>⏳ <b>${esc(latest.name)}</b> fue desconectado automáticamente tras 4 rondas consecutivas sin responder.</span>`;
+    } else if (!remList.length) {
+      inactiveNotice.style.display = 'none';
+    }
+    lastInactiveCount = remList.length;
+  }
 
   renderTrack(players);
   renderCard();
@@ -649,6 +930,12 @@ function renderTrack(players){
     const hasAnswered = state.status === 'playing' && answeredSet.has(p.id);
     const streakHtml = p.streak >= 2 ? `<span class="streak-tag">🔥 x${p.streak}</span>` : '';
     const checkHtml = hasAnswered ? `<span class="answered-check">✓</span>` : '';
+    const missed = Number(p.missedRounds || 0);
+    const missedHtml = missed === 3
+      ? `<span class="streak-tag" style="background:rgba(230,57,86,.35);color:#ffd2da;border:1px solid rgba(230,57,86,.6)" title="Alerta Keep-Alive: 3 rondas sin responder">⚠️ Keep-Alive 3/4</span>`
+      : missed >= 1
+        ? `<span class="streak-tag" style="background:rgba(230,57,86,.22);color:#ff9fb0" title="Inactivo (${missed}/4 para desconexión)">⏳ ${missed}/4</span>`
+        : '';
     return `
       <div class="lane ${idx===0 && p.pos>0 ? 'leader':''}">
         <div class="lane-top">
@@ -657,7 +944,7 @@ function renderTrack(players){
             <span class="lane-name">${esc(p.name)}</span>
           </div>
           <div class="lane-badges">
-            ${checkHtml}${streakHtml}
+            ${checkHtml}${streakHtml}${missedHtml}
             <b>${p.pos}${goal>0?'/'+goal:''} pts</b>
             <button class="kick-btn" title="Expulsar jugador" onclick="kickPlayer('${esc(p.id)}')">✕</button>
           </div>
@@ -675,19 +962,40 @@ function renderCard(){
   const box = document.getElementById('cardBox');
   const tag = document.getElementById('roundTag');
   const timerEl = document.getElementById('timer');
+  const phaseBanner = document.getElementById('phaseBanner');
+  const phase = resolvePhase();
 
   if(state.status === 'waiting' || !state.currentCard){
     tag.textContent = 'Sala lista';
     timerEl.textContent = '--';
     timerEl.className = 'timer-num';
     document.getElementById('timerBar').style.width = '100%';
-    box.innerHTML = `<div class="waiting-stage"><h3>Esperando para iniciar</h3><p>Presiona <b>"▶ Iniciar Ronda"</b> para mostrar la siguiente tarjeta.</p></div>`;
+    if (phaseBanner) phaseBanner.style.display = 'none';
+    box.innerHTML = `<div class="waiting-stage"><h3>Esperando para iniciar</h3><p>Presiona <b>"▶ Iniciar Ronda"</b> para mostrar la pregunta en fase de lectura.</p></div>`;
     return;
   }
 
   const c = state.currentCard;
   tag.textContent = `Pregunta #${state.roundId || 1}`;
-  if(state.status === 'resolved'){
+  if(phaseBanner){
+    phaseBanner.style.display = 'flex';
+    if(state.status === 'resolved' || state.status === 'finished'){
+      phaseBanner.className = 'phase-banner phase-reveal';
+      phaseBanner.innerHTML = '<span>✅ <b>Fase 3 · Respuesta revelada</b></span><span>Presiona "➡️ Siguiente pregunta" para continuar</span>';
+    } else if(phase === 'READING'){
+      phaseBanner.className = 'phase-banner phase-reading';
+      phaseBanner.innerHTML = '<span>📖 <b>Fase 1 · Lectura (Cronómetro detenido)</b></span><span>Opciones bloqueadas hasta que presiones ▶️ Iniciar tiempo</span>';
+    } else {
+      phaseBanner.className = 'phase-banner phase-answering';
+      phaseBanner.innerHTML = `<span>🟢 <b>Fase 2 · Tiempo de respuesta activo</b></span><span>Los estudiantes ya pueden responder (${Number(state.duration || 25)}s)</span>`;
+    }
+  }
+
+  if(state.status === 'playing' && phase === 'READING'){
+    timerEl.textContent = '⏸️ Lectura';
+    timerEl.className = 'timer-num warn';
+    document.getElementById('timerBar').style.width = '100%';
+  } else if(state.status === 'resolved'){
     timerEl.textContent = '✓';
     timerEl.className = 'timer-num';
     document.getElementById('timerBar').style.width = '0%';
@@ -721,9 +1029,18 @@ function renderCard(){
       </div>`;
   }).join('');
 
-  const modHtml = c.mod ? `<div class="q-mod">${esc(c.mod)}</div>` : '';
+  const modLabel = c.cat || c.mod || '';
+  const modHtml = modLabel ? `<span class="q-mod">${esc(modLabel)}</span>` : '';
+  const diffHtml = c.diff ? `<span class="q-diff">Dificultad: ${esc(c.diff)}</span>` : '';
+  const metaRow = (modHtml || diffHtml) ? `<div class="q-meta-row">${modHtml}${diffHtml}</div>` : '';
+  const readingCta = (state.status === 'playing' && phase === 'READING')
+    ? `<div style="margin-top:.95rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;background:#fff8e6;border:1px solid #f0cf72;border-radius:10px;padding:.7rem .9rem;color:#573d05;font-size:.88rem">
+         <span>⏸️ Los estudiantes ven la pregunta pero sus botones están bloqueados.</span>
+         <button class="btn btn-gold" onclick="startAnsweringPhase()">▶️ Iniciar tiempo de respuesta (${Number(state.duration || 25)}s)</button>
+       </div>`
+    : '';
   const whyHtml = showResult && c.why ? `<div class="why-box"><b>💡 Respuesta correcta (${letters[c.correct]}):</b> ${esc(c.why)}</div>` : '';
-  box.innerHTML = `${modHtml}<div class="q-text">${esc(c.q)}</div><div class="opts-grid">${optsHtml}</div>${whyHtml}`;
+  box.innerHTML = `${metaRow}<div class="q-text">${esc(c.q)}</div><div class="opts-grid">${optsHtml}</div>${readingCta}${whyHtml}`;
 }
 
 function renderWinnerState(players){
@@ -769,15 +1086,25 @@ function renderWinnerState(players){
   }
 }
 
-async function toggleMotive(){
+async function changeMotive(val){
   if(!room || !state || state.status === 'finished') return;
-  const next = state.motive === 'curso6' ? 'bootcamp' : 'curso6';
+  const next = normMotive(val);
   const j = await api({action:'config', room, motive: next});
   if(j.ok){
     state = j.state;
     selectedMotive = state.motive || next;
+    buildShuffledDeck(selectedMotive);
     renderAll();
+    pushTutorSync(state);
   }
+}
+
+async function toggleMotive(){
+  if(!room || !state || state.status === 'finished') return;
+  const order = ['bootcamp', 'curso1', 'curso2', 'curso3', 'curso5', 'curso6'];
+  const cur = normMotive(state.motive);
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  return changeMotive(next);
 }
 
 async function changeGoal(val){
@@ -790,28 +1117,53 @@ async function changeGoal(val){
   }
 }
 
-async function handleNext(){
-  const pool = getPool();
-  let available = pool.filter(c => !usedQuestions.includes(c.q));
-  if(!available.length){
-    usedQuestions = [];
-    available = [...pool];
-  }
-  const card = available[Math.floor(Math.random() * available.length)];
-  usedQuestions.push(card.q);
-  localStorage.setItem('maraton_used_' + room, JSON.stringify(usedQuestions));
-  lastTickSec = -1;
-
-  const j = await api({action:'setCard', room, card});
+async function changeDuration(val){
+  if(!room || !state || state.status === 'finished') return;
+  const duration = Math.max(5, Math.min(120, parseInt(val, 10) || 25));
+  const j = await api({action:'config', room, duration});
   if(j.ok){
     state = j.state;
-    localDeadline = performance.now() + (Number(state.remaining || state.duration || 45) * 1000);
     renderAll();
+    pushTutorSync(state);
+  }
+}
+
+async function handleNext(){
+  if(!tutorKey) return;
+  const motiveKey = normMotive((state && state.motive) ? state.motive : selectedMotive);
+  if (!deckOrder.length || deckCursor >= deckOrder.length) {
+    buildShuffledDeck(motiveKey);
+  }
+  const card = deckOrder[deckCursor++];
+  lastTickSec = -1;
+  const qIndex = Number((state && state.roundId) || 0) + 1;
+
+  const j = await api({action:'setCard', room, card, qIndex});
+  if(j.ok){
+    state = j.state;
+    renderAll();
+    pushTutorSync(state);
+  }
+}
+
+async function startAnsweringPhase(){
+  if(!tutorKey || !state || !state.currentCard) return;
+  if(resolvePhase() !== 'READING' || state.status !== 'playing') return;
+  const durEl = document.getElementById('liveDuration');
+  const dur = durEl ? Math.max(5, Math.min(120, parseInt(durEl.value, 10) || 25)) : Number(state.duration || 25);
+  lastTickSec = -1;
+  const j = await api({action:'startAnswering', room, duration: dur});
+  if(j.ok){
+    state = j.state;
+    localDeadline = performance.now() + (Number(state.remaining || dur) * 1000);
+    playTone('start');
+    renderAll();
+    pushTutorSync(state);
   }
 }
 
 async function resolveCard(){
-  if(!state || !state.currentCard || lastResolvedRound === state.roundId) return;
+  if(!tutorKey || !state || !state.currentCard || lastResolvedRound === state.roundId) return;
   const targetRound = state.roundId;
   lastResolvedRound = targetRound;
   const j = await api({action:'resolve', room, correct: state.currentCard.correct});
@@ -819,48 +1171,71 @@ async function resolveCard(){
     state = j.state;
     playTone('resolve');
     renderAll();
+    pushTutorSync(state);
   } else if(lastResolvedRound === targetRound) {
     lastResolvedRound = -1;
   }
 }
 
 async function togglePause(){
+  if(!tutorKey) return;
   const j = await api({action:'pause', room});
   if(j.ok){
     state = j.state;
-    if(state.status === 'playing'){
+    if(state.status === 'playing' && resolvePhase() === 'ANSWERING'){
       localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
     }
     renderAll();
+    pushTutorSync(state);
   }
 }
 
 async function finishGame(){
+  if(!tutorKey) return;
   const j = await api({action:'finish', room});
   if(j.ok){
     state = j.state;
     playTone('win');
     launchConfetti();
     renderAll();
+    pushTutorSync(state);
   }
 }
 
 async function resetGame(){
-  usedQuestions = [];
+  if(!tutorKey) return;
   lastResolvedRound = -1;
+  lastInactiveCount = 0;
   lastTickSec = -1;
-  try{ localStorage.setItem('maraton_used_' + room, JSON.stringify([])); }catch(e){}
+  buildShuffledDeck(normMotive((state && state.motive) ? state.motive : selectedMotive));
   const j = await api({action:'reset', room});
   if(j.ok){
     state = j.state;
     renderAll();
+    pushTutorSync(state);
   }
 }
 
 async function kickPlayer(pid){
+  if(!tutorKey) return;
   const j = await api({action:'kick', room, playerId: pid});
   if(j.ok){ state = j.state; renderAll(); }
 }
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat) return;
+  const gameEl = document.getElementById('game');
+  if (!gameEl || gameEl.style.display === 'none' || !state || !tutorKey) return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+  e.preventDefault();
+  const phase = resolvePhase();
+  if (state.status === 'playing' && phase === 'READING' && state.currentCard) {
+    startAnsweringPhase();
+  } else if (state.status === 'waiting' || state.status === 'resolved') {
+    handleNext();
+  }
+});
 
 function launchConfetti(){
   const canvas = document.getElementById('confetti');

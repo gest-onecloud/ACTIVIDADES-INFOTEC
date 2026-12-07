@@ -48,6 +48,8 @@ const USERS_FILE = path.join(DATA_DIR, 'users.csv');
 const SCORES_FILE = path.join(DATA_DIR, 'scores.csv');
 const ACTIVE_FILE = path.join(DATA_DIR, 'active_now.json');
 const NONCE_FILE = path.join(DATA_DIR, 'used_nonces.json');
+const TUTOR_KEY_FILE = path.join(DATA_DIR, 'tutor_key.hash');
+const MARATON_ROOM_FILE = path.join(DATA_DIR, 'maraton_room.json');
 const SECRET_KEY_FILE = path.join(DATA_DIR, 'secret.key');
 const RSA_PRIV_FILE = path.join(DATA_DIR, 'rsa_private.pem');
 const RSA_PUB_FILE = path.join(DATA_DIR, 'rsa_public.pem');
@@ -149,6 +151,96 @@ function encryptEmailGcm(emailLower: string): string {
   const encrypted = Buffer.concat([cipher.update(emailLower, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, encrypted]).toString('base64');
+}
+
+function getEnvTutorKey(): string {
+  return String(process.env.MARATON_TUTOR_KEY || '').trim();
+}
+
+function getTutorKeyStatus(): { configured: boolean; via_env: boolean } {
+  if (getEnvTutorKey() !== '') {
+    return { configured: true, via_env: true };
+  }
+  if (existsSync(TUTOR_KEY_FILE)) {
+    const raw = readFileSync(TUTOR_KEY_FILE, 'utf8').trim();
+    if (raw !== '') return { configured: true, via_env: false };
+  }
+  return { configured: false, via_env: false };
+}
+
+function timingSafeStrEqual(a: string, b: string): boolean {
+  const bufA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const bufB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function hashTutorKeyScrypt(key: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(key, salt, 64).toString('hex');
+  return JSON.stringify({ alg: 'scrypt', salt, hash });
+}
+
+function verifyTutorKey(candidate: string): boolean {
+  const cand = String(candidate || '').trim();
+  if (!cand) return false;
+  const envKey = getEnvTutorKey();
+  if (envKey !== '') {
+    return timingSafeStrEqual(envKey, cand);
+  }
+  if (!existsSync(TUTOR_KEY_FILE)) return false;
+  const raw = readFileSync(TUTOR_KEY_FILE, 'utf8').trim();
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { alg?: string; salt?: string; hash?: string };
+    if (parsed && parsed.alg === 'scrypt' && parsed.salt && parsed.hash) {
+      const derived = crypto.scryptSync(cand, parsed.salt, 64).toString('hex');
+      return timingSafeHexEqual(derived, parsed.hash);
+    }
+  } catch {
+    // fallback non-JSON
+  }
+  return false;
+}
+
+interface MaratonRoomPublicSnapshot {
+  room_code: string;
+  room_status: string;
+  motive: MaratonMotive;
+  q_index: number;
+  question_id: string;
+  phase: 'READING' | 'ANSWERING' | 'REVEAL';
+  answer_duration_sec: number;
+  answer_started_at: number | null;
+  active_count: number;
+  current_card_public: {
+    id: string;
+    q: string;
+    opts: string[];
+    cat: string;
+    diff: string;
+    mod: string;
+    correct?: number;
+    why?: string;
+  } | null;
+  updated_at: string;
+  remaining_sec?: number;
+}
+
+async function readMaratonRoomSnapshot(): Promise<MaratonRoomPublicSnapshot | null> {
+  if (!existsSync(MARATON_ROOM_FILE)) return null;
+  try {
+    const raw = await fs.readFile(MARATON_ROOM_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as MaratonRoomPublicSnapshot;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeMaratonRoomSnapshot(room: MaratonRoomPublicSnapshot): Promise<void> {
+  const tmp = `${MARATON_ROOM_FILE}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(room, null, 2), 'utf8');
+  await fs.rename(tmp, MARATON_ROOM_FILE);
 }
 
 // Simple per-file mutex queue to serialize CSV/JSON read-modify-write safely
@@ -384,6 +476,45 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
         ok: true,
         pubkey: RSA_KEYS.publicPem,
         token: sess.token,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    if (queryAction === 'maraton_tutor_status') {
+      const st = getTutorKeyStatus();
+      res.json({
+        ok: true,
+        configured: st.configured,
+        via_env: st.via_env,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    if (queryAction === 'maraton_poll') {
+      const room = await withFileLock('maraton_room', () => readMaratonRoomSnapshot());
+      const nowFloat = Date.now() / 1000;
+      if (room) {
+        const phase = String(room.phase || 'READING').toUpperCase();
+        const dur = Math.max(5, Math.min(120, Math.round(Number(room.answer_duration_sec || 25))));
+        const startedAt = typeof room.answer_started_at === 'number' ? room.answer_started_at : null;
+        let rem = 0;
+        if (phase === 'ANSWERING' && startedAt !== null && room.room_status === 'playing') {
+          rem = Math.max(0, Math.round((dur - (nowFloat - startedAt)) * 100) / 100);
+        }
+        room.remaining_sec = rem;
+        if (phase !== 'REVEAL' && room.room_status !== 'resolved' && room.room_status !== 'finished') {
+          if (room.current_card_public) {
+            delete room.current_card_public.correct;
+            delete room.current_card_public.why;
+          }
+        }
+      }
+      res.json({
+        ok: true,
+        room,
+        server_now: nowFloat,
         server_time: nowCdmx(),
       });
       return;
@@ -724,6 +855,110 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
     return;
   }
 
+  if (action === 'maraton_tutor_claim') {
+    const tutorKey = String(input.tutor_key ?? '').trim();
+    if (tutorKey.length < 4 || tutorKey.length > 64) {
+      res.status(400).json({ ok: false, error: 'El PIN de Tutor debe tener entre 4 y 64 caracteres.' });
+      return;
+    }
+    const st = getTutorKeyStatus();
+    if (st.configured) {
+      if (verifyTutorKey(tutorKey)) {
+        res.json({ ok: true, configured: true, verified: true, server_time: nowCdmx() });
+        return;
+      }
+      res.status(409).json({ ok: false, error: 'Ya existe una clave de Tutor configurada. Ingresa la clave vigente.' });
+      return;
+    }
+    const stored = hashTutorKeyScrypt(tutorKey);
+    writeFileSync(TUTOR_KEY_FILE, `${stored}\n`, { encoding: 'utf8', mode: 0o600 });
+    try { chmodSync(TUTOR_KEY_FILE, 0o600); } catch {}
+    res.json({ ok: true, configured: true, claimed: true, server_time: nowCdmx() });
+    return;
+  }
+
+  if (action === 'maraton_tutor') {
+    const tutorKey = String(input.tutor_key ?? '').trim();
+    const st = getTutorKeyStatus();
+    if (!st.configured) {
+      res.status(403).json({ ok: false, error: 'Configura primero el PIN de Tutor en el panel.' });
+      return;
+    }
+    if (!verifyTutorKey(tutorKey)) {
+      res.status(403).json({ ok: false, error: 'Clave o PIN de Tutor inválido.' });
+      return;
+    }
+
+    const roomCode = String(input.room_code ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const statusCand = String(input.room_status ?? 'waiting').trim().toLowerCase();
+    const roomStatus = ['waiting', 'playing', 'paused', 'resolved', 'finished'].includes(statusCand) ? statusCand : 'waiting';
+    const motive = normalizeMaratonMotive(input.motive);
+    const phaseCand = String(input.phase ?? 'READING').trim().toUpperCase();
+    const phase: 'READING' | 'ANSWERING' | 'REVEAL' =
+      phaseCand === 'ANSWERING' || phaseCand === 'REVEAL' ? phaseCand : 'READING';
+    const qIndex = Math.max(0, Math.round(Number(input.q_index ?? 0) || 0));
+    const questionId = String(input.question_id ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const durSec = Math.max(5, Math.min(120, Math.round(Number(input.answer_duration_sec ?? 25) || 25)));
+    const activeCount = Math.max(0, Math.round(Number(input.active_count ?? 0) || 0));
+
+    const snapshot = await withFileLock('maraton_room', async () => {
+      let answerStartedAt: number | null = null;
+      if (phase === 'ANSWERING' && roomStatus === 'playing') {
+        const prev = await readMaratonRoomSnapshot();
+        if (
+          prev &&
+          prev.room_code === roomCode &&
+          prev.q_index === qIndex &&
+          prev.phase === 'ANSWERING' &&
+          typeof prev.answer_started_at === 'number'
+        ) {
+          answerStartedAt = prev.answer_started_at;
+        } else {
+          answerStartedAt = Date.now() / 1000;
+        }
+      }
+
+      const cardIn = input.current_card_public as Record<string, unknown> | null | undefined;
+      let cardPublic: MaratonRoomPublicSnapshot['current_card_public'] = null;
+      if (cardIn && typeof cardIn === 'object' && cardIn.q) {
+        const optsClean = Array.isArray(cardIn.opts)
+          ? cardIn.opts.slice(0, 4).map((o) => String(o ?? '').trim().slice(0, 260))
+          : [];
+        cardPublic = {
+          id: String(cardIn.id ?? questionId).replace(/[^a-zA-Z0-9_-]/g, ''),
+          q: String(cardIn.q ?? '').trim().slice(0, 500),
+          opts: optsClean,
+          cat: String(cardIn.cat ?? cardIn.mod ?? '').trim().slice(0, 80),
+          diff: String(cardIn.diff ?? '').trim().slice(0, 24),
+          mod: String(cardIn.mod ?? '').trim().slice(0, 80),
+        };
+        if (phase === 'REVEAL' || roomStatus === 'resolved' || roomStatus === 'finished') {
+          if (cardIn.correct !== undefined) cardPublic.correct = Math.round(Number(cardIn.correct));
+          if (cardIn.why !== undefined) cardPublic.why = String(cardIn.why ?? '').trim().slice(0, 500);
+        }
+      }
+
+      const nextRoom: MaratonRoomPublicSnapshot = {
+        room_code: roomCode,
+        room_status: roomStatus,
+        motive,
+        q_index: qIndex,
+        question_id: questionId,
+        phase,
+        answer_duration_sec: durSec,
+        answer_started_at: answerStartedAt,
+        active_count: activeCount,
+        current_card_public: cardPublic,
+        updated_at: nowCdmx(),
+      };
+      await writeMaratonRoomSnapshot(nextRoom);
+      return nextRoom;
+    });
+
+    res.json({ ok: true, room: snapshot, server_time: snapshot.updated_at });
+    return;
+  }
+
   // Default POST: save score
   const alias = String(input.alias ?? '').trim();
   const activity = String(input.activity ?? '').trim();
@@ -785,6 +1020,7 @@ const MARATON_ROOMS_DIR = path.join(ROOT_DIR, 'maraton', 'rooms');
 
 interface MaratonPlayer {
   id: string;
+  sessionToken?: string;
   name: string;
   emoji: string;
   pos: number;
@@ -792,33 +1028,43 @@ interface MaratonPlayer {
   streak: number;
   correctCount: number;
   answeredCount: number;
+  missedRounds?: number;
+  lastSeen?: number;
   lastAdvance: number;
   lastCorrect: boolean | null;
   lastTime: number | null;
 }
 
 interface MaratonCard {
+  id?: string;
   q: string;
   opts: string[];
   correct: number;
   why?: string;
   mod?: string;
+  cat?: string;
+  diff?: string;
 }
 
-type MaratonMotive = 'bootcamp' | 'curso6';
+type MaratonMotive = 'bootcamp' | 'curso1' | 'curso2' | 'curso3' | 'curso5' | 'curso6';
+type MaratonPhase = 'READING' | 'ANSWERING' | 'REVEAL';
 
 function normalizeMaratonMotive(value: unknown): MaratonMotive {
-  return value === 'curso6' ? 'curso6' : 'bootcamp';
+  if (value === 'curso1' || value === 'curso2' || value === 'curso3' || value === 'curso5' || value === 'curso6') return value;
+  return 'bootcamp';
 }
 
 interface MaratonState {
   code: string;
   status: 'waiting' | 'playing' | 'paused' | 'resolved' | 'finished';
+  phase?: MaratonPhase;
   goal: number;
   duration: number;
   motive?: MaratonMotive;
   players: Record<string, MaratonPlayer>;
+  removedInactive?: Record<string, { name: string; reason: string; rounds: number; at: number }>;
   currentCard: MaratonCard | null;
+  qIndex?: number;
   roundId: number;
   cardStarted: number | null;
   pausedRemaining: number | null;
@@ -829,10 +1075,21 @@ interface MaratonState {
   created: string;
 }
 
+function resolveMaratonPhase(state: MaratonState): MaratonPhase {
+  if (state.phase === 'READING' || state.phase === 'ANSWERING' || state.phase === 'REVEAL') {
+    return state.phase;
+  }
+  const st = state.status || 'waiting';
+  if (st === 'resolved' || st === 'finished') return 'REVEAL';
+  if (state.cardStarted) return 'ANSWERING';
+  return 'READING';
+}
+
 function getMaratonRemaining(state: MaratonState): number {
   const status = state.status || 'waiting';
-  const duration = Number(state.duration || 45);
-  if (status === 'playing' && state.cardStarted) {
+  const phase = resolveMaratonPhase(state);
+  const duration = Number(state.duration || 25);
+  if (status === 'playing' && phase === 'ANSWERING' && state.cardStarted) {
     const elapsed = Date.now() / 1000 - state.cardStarted;
     return Math.max(0, Math.round((duration - elapsed) * 100) / 100);
   }
@@ -850,7 +1107,15 @@ function sanitizeMaratonState(state: MaratonState, role: string) {
   };
   copy.motive = normalizeMaratonMotive(copy.motive);
   const status = copy.status || 'waiting';
-  if (role !== 'presenter' && status !== 'resolved' && status !== 'finished') {
+  const phase = resolveMaratonPhase(copy);
+  copy.phase = phase;
+  if (copy.players) {
+    for (const pl of Object.values(copy.players)) {
+      delete pl.sessionToken;
+    }
+  }
+  const revealSafe = phase === 'REVEAL' || status === 'resolved' || status === 'finished';
+  if (role !== 'presenter' && !revealSafe) {
     if (copy.currentCard) {
       delete (copy.currentCard as Partial<MaratonCard>).correct;
       delete (copy.currentCard as Partial<MaratonCard>).why;
@@ -873,6 +1138,12 @@ function resolveRoomPath(room: string): string | null {
   return resolved;
 }
 
+function checkMaratonTutorAuth(body: Record<string, unknown>): boolean {
+  const st = getTutorKeyStatus();
+  if (!st.configured) return true;
+  return verifyTutorKey(String(body.tutorKey ?? ''));
+}
+
 async function handleMaratonApi(req: express.Request, res: express.Response): Promise<void> {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -884,24 +1155,31 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
   const role = String(body.role ?? req.query.role ?? 'player');
 
   if (action === 'create') {
+    if (!checkMaratonTutorAuth(body)) {
+      res.status(403).json({ ok: false, error: 'Clave o PIN de Tutor requerido o inválido.', code: 'TUTOR_AUTH_FAILED' });
+      return;
+    }
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
     let goal = Math.round(Number(body.goal ?? 25));
     if (Number.isNaN(goal) || goal < 0) goal = 0;
-    let duration = Math.round(Number(body.duration ?? 45));
-    if (Number.isNaN(duration) || duration < 10) duration = 10;
+    let duration = Math.round(Number(body.duration ?? 25));
+    if (Number.isNaN(duration) || duration < 5) duration = 5;
     if (duration > 120) duration = 120;
     const motive = normalizeMaratonMotive(body.motive);
 
     const state: MaratonState = {
       code,
       status: 'waiting',
+      phase: 'READING',
       goal,
       duration,
       motive,
       players: {},
+      removedInactive: {},
       currentCard: null,
+      qIndex: 0,
       roundId: 0,
       cardStarted: null,
       pausedRemaining: null,
@@ -927,6 +1205,12 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     return;
   }
 
+  const presenterProtectedActions = new Set(['config', 'start', 'setCard', 'startAnswering', 'resolve', 'pause', 'finish', 'reset', 'kick']);
+  if (presenterProtectedActions.has(action) && !checkMaratonTutorAuth(body)) {
+    res.status(403).json({ ok: false, error: 'Clave o PIN de Tutor requerido o inválido.', code: 'TUTOR_AUTH_FAILED' });
+    return;
+  }
+
   const out = await withFileLock(`room_${room}`, async () => {
     if (!existsSync(filePath)) {
       return { ok: false, error: 'Sala no existe' };
@@ -937,36 +1221,104 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     let payload: Record<string, unknown> = {};
 
     if (action === 'state') {
-      return { ok: true, state: sanitizeMaratonState(state, role) };
+      const effectiveRole = role === 'presenter' && checkMaratonTutorAuth(body) ? 'presenter' : 'player';
+      return { ok: true, state: sanitizeMaratonState(state, effectiveRole) };
     } else if (action === 'join') {
       const name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
       const emoji = String(body.emoji ?? '🛡️').slice(0, 8);
+      const reqPid = String(body.playerId ?? '');
+      const reqToken = String(body.playerToken ?? '');
       if (name.length < 2) return { ok: false, error: 'El nombre debe tener al menos 2 caracteres' };
       if (state.status === 'finished') return { ok: false, error: 'Esta partida ya terminó' };
-      if (Object.keys(state.players).length >= 50) return { ok: false, error: 'Sala llena (máximo 50 jugadores)' };
-      const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      state.players[id] = {
-        id,
-        name,
-        emoji,
-        pos: 0,
-        score: 0,
-        streak: 0,
-        correctCount: 0,
-        answeredCount: 0,
-        lastAdvance: 0,
-        lastCorrect: null,
-        lastTime: null,
-      };
-      save = true;
-      payload = { playerId: id };
+
+      const now = Date.now() / 1000;
+      const nameLower = name.toLowerCase();
+      for (const [eid, ep] of Object.entries(state.players)) {
+        if ((ep.name || '').toLowerCase() === nameLower) {
+          const existingToken = String(ep.sessionToken ?? '');
+          if (reqPid === eid && existingToken && timingSafeHexEqual(existingToken, reqToken)) {
+            ep.emoji = emoji;
+            ep.lastSeen = now;
+            ep.missedRounds = 0;
+            save = true;
+            payload = { playerId: eid, playerToken: existingToken };
+            break;
+          }
+          const lastSeen = Number(ep.lastSeen ?? now);
+          if (now - lastSeen > 45) {
+            delete state.players[eid];
+            delete state.answers[eid];
+            break;
+          }
+          return { ok: false, error: 'Ese nombre ya tiene una sesión activa en esta sala (sesión única).' };
+        }
+      }
+
+      if (!payload.playerId) {
+        if (Object.keys(state.players).length >= 50) return { ok: false, error: 'Sala llena (máximo 50 jugadores)' };
+        if (reqPid && state.players[reqPid]) {
+          const oldTok = String(state.players[reqPid].sessionToken ?? '');
+          if (oldTok && timingSafeHexEqual(oldTok, reqToken)) {
+            delete state.players[reqPid];
+            delete state.answers[reqPid];
+          }
+        }
+        const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const token = crypto.randomBytes(16).toString('hex');
+        state.players[id] = {
+          id,
+          sessionToken: token,
+          name,
+          emoji,
+          pos: 0,
+          score: 0,
+          streak: 0,
+          correctCount: 0,
+          answeredCount: 0,
+          missedRounds: 0,
+          lastSeen: now,
+          lastAdvance: 0,
+          lastCorrect: null,
+          lastTime: null,
+        };
+        save = true;
+        payload = { playerId: id, playerToken: token };
+      }
+    } else if (action === 'keepalive') {
+      const pid = String(body.playerId ?? '');
+      const reqToken = String(body.playerToken ?? '');
+      if (!state.players[pid]) {
+        const removed = state.removedInactive?.[pid] ?? null;
+        return { ok: false, error: removed ? 'Desconectado por inactividad' : 'Jugador no encontrado', removed };
+      }
+      const existingToken = String(state.players[pid].sessionToken ?? '');
+      if (existingToken && !timingSafeHexEqual(existingToken, reqToken)) {
+        return { ok: false, error: 'Sesión inválida o abierta en otro dispositivo' };
+      }
+      state.players[pid].lastSeen = Date.now() / 1000;
+      const tmp = `${filePath}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(state, null, 2), 'utf8');
+      await fs.rename(tmp, filePath);
+      return { ok: true, serverNow: state.players[pid].lastSeen };
+    } else if (action === 'leave') {
+      const pid = String(body.playerId ?? '');
+      const reqToken = String(body.playerToken ?? '');
+      if (state.players[pid]) {
+        const existingToken = String(state.players[pid].sessionToken ?? '');
+        if (!existingToken || timingSafeHexEqual(existingToken, reqToken)) {
+          delete state.players[pid];
+          delete state.answers[pid];
+          save = true;
+        }
+      }
     } else if (action === 'config') {
       if (body.goal !== undefined) state.goal = Math.max(0, Math.round(Number(body.goal) || 0));
-      if (body.duration !== undefined) state.duration = Math.max(10, Math.min(120, Math.round(Number(body.duration) || 45)));
+      if (body.duration !== undefined) state.duration = Math.max(5, Math.min(120, Math.round(Number(body.duration) || 25)));
       if (body.motive !== undefined) state.motive = normalizeMaratonMotive(body.motive);
       save = true;
     } else if (action === 'start') {
       state.status = 'playing';
+      state.phase = 'READING';
       state.startedAt = Math.floor(Date.now() / 1000);
       state.finishedAt = null;
       state.answers = {};
@@ -974,11 +1326,14 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
     } else if (action === 'setCard') {
       const card = body.card as MaratonCard | undefined;
       if (!card || !card.q) return { ok: false, error: 'Tarjeta inválida' };
-      if (body.duration !== undefined) state.duration = Math.max(10, Math.min(120, Math.round(Number(body.duration) || 45)));
+      if (body.duration !== undefined) state.duration = Math.max(5, Math.min(120, Math.round(Number(body.duration) || 25)));
       state.status = 'playing';
+      state.phase = 'READING';
       state.currentCard = card;
       state.roundId = (state.roundId || 0) + 1;
-      state.cardStarted = Date.now() / 1000;
+      state.qIndex = body.qIndex !== undefined ? Math.max(1, Math.round(Number(body.qIndex))) : state.roundId;
+      if (!state.startedAt) state.startedAt = Math.floor(Date.now() / 1000);
+      state.cardStarted = null;
       state.pausedRemaining = null;
       state.answers = {};
       state.lastStats = null;
@@ -988,17 +1343,49 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
         p.lastTime = null;
       }
       save = true;
+    } else if (action === 'startAnswering') {
+      if (!state.currentCard || state.status === 'resolved' || state.status === 'finished') {
+        return { ok: false, error: 'No hay pregunta activa en fase de lectura' };
+      }
+      if (body.duration !== undefined) state.duration = Math.max(5, Math.min(120, Math.round(Number(body.duration) || 25)));
+      state.status = 'playing';
+      state.phase = 'ANSWERING';
+      state.cardStarted = Date.now() / 1000;
+      state.pausedRemaining = null;
+      save = true;
     } else if (action === 'answer') {
       const pid = String(body.playerId ?? '');
-      const choice = Math.round(Number(body.choice ?? -1));
+      const reqToken = String(body.playerToken ?? '');
+      const rawChoice = Math.round(Number(body.choice ?? -1));
+      const choiceText = typeof body.choiceText === 'string' ? body.choiceText.trim() : '';
       if (!state.players[pid]) return { ok: false, error: 'Jugador no encontrado' };
+      const existingToken = String(state.players[pid].sessionToken ?? '');
+      if (existingToken && !timingSafeHexEqual(existingToken, reqToken)) {
+        return { ok: false, error: 'Sesión inválida o iniciada en otro dispositivo' };
+      }
       if (state.status !== 'playing' || !state.currentCard) return { ok: false, error: 'La ronda no está activa' };
+      if (resolveMaratonPhase(state) !== 'ANSWERING') {
+        return { ok: false, error: 'Espera a que el tutor inicie el tiempo de respuesta' };
+      }
       if (state.answers[pid]) return { ok: false, error: 'Ya respondiste esta pregunta' };
-      const duration = Number(state.duration || 45);
+
+      const opts = state.currentCard.opts || [];
+      let resolvedChoice = rawChoice;
+      if (choiceText && Array.isArray(opts)) {
+        const matchedIdx = opts.indexOf(choiceText);
+        if (matchedIdx !== -1) resolvedChoice = matchedIdx;
+      }
+      if (resolvedChoice < 0 || resolvedChoice >= opts.length) {
+        return { ok: false, error: 'Opción de respuesta inválida' };
+      }
+
+      const duration = Number(state.duration || 25);
       const elapsed = Date.now() / 1000 - Number(state.cardStarted || Date.now() / 1000);
       if (elapsed > duration + 2) return { ok: false, error: 'Tiempo agotado' };
       const clampedElapsed = Math.max(0.1, Math.min(duration, Math.round(elapsed * 100) / 100));
-      state.answers[pid] = { choice, time: clampedElapsed };
+      state.answers[pid] = { choice: resolvedChoice, time: clampedElapsed };
+      state.players[pid].lastSeen = Date.now() / 1000;
+      state.players[pid].missedRounds = 0;
       save = true;
       payload = { elapsed: clampedElapsed };
     } else if (action === 'resolve') {
@@ -1006,7 +1393,7 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
         const correct = state.currentCard?.correct !== undefined ? Number(state.currentCard.correct) : Number(body.correct ?? -1);
         const numOpts = Math.max(4, state.currentCard?.opts?.length ?? 4);
         const counts = new Array<number>(numOpts).fill(0);
-        const duration = Number(state.duration || 45);
+        const duration = Number(state.duration || 25);
         const goal = Number(state.goal || 0);
         const fastLimit = Math.min(12, Math.round(duration * 0.25 * 10) / 10);
         const midLimit = Math.min(30, Math.round(duration * 0.6 * 10) / 10);
@@ -1014,6 +1401,9 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
         for (const ans of Object.values(state.answers)) {
           if (ans.choice >= 0 && ans.choice < counts.length) counts[ans.choice]++;
         }
+        if (!state.removedInactive) state.removedInactive = {};
+        const toRemove: Array<[string, string]> = [];
+
         for (const [pid, player] of Object.entries(state.players)) {
           const ans = state.answers[pid];
           if (!ans) {
@@ -1021,8 +1411,14 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
             player.lastCorrect = null;
             player.lastTime = null;
             player.streak = 0;
+            const missed = (player.missedRounds || 0) + 1;
+            player.missedRounds = missed;
+            if (missed >= 4) {
+              toRemove.push([pid, player.name]);
+            }
             continue;
           }
+          player.missedRounds = 0;
           player.answeredCount = (player.answeredCount || 0) + 1;
           player.lastTime = ans.time;
           if (ans.choice === correct) {
@@ -1041,14 +1437,34 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
             player.lastCorrect = false;
           }
         }
+        for (const [rpid, rname] of toRemove) {
+          delete state.players[rpid];
+          delete state.answers[rpid];
+          if (!state.removedInactive[rpid]) {
+            state.removedInactive[rpid] = {
+              name: rname,
+              reason: 'inactive',
+              rounds: 4,
+              at: Math.floor(Date.now() / 1000),
+            };
+          }
+        }
+        const remKeys = Object.keys(state.removedInactive);
+        if (remKeys.length > 30) {
+          for (const oldKey of remKeys.slice(0, remKeys.length - 30)) {
+            delete state.removedInactive[oldKey];
+          }
+        }
         state.status = 'resolved';
+        state.phase = 'REVEAL';
         state.pausedRemaining = null;
         state.lastStats = counts;
         save = true;
       }
     } else if (action === 'pause') {
-      const duration = Number(state.duration || 45);
-      if (state.status === 'playing' && state.cardStarted) {
+      const duration = Number(state.duration || 25);
+      const phase = resolveMaratonPhase(state);
+      if (state.status === 'playing' && phase === 'ANSWERING' && state.cardStarted) {
         state.pausedRemaining = getMaratonRemaining(state);
         state.status = 'paused';
         save = true;
@@ -1058,10 +1474,12 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
         state.cardStarted = Date.now() / 1000 - elapsed;
         state.pausedRemaining = null;
         state.status = 'playing';
+        state.phase = 'ANSWERING';
         save = true;
       }
     } else if (action === 'finish') {
       state.status = 'finished';
+      state.phase = 'REVEAL';
       state.finishedAt = Math.floor(Date.now() / 1000);
       state.pausedRemaining = null;
       save = true;
@@ -1072,12 +1490,16 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
         p.streak = 0;
         p.correctCount = 0;
         p.answeredCount = 0;
+        p.missedRounds = 0;
         p.lastAdvance = 0;
         p.lastCorrect = null;
         p.lastTime = null;
       }
       state.status = 'waiting';
+      state.phase = 'READING';
+      state.qIndex = 0;
       state.answers = {};
+      state.removedInactive = {};
       state.currentCard = null;
       state.roundId = 0;
       state.cardStarted = null;
@@ -1130,8 +1552,8 @@ async function startServer() {
     if (
       /^\/(_private_data|nd_private_data|maraton\/rooms)(\/|$)/i.test(p) ||
       /(^|\/)\.(?!well-known)/i.test(p) ||
-      /\.(csv|pem|key|log|bak|env|sql|sqlite|db)$/i.test(p) ||
-      /^\/(active_now|used_nonces|metadata)\.json$/i.test(p) ||
+      /\.(csv|pem|key|log|bak|env|sql|sqlite|db|hash)$/i.test(p) ||
+      /^\/(active_now|used_nonces|maraton_room|metadata)\.json$/i.test(p) ||
       /^\/maraton\/rooms\/.*\.json$/i.test(p)
     ) {
       res.status(403).type('text/plain').send('Forbidden');

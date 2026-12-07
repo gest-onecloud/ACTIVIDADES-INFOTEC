@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tablero en Vivo · Amenazas Cibernéticas M1–M6</title>
-    <meta name="description" content="Podio olímpico, actividad en vivo, envíos recientes y rankings por módulo y actividad en tiempo real." />
+    <title>Tablero en Vivo · Ruta Ciberseguridad (Cursos 1–6 + Maratón)</title>
+    <meta name="description" content="Podio olímpico, actividad en vivo, envíos recientes y rankings por curso, módulo y actividad en tiempo real." />
     <link rel="stylesheet" href="/css/app.css" />
     <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
-      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> RUTA DE ESPECIALIZACIÓN EN CIBERSEGURIDAD
     </div>
 
     <main class="page-wrap">
@@ -23,7 +23,7 @@
             </svg>
           </div>
           <div>
-            <h1 class="hero-title">Tablero en Vivo · Ranking M1–M6</h1>
+            <h1 class="hero-title">Tablero en Vivo · Ranking Cursos 1–6 + Maratón</h1>
             <p class="hero-sub">
               Hora CDMX: <strong id="cdmx-clock" class="tabular-nums">--:--:--</strong>
               <span aria-hidden="true"> · </span>
@@ -94,9 +94,9 @@
         </div>
       </section>
 
-      <!-- Collapsible Modules (M1-M6) and Activity Sub-accordions -->
-      <section aria-label="Desglose por módulo y actividad">
-        <h2 style="color:#FFFFFF;font-size:1.25rem;margin:0 0 12px;">Rankings por Módulo y Actividad</h2>
+      <!-- Collapsible Courses, Modules and Activity Sub-accordions -->
+      <section aria-label="Desglose por curso, módulo y actividad">
+        <h2 style="color:#FFFFFF;font-size:1.25rem;margin:0 0 12px;">Rankings por Curso, Módulo y Actividad</h2>
         <div id="modules-accordions"></div>
       </section>
     </main>
@@ -104,6 +104,10 @@
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js"></script>
     <script src="/js/data_m1_m6.js"></script>
+    <script src="/js/data_c1.js"></script>
+    <script src="/js/data_c2.js"></script>
+    <script src="/js/data_c3.js"></script>
+    <script src="/js/data_c5.js"></script>
     <script>
       (function () {
         const esc = ND.esc;
@@ -130,6 +134,26 @@
           const map = {
             maraton_ciber: '🏁 Gran Maratón de Ciberseguridad',
           };
+          (window.ND_MODULES_C1 || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
+          (window.ND_MODULES_C2 || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
+          (window.ND_MODULES_C3 || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
+          (window.ND_MODULES_C5 || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
           (window.ND_MODULES || []).forEach((m) => {
             m.activities.forEach((a) => {
               map[a.id] = a.title;
@@ -184,22 +208,59 @@
           }
           lastSubmissionCount = subCount;
 
-          // Board modules + Maraton
-          const boardModules = (window.ND_MODULES || []).concat([
+          const courseGroups = [
             {
-              id: 'maraton_integrador',
+              id: 'course_c1',
+              title: '📘 Curso 1 · Introducción a la Ciberseguridad (M1–M5 · 17 actividades)',
+              defaultOpen: false,
+              modules: window.ND_MODULES_C1 || [],
+            },
+            {
+              id: 'course_c2',
+              title: '🌐 Curso 2 · Conceptos básicos de redes (M1–M17 · 51 actividades)',
+              defaultOpen: false,
+              modules: window.ND_MODULES_C2 || [],
+            },
+            {
+              id: 'course_c3',
+              title: '🖧 Curso 3 · Dispositivos de Red y Configuración Inicial (M1–M12 · 36 actividades)',
+              defaultOpen: true,
+              modules: window.ND_MODULES_C3 || [],
+            },
+            {
+              id: 'course_c5',
+              title: '🧱 Curso 5 · Defensa de la Red (M1–M11 · 36 actividades)',
+              defaultOpen: false,
+              modules: window.ND_MODULES_C5 || [],
+            },
+            {
+              id: 'course_c6',
+              title: '🛡️ Curso 6 · Administración de Amenazas Cibernéticas (M1–M6 · 21 actividades)',
+              defaultOpen: false,
+              modules: window.ND_MODULES || [],
+            },
+            {
+              id: 'course_maraton',
               title: '🏁 Gran Maratón de Ciberseguridad (Competencia en Vivo)',
-              activities: [
+              defaultOpen: false,
+              modules: [
                 {
-                  id: 'maraton_ciber',
+                  id: 'maraton_integrador',
                   title: 'Gran Maratón de Ciberseguridad',
-                  tag: 'Maratón en vivo',
-                  tagClass: 'tag-arcade',
+                  activities: [
+                    {
+                      id: 'maraton_ciber',
+                      title: 'Gran Maratón de Ciberseguridad',
+                      tag: 'Maratón en vivo',
+                      tagClass: 'tag-arcade',
+                    },
+                  ],
                 },
               ],
             },
-          ]);
-          const totalBoardActs = boardModules.reduce((acc, m) => acc + (m.activities ? m.activities.length : 0), 0) || 20;
+          ];
+          const boardModules = courseGroups.reduce((acc, g) => acc.concat(g.modules || []), []);
+          const totalBoardActs = boardModules.reduce((acc, m) => acc + (m.activities ? m.activities.length : 0), 0) || 126;
 
           // Global podium & table
           const persons = data.persons || [];
@@ -263,76 +324,96 @@
               .join('');
           }
 
-          // Module & Activity Accordions (preserve open states)
+          // Course, Module & Activity Accordions (preserve open states)
+          const existingCourses = document.querySelectorAll('.accordion-course');
+          const hasRenderedCourses = existingCourses.length > 0;
+          const openCourses = new Set(Array.from(document.querySelectorAll('.accordion-course[open]')).map((el) => el.dataset.courseId));
           const openMods = new Set(Array.from(document.querySelectorAll('.accordion-mod[open]')).map((el) => el.dataset.modId));
           const openActs = new Set(Array.from(document.querySelectorAll('.accordion-act[open]')).map((el) => el.dataset.actId));
 
           const modsWrap = document.getElementById('modules-accordions');
           const scoresMap = data.scores || {};
-          modsWrap.innerHTML = boardModules
-            .map((mod) => {
-              const isModOpen = openMods.has(mod.id);
-              const actsHtml = mod.activities
-                .map((act) => {
-                  const list = scoresMap[act.id] || [];
-                  const isActOpen = openActs.has(act.id);
-                  const podHtml = [1, 0, 2]
-                    .map((idx, posIdx) => {
-                      const medals = ['🥈', '🥇', '🥉'];
-                      const classes = ['rank-2', 'rank-1', 'rank-3'];
-                      const row = list[idx];
-                      return `<div class="podium-slot ${classes[posIdx]}">
-                        <div class="podium-medal">${medals[posIdx]}</div>
-                        <div class="podium-name">${row ? esc(row.alias) : 'Vacante'}</div>
-                        <div class="podium-pts tabular-nums">${row ? `${row.points} pts · ${ND.formatDuration(row.duration_sec)}` : '--'}</div>
-                      </div>`;
-                    })
-                    .join('');
 
-                  const rowsHtml = list.length
-                    ? list
-                        .map(
-                          (row, rIdx) => `
-                        <tr>
-                          <td class="tabular-nums">${rIdx + 1}</td>
-                          <td><strong>${esc(row.alias)}</strong></td>
-                          <td class="tabular-nums"><strong>${row.points}</strong> pts</td>
-                          <td class="tabular-nums">${row.attempts}</td>
-                          <td class="tabular-nums">${esc(ND.formatDuration(row.duration_sec))}</td>
-                          <td class="tabular-nums">${esc(row.recorded_at)}</td>
-                        </tr>`
-                        )
-                        .join('')
-                    : '<tr><td colspan="6" style="text-align:center;color:var(--muted);">Sin registros en esta actividad todavía.</td></tr>';
+          function renderModuleBlock(mod) {
+            const isModOpen = openMods.has(mod.id);
+            const actsHtml = mod.activities
+              .map((act) => {
+                const list = scoresMap[act.id] || [];
+                const isActOpen = openActs.has(act.id);
+                const podHtml = [1, 0, 2]
+                  .map((idx, posIdx) => {
+                    const medals = ['🥈', '🥇', '🥉'];
+                    const classes = ['rank-2', 'rank-1', 'rank-3'];
+                    const row = list[idx];
+                    return `<div class="podium-slot ${classes[posIdx]}">
+                      <div class="podium-medal">${medals[posIdx]}</div>
+                      <div class="podium-name">${row ? esc(row.alias) : 'Vacante'}</div>
+                      <div class="podium-pts tabular-nums">${row ? `${row.points} pts · ${ND.formatDuration(row.duration_sec)}` : '--'}</div>
+                    </div>`;
+                  })
+                  .join('');
 
-                  return `
-                  <details class="accordion-act" data-act-id="${esc(act.id)}" ${isActOpen ? 'open' : ''}>
-                    <summary>
-                      <span>${esc(act.title)} <span class="activity-tag ${esc(act.tagClass || '')}">${esc(act.tag)}</span></span>
-                      <span class="tabular-nums" style="font-size:0.84rem;color:var(--muted);">${list.length} participante(s)</span>
-                    </summary>
-                    <div class="accordion-act-body">
-                      <div class="podium-wrap">${podHtml}</div>
-                      <div class="scroll-table-wrap">
-                        <table class="data-table">
-                          <thead>
-                            <tr><th>#</th><th>Alias</th><th>Puntaje</th><th>Intentos</th><th>Duración</th><th>Hora CDMX</th></tr>
-                          </thead>
-                          <tbody>${rowsHtml}</tbody>
-                        </table>
-                      </div>
+                const rowsHtml = list.length
+                  ? list
+                      .map(
+                        (row, rIdx) => `
+                      <tr>
+                        <td class="tabular-nums">${rIdx + 1}</td>
+                        <td><strong>${esc(row.alias)}</strong></td>
+                        <td class="tabular-nums"><strong>${row.points}</strong> pts</td>
+                        <td class="tabular-nums">${row.attempts}</td>
+                        <td class="tabular-nums">${esc(ND.formatDuration(row.duration_sec))}</td>
+                        <td class="tabular-nums">${esc(row.recorded_at)}</td>
+                      </tr>`
+                      )
+                      .join('')
+                  : '<tr><td colspan="6" style="text-align:center;color:var(--muted);">Sin registros en esta actividad todavía.</td></tr>';
+
+                return `
+                <details class="accordion-act" data-act-id="${esc(act.id)}" ${isActOpen ? 'open' : ''}>
+                  <summary>
+                    <span>${esc(act.title)} <span class="activity-tag ${esc(act.tagClass || '')}">${esc(act.tag)}</span></span>
+                    <span class="tabular-nums" style="font-size:0.84rem;color:var(--muted);">${list.length} participante(s)</span>
+                  </summary>
+                  <div class="accordion-act-body">
+                    <div class="podium-wrap">${podHtml}</div>
+                    <div class="scroll-table-wrap">
+                      <table class="data-table">
+                        <thead>
+                          <tr><th>#</th><th>Alias</th><th>Puntaje</th><th>Intentos</th><th>Duración</th><th>Hora CDMX</th></tr>
+                        </thead>
+                        <tbody>${rowsHtml}</tbody>
+                      </table>
                     </div>
-                  </details>`;
-                })
-                .join('');
+                  </div>
+                </details>`;
+              })
+              .join('');
 
+            return `
+            <details class="accordion-mod" data-mod-id="${esc(mod.id)}" ${isModOpen ? 'open' : ''}>
+              <summary>
+                <span>${esc(mod.title)}</span>
+                <span style="font-size:0.84rem;color:var(--muted);">${mod.activities.length} actividad${mod.activities.length === 1 ? '' : 'es'}</span>
+              </summary>
+              <div class="accordion-mod-body">${actsHtml}</div>
+            </details>`;
+          }
+
+          modsWrap.innerHTML = courseGroups
+            .map((grp) => {
+              const isCourseOpen = hasRenderedCourses ? openCourses.has(grp.id) : Boolean(grp.defaultOpen);
+              const mods = grp.modules || [];
+              const actTotal = mods.reduce((acc, m) => acc + (m.activities ? m.activities.length : 0), 0);
               return `
-              <details class="accordion-mod" data-mod-id="${esc(mod.id)}" ${isModOpen ? 'open' : ''}>
+              <details class="accordion-course" data-course-id="${esc(grp.id)}" ${isCourseOpen ? 'open' : ''}>
                 <summary>
-                  <span>${esc(mod.title)}</span>
-                  <span style="font-size:0.84rem;color:var(--muted);">${mod.activities.length} actividad${mod.activities.length === 1 ? '' : 'es'}</span>
+                  <span>${esc(grp.title)}</span>
+                  <span style="font-size:0.84rem;color:var(--gold-soft);" class="tabular-nums">${mods.length} módulo${mods.length === 1 ? '' : 's'} · ${actTotal} actividad${actTotal === 1 ? '' : 'es'}</span>
                 </summary>
-                <div class="accordion-mod-body">${actsHtml}</div>
+                <div class="accordion-course-body">
+                  ${mods.map(renderModuleBlock).join('')}
+                </div>
               </details>`;
             })
             .join('');

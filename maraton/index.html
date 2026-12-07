@@ -23,7 +23,7 @@
     color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.2rem;
   }
   .shell{
-    width:100%;max-width:520px;background:rgba(255,255,255,.06);
+    width:100%;max-width:690px;background:rgba(255,255,255,.06);
     border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:1.8rem 1.8rem 2.1rem;
     backdrop-filter:blur(12px);box-shadow:0 24px 60px rgba(0,0,0,.45);text-align:center;
   }
@@ -53,20 +53,21 @@
     display:block;font-size:.76rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
     color:var(--gold);margin-bottom:.55rem;text-align:center;
   }
-  .motive-btns{display:grid;grid-template-columns:1fr 1fr;gap:.55rem}
+  .motive-btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.5rem}
   .motive-btn{
     display:flex;flex-direction:column;align-items:center;gap:.18rem;
     padding:.65rem .55rem;border-radius:11px;cursor:pointer;
     border:1.5px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);
     color:var(--text);font-family:inherit;transition:all .16s ease;
   }
-  .motive-btn:hover{border-color:rgba(245,184,46,.55);background:rgba(255,255,255,.09)}
+  .motive-btn:hover:not(:disabled){border-color:rgba(245,184,46,.55);background:rgba(255,255,255,.09)}
   .motive-btn.active{
     border-color:var(--gold);background:rgba(245,184,46,.16);
     box-shadow:0 0 0 2px rgba(245,184,46,.2);
   }
-  .motive-btn strong{font-size:.86rem}
-  .motive-btn span{font-size:.73rem;color:var(--muted)}
+  .motive-btn.soon,.motive-btn:disabled{opacity:.52;cursor:not-allowed}
+  .motive-btn strong{font-size:.84rem}
+  .motive-btn span{font-size:.72rem;color:var(--muted)}
   .motive-btn.active span{color:#ffe29a}
   .motive-desc{margin-top:.55rem;font-size:.78rem;color:var(--muted);text-align:center;line-height:1.35}
   .roles{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1.4rem}
@@ -83,6 +84,19 @@
   .role-player{
     background:linear-gradient(135deg, var(--accent), var(--accent2));color:var(--player-ink);
     box-shadow:0 10px 24px var(--player-shadow);
+  }
+  .practice-link{
+    display:flex;align-items:center;justify-content:space-between;gap:.8rem;
+    text-decoration:none;padding:.9rem 1.05rem;border-radius:14px;margin-bottom:1.2rem;
+    background:rgba(255,255,255,.08);border:1.5px solid rgba(245,184,46,.38);color:var(--text);
+    transition:transform .16s ease,border-color .16s ease,background .16s ease;text-align:left;
+  }
+  .practice-link:hover{transform:translateY(-2px);border-color:var(--gold);background:rgba(245,184,46,.14)}
+  .practice-link strong{display:block;font-size:.96rem;color:var(--gold)}
+  .practice-link span{font-size:.78rem;color:var(--muted)}
+  .practice-pill{
+    flex-shrink:0;padding:.35rem .7rem;border-radius:999px;font-size:.75rem;font-weight:800;
+    background:rgba(245,184,46,.2);color:#ffe29a;border:1px solid rgba(245,184,46,.45);
   }
   .role-icon{font-size:2.1rem}
   .role-title{font-size:1.05rem}
@@ -105,7 +119,7 @@
     display:inline-block;color:var(--muted);text-decoration:none;font-size:.88rem;font-weight:600;
   }
   .hub-link:hover{color:#fff}
-  @media(max-width:480px){.roles,.motive-btns{grid-template-columns:1fr}}
+  @media(max-width:580px){.roles,.motive-btns{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -123,12 +137,32 @@
   <div class="motive-box">
     <span class="motive-lbl">🎯 Motivo del Maratón</span>
     <div class="motive-btns">
-      <button type="button" class="motive-btn active" id="mBtnBootcamp" onclick="selectMotive('bootcamp')">
-        <strong>🎓 Bootcamp</strong>
+      <button type="button" class="motive-btn active" id="mBtnBootcamp" data-motive="bootcamp" onclick="selectMotive('bootcamp')">
+        <strong>🎓 Todos / Bootcamp</strong>
         <span id="mCntBootcamp">Examen final · 500 fichas</span>
       </button>
-      <button type="button" class="motive-btn" id="mBtnCurso6" onclick="selectMotive('curso6')">
-        <strong>🛡️ Clase del Curso 6</strong>
+      <button type="button" class="motive-btn" id="mBtnCurso1" data-motive="curso1" onclick="selectMotive('curso1')">
+        <strong>📘 Curso 1</strong>
+        <span id="mCntCurso1">Intro Ciber · 60 fichas</span>
+      </button>
+      <button type="button" class="motive-btn" id="mBtnCurso2" data-motive="curso2" onclick="selectMotive('curso2')">
+        <strong>🌐 Curso 2</strong>
+        <span id="mCntCurso2">Redes M1–M17 · 60 fichas</span>
+      </button>
+      <button type="button" class="motive-btn" id="mBtnCurso3" data-motive="curso3" onclick="selectMotive('curso3')">
+        <strong>🖧 Curso 3</strong>
+        <span id="mCntCurso3">Dispositivos M1–M12 · 60 fichas</span>
+      </button>
+      <button type="button" class="motive-btn soon" disabled title="Curso 4: Seguridad de Terminales en preparación">
+        <strong>🛡️ Curso 4</strong>
+        <span>Seguridad Terminales · Próximamente</span>
+      </button>
+      <button type="button" class="motive-btn" id="mBtnCurso5" data-motive="curso5" onclick="selectMotive('curso5')">
+        <strong>🧱 Curso 5</strong>
+        <span id="mCntCurso5">Defensa Red · 44 fichas</span>
+      </button>
+      <button type="button" class="motive-btn" id="mBtnCurso6" data-motive="curso6" onclick="selectMotive('curso6')">
+        <strong>🛡️ Curso 6</strong>
         <span id="mCntCurso6">Módulos 1–6 · 54 fichas</span>
       </button>
     </div>
@@ -148,6 +182,14 @@
     </a>
   </div>
 
+  <a class="practice-link" id="practiceLink" href="player.html?mode=practice&motive=bootcamp">
+    <div>
+      <strong>🎯 Modo Práctica Individual</strong>
+      <span>Entrena sin esperar sala: fase de lectura pausada, 25s para responder y explicación inmediata.</span>
+    </div>
+    <span class="practice-pill">Entrenar →</span>
+  </a>
+
   <form class="quick-join" onsubmit="goRoom(event)">
     <input id="code" maxlength="8" placeholder="¿Tienes código? Escríbelo aquí">
     <button type="submit">Entrar →</button>
@@ -158,24 +200,28 @@
 <script src="cards.js"></script>
 <script>
 const qs = new URLSearchParams(location.search);
-let selectedMotive = qs.get('motive') === 'curso6' ? 'curso6' : 'bootcamp';
+function normMotive(m){ return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
+let selectedMotive = normMotive(qs.get('motive'));
 
 function selectMotive(m){
-  selectedMotive = m === 'curso6' ? 'curso6' : 'bootcamp';
-  document.getElementById('mBtnBootcamp').classList.toggle('active', selectedMotive === 'bootcamp');
-  document.getElementById('mBtnCurso6').classList.toggle('active', selectedMotive === 'curso6');
+  selectedMotive = normMotive(m);
+  document.querySelectorAll('.motive-btn[data-motive]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-motive') === selectedMotive);
+  });
   const meta = window.MARATON_MOTIVES && window.MARATON_MOTIVES[selectedMotive];
   const decks = window.MARATON_DECKS || {};
-  if (decks.bootcamp) {
-    document.getElementById('mCntBootcamp').textContent = `Examen final · ${decks.bootcamp.length} fichas`;
-  }
-  if (decks.curso6) {
-    document.getElementById('mCntCurso6').textContent = `Módulos 1–6 · ${decks.curso6.length} fichas`;
-  }
+  if (decks.bootcamp) document.getElementById('mCntBootcamp').textContent = `Examen final · ${decks.bootcamp.length} fichas`;
+  if (decks.curso1) document.getElementById('mCntCurso1').textContent = `Módulos 1–5 · ${decks.curso1.length} fichas`;
+  if (decks.curso2) document.getElementById('mCntCurso2').textContent = `Redes M1–M17 · ${decks.curso2.length} fichas`;
+  if (decks.curso3) document.getElementById('mCntCurso3').textContent = `Dispositivos M1–M12 · ${decks.curso3.length} fichas`;
+  if (decks.curso5) document.getElementById('mCntCurso5').textContent = `Módulos 1–11 · ${decks.curso5.length} fichas`;
+  if (decks.curso6) document.getElementById('mCntCurso6').textContent = `Módulos 1–6 · ${decks.curso6.length} fichas`;
   if (meta && meta.desc) {
     document.getElementById('motiveDesc').textContent = meta.desc;
   }
   document.getElementById('presenterLink').href = 'presenter.html?motive=' + encodeURIComponent(selectedMotive);
+  const pLink = document.getElementById('practiceLink');
+  if (pLink) pLink.href = 'player.html?mode=practice&motive=' + encodeURIComponent(selectedMotive);
 }
 selectMotive(selectedMotive);
 

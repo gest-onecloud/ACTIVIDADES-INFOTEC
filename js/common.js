@@ -7,9 +7,91 @@
   const THEME_KEY = 'nd_cyber_theme_v1';
   const PREVIEW_USERS_KEY = 'nd_preview_users_v1';
   const PREVIEW_SCORES_KEY = 'nd_preview_scores_v1';
+  const PREVIEW_MARATON_ROOM_KEY = 'nd_preview_maraton_room_v1';
   const API_URL = '/save_score.php';
   const JSENCRYPT_CDN = 'https://cdn.jsdelivr.net/npm/jsencrypt@3.5.4/bin/jsencrypt.min.js';
   const RSA_CHUNK_SIZE = 200;
+
+  function randomInt(maxExclusive) {
+    if (maxExclusive <= 1) return 0;
+    try {
+      if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+        const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+        const buf = new Uint32Array(1);
+        let val;
+        do {
+          global.crypto.getRandomValues(buf);
+          val = buf[0];
+        } while (val >= limit);
+        return val % maxExclusive;
+      }
+    } catch {}
+    return Math.floor(Math.random() * maxExclusive);
+  }
+
+  function defaultOrderId(item, fallbackIdx) {
+    if (item && typeof item === 'object') {
+      if (item.id !== undefined && item.id !== null) return String(item.id);
+      if (item.uid !== undefined && item.uid !== null) return String(item.uid);
+      if (item.pairId !== undefined && item.pairId !== null) return String(item.pairId);
+      if (item.q !== undefined) return String(item.q);
+      if (item.term !== undefined) return String(item.term);
+      if (item.prompt !== undefined) return String(item.prompt);
+      if (item.left !== undefined) return String(item.left);
+      if (item.label !== undefined) return String(item.label);
+      if (item.text !== undefined) return String(item.text);
+    }
+    return item !== undefined && item !== null ? String(item) : String(fallbackIdx);
+  }
+
+  function sameIdSequence(items, prevIds, getIdFn) {
+    if (!Array.isArray(prevIds) || prevIds.length !== items.length || items.length < 2) return false;
+    for (let i = 0; i < items.length; i++) {
+      if (getIdFn(items[i], i) !== String(prevIds[i])) return false;
+    }
+    return true;
+  }
+
+  function shuffleFisherYates(arr, prevOrderIds = null, getId = null) {
+    if (!Array.isArray(arr)) return [];
+    const copy = arr.slice();
+    if (copy.length <= 1) return copy;
+
+    const getIdFn = typeof getId === 'function' ? getId : defaultOrderId;
+    const doShuffle = (list) => {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        const tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+      }
+    };
+
+    doShuffle(copy);
+
+    if (sameIdSequence(copy, prevOrderIds, getIdFn)) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        doShuffle(copy);
+        if (!sameIdSequence(copy, prevOrderIds, getIdFn)) break;
+      }
+      if (sameIdSequence(copy, prevOrderIds, getIdFn)) {
+        // Guaranteed swap of two elements with distinct IDs
+        let swapped = false;
+        for (let i = 0; i < copy.length - 1 && !swapped; i++) {
+          for (let j = i + 1; j < copy.length; j++) {
+            if (getIdFn(copy[i], i) !== getIdFn(copy[j], j)) {
+              const tmp = copy[i];
+              copy[i] = copy[j];
+              copy[j] = tmp;
+              swapped = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    return copy;
+  }
 
   function normalizeTheme(theme) {
     return theme === 'guinda' ? 'guinda' : 'verde';
@@ -357,6 +439,28 @@
       return Promise.resolve({ ok: true, active_now: 1, server_time: nowStr });
     }
 
+    if (action === 'maraton_tutor_claim') {
+      return Promise.resolve({ ok: true, preview: true, configured: true, server_time: nowStr });
+    }
+
+    if (action === 'maraton_tutor') {
+      const prevRoom = readPreviewJson(PREVIEW_MARATON_ROOM_KEY, {});
+      const nextRoom = Object.assign({}, prevRoom, {
+        room_code: String(params.room_code || prevRoom.room_code || ''),
+        room_status: String(params.room_status || prevRoom.room_status || 'waiting'),
+        motive: String(params.motive || prevRoom.motive || 'bootcamp'),
+        q_index: Number(params.q_index ?? prevRoom.q_index ?? 0),
+        question_id: String(params.question_id ?? prevRoom.question_id ?? ''),
+        phase: String(params.phase || prevRoom.phase || 'READING'),
+        answer_duration_sec: Math.max(5, Math.min(120, Number(params.answer_duration_sec ?? prevRoom.answer_duration_sec ?? 25))),
+        answer_started_at: params.answer_started_at !== undefined ? params.answer_started_at : (prevRoom.answer_started_at ?? null),
+        active_count: Number(params.active_count ?? prevRoom.active_count ?? 0),
+        updated_at: nowStr,
+      });
+      localStorage.setItem(PREVIEW_MARATON_ROOM_KEY, JSON.stringify(nextRoom));
+      return Promise.resolve({ ok: true, preview: true, room: nextRoom, server_time: nowStr });
+    }
+
     // Save score in preview mode
     const alias = String(params.alias || '').trim();
     const activity = String(params.activity || '').trim();
@@ -685,6 +789,66 @@
     }
   }
 
+  async function maratonTutorStatus() {
+    if (securityState.previewMode) {
+      return { ok: true, preview: true, configured: true, via_env: false };
+    }
+    try {
+      const res = await fetch(`${API_URL}?action=maraton_tutor_status&_=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (!isJson || !parsed) {
+        enablePreviewMode();
+        return { ok: true, preview: true, configured: true, via_env: false };
+      }
+      return parsed;
+    } catch {
+      enablePreviewMode();
+      return { ok: true, preview: true, configured: true, via_env: false };
+    }
+  }
+
+  async function maratonTutorClaim(tutorKey) {
+    return apiPost({
+      action: 'maraton_tutor_claim',
+      tutor_key: String(tutorKey || ''),
+    });
+  }
+
+  async function maratonTutorUpdate(tutorKey, payload) {
+    return apiPost(
+      Object.assign({}, payload || {}, {
+        action: 'maraton_tutor',
+        tutor_key: String(tutorKey || ''),
+      })
+    );
+  }
+
+  async function maratonPoll() {
+    if (securityState.previewMode) {
+      const room = readPreviewJson(PREVIEW_MARATON_ROOM_KEY, null);
+      return { ok: true, preview: true, room, server_now: Date.now() / 1000, server_time: nowCdmxLocal() };
+    }
+    try {
+      const res = await fetch(`${API_URL}?action=maraton_poll&_=${Date.now()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (!isJson || !parsed) {
+        enablePreviewMode();
+        const room = readPreviewJson(PREVIEW_MARATON_ROOM_KEY, null);
+        return { ok: true, preview: true, room, server_now: Date.now() / 1000, server_time: nowCdmxLocal() };
+      }
+      return parsed;
+    } catch {
+      const room = readPreviewJson(PREVIEW_MARATON_ROOM_KEY, null);
+      return { ok: true, preview: true, room, server_now: Date.now() / 1000, server_time: nowCdmxLocal() };
+    }
+  }
+
   // Web Audio API Synthesizer (no external MP3 files)
   const SFX = (function () {
     let ctx = null;
@@ -768,22 +932,31 @@
     };
   })();
 
-  // DualTimer: countdown display + exact elapsed duration_sec
+  // DualTimer: countdown display + exact elapsed duration_sec (paused until first interaction)
   class DualTimer {
     constructor(totalSec, options) {
-      this.totalSec = Math.max(30, Number(totalSec) || 180);
+      this.totalSec = Math.max(5, Number(totalSec) || 180);
       this.remaining = this.totalSec;
       this.elapsed = 0;
       this.options = options || {};
       this.intervalId = null;
       this.running = false;
       this.startedAt = 0;
+      this.render();
+    }
+
+    hasStarted() {
+      return this.startedAt > 0;
     }
 
     start() {
       if (this.running) return;
       this.running = true;
-      this.startedAt = Date.now();
+      if (!this.startedAt) {
+        this.startedAt = Date.now() - this.elapsed * 1000;
+      } else {
+        this.startedAt = Date.now() - this.elapsed * 1000;
+      }
       this.render();
       this.intervalId = global.setInterval(() => {
         if (!this.running) return;
@@ -805,7 +978,7 @@
     }
 
     stop() {
-      if (this.running) {
+      if (this.running && this.startedAt) {
         this.elapsed = Math.max(this.elapsed, Math.floor((Date.now() - this.startedAt) / 1000));
       }
       this.running = false;
@@ -813,10 +986,14 @@
         clearInterval(this.intervalId);
         this.intervalId = null;
       }
+      this.render();
     }
 
     getElapsedSec() {
-      if (this.running && this.startedAt) {
+      if (!this.startedAt) {
+        return 0;
+      }
+      if (this.running) {
         return Math.max(1, Math.floor((Date.now() - this.startedAt) / 1000));
       }
       return Math.max(1, this.elapsed);
@@ -825,10 +1002,22 @@
     render() {
       const el = this.options.textEl;
       const box = this.options.boxEl;
-      if (el) el.textContent = formatDuration(this.remaining);
+      const labelEl = this.options.labelEl;
+      const waitingForInteraction = !this.startedAt && !this.running && this.elapsed === 0;
+
+      if (labelEl) {
+        labelEl.textContent = waitingForInteraction
+          ? (this.options.pausedLabel || 'Tiempo · ⏸️ Inicia al interactuar')
+          : (this.options.activeLabel || 'Tiempo');
+      }
+      if (el) {
+        el.textContent = formatDuration(this.remaining);
+      }
       if (box) {
-        box.classList.remove('timer-warn', 'timer-danger');
-        if (this.remaining <= 20) {
+        box.classList.remove('timer-warn', 'timer-danger', 'timer-paused');
+        if (waitingForInteraction) {
+          box.classList.add('timer-paused');
+        } else if (this.remaining <= 20) {
           box.classList.add('timer-danger');
         } else if (this.remaining <= 60) {
           box.classList.add('timer-warn');
@@ -972,11 +1161,13 @@
   // Scrub any legacy plaintext email from localStorage immediately on script load
   getUser();
 
+  global.shuffleFisherYates = shuffleFisherYates;
   global.ND = {
     STORAGE_KEY: USER_KEY,
     THEME_KEY,
     esc,
     formatDuration,
+    shuffleFisherYates,
     getUser,
     setUser,
     requireUser,
@@ -989,6 +1180,10 @@
     saveScore,
     resetSubmitLock,
     fetchBoard,
+    maratonTutorStatus,
+    maratonTutorClaim,
+    maratonTutorUpdate,
+    maratonPoll,
     isPreviewMode: () => securityState.previewMode,
     renderSoundToggle,
     getTheme,

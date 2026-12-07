@@ -62,6 +62,7 @@
         { id: 'm6_kill_diamante', title: 'Kill Chain, Modelo Diamante y ATT&CK', tag: 'Normal', tagClass: '', est: '5 min', url: '/actividad.html?id=m6_kill_diamante' },
         { id: 'm6_nist_drp', title: 'NIST 800-61r2, CSIRC, BCP/DRP y Métricas', tag: 'Relaciona', tagClass: '', est: '4 min', url: '/actividad.html?id=m6_nist_drp' },
         { id: 'm6_viborita', title: 'Viborita 2.0 · Kill Chain & Respuesta CSIRT', tag: 'Viborita', tagClass: 'tag-game', est: '4 min', url: '/m6_viborita.html' },
+        { id: 'm6_reto', title: 'Escudo Global Curso 6 (M1–M6)', tag: 'Reto Final', tagClass: 'tag-super', est: '6 min', url: '/actividad.html?id=m6_reto' },
       ],
     },
   ];
@@ -1143,8 +1144,93 @@
         { icon: '🎭', left: 'Ejercicios: Mesa, Funcionales y Operacionales', right: 'Pruebas de planes: discusión teórica (mesa), simulación por roles (funcional) y falla real controlada (operacional).' },
       ],
     },
+
+    m6_reto: {
+      id: 'm6_reto',
+      courseLabel: 'Curso 6 · Administración de Amenazas Cibernéticas',
+      moduleLabel: 'Módulo 6 · Reto Integrador Global (M1–M6)',
+      title: 'Escudo Global Curso 6 (M1–M6)',
+      tag: 'Reto Final · 6 casos',
+      engine: 'cases',
+      timeLimitSec: 330,
+      intro: 'Integra gobernanza, pruebas de red, inteligencia CTI, CVSS v3.1, cálculo de riesgo ALE y respuesta forense en 6 casos ejecutivos.',
+      stages: [
+        {
+          title: 'Gobernanza y Cumplimiento',
+          prompt: 'Una empresa fintech que procesa pagos con tarjeta descubre que un proveedor externo aloja backups sin cifrar en otro país. ¿Quién asume la responsabilidad última de clasificar los datos y qué par de marcos aplican?',
+          options: [
+            'El Data Owner asume el riesgo y aplican PCI-DSS junto con ISO/IEC 27001',
+            'El Custodio asume la responsabilidad legal y aplica únicamente FERPA',
+            'El Procesador externo decide la clasificación bajo reglas HIPAA',
+            'El usuario final responde ante auditoría bajo estándar IEEE 802.3',
+          ],
+          answer: 0,
+          explanation: 'El Data Owner es el ejecutivo dueño del riesgo y clasificación; PCI-DSS protege datos de tarjetas y ISO 27001 gobierna controles con terceros.',
+        },
+        {
+          title: 'Pruebas de Red y Pentesting',
+          prompt: 'Durante una prueba de penetración de caja gris detectas puertos abiertos con nmap y quieres capturar el banner del puerto 22 y verificar respuestas HTTP sin levantar un navegador. ¿Qué par de utilidades CLI empleas?',
+          options: [
+            'netcat (nc) para banner grabbing y hping o curl para sondas TCP/HTTP',
+            'nbtstat para banners SSH y arp -d para consultas DNS autoritativas',
+            'Tripwire para escanear subredes remotas y ipconfig /release para sniffing',
+            'ping -t para descifrar llaves privadas RSA en tránsito',
+          ],
+          answer: 0,
+          explanation: 'Netcat permite conexiones TCP crudas y captura de banners, mientras hping construye paquetes personalizados para sondear firewalls y servicios.',
+        },
+        {
+          title: 'Inteligencia de Amenazas (CTI)',
+          prompt: 'Tu SOC necesita recibir automáticamente indicadores de compromiso (IoCs) en formato JSON estructurado desde un ISAC sectorial usando transporte HTTPS estandarizado. ¿Qué dupla de estándares de MITRE seleccionas?',
+          options: [
+            'STIX para estructurar la inteligencia y TAXII como protocolo de transporte',
+            'SNMP para estructurar IoCs y Telnet como transporte seguro',
+            'NetFlow v5 para firmas YARA y ICMP para intercambio cifrado',
+            'RADIUS para indicadores tácticos y OSPF para su publicación',
+          ],
+          answer: 0,
+          explanation: 'STIX define el lenguaje estructurado de ciberinteligencia y TAXII provee los canales REST/HTTPS para intercambiar feeds CTI.',
+        },
+        {
+          title: 'Evaluación CVSS v3.1 y Parches',
+          prompt: 'Una vulnerabilidad en un servicio expuesto a Internet permite ejecución remota sin autenticación ni interacción del usuario, afectando también a otros sistemas del segmento (Scope: Changed). ¿Qué combinación CVSS refleja mayor severidad Base?',
+          options: [
+            'AV:N / AC:L / PR:N / UI:N / S:C con impacto C:H / I:H / A:H',
+            'AV:P / AC:H / PR:H / UI:R / S:U con impacto C:N / I:L / A:N',
+            'AV:L / AC:H / PR:L / UI:R / S:U con impacto C:L / I:N / A:N',
+            'AV:A / AC:H / PR:H / UI:N / S:U con impacto C:N / I:N / A:L',
+          ],
+          answer: 0,
+          explanation: 'Vector de Red (AV:N), baja complejidad (AC:L), sin privilegios (PR:N), sin interacción (UI:N), alcance cambiado (S:C) e impacto Alto total llevan el puntaje Base al máximo (10.0).',
+        },
+        {
+          title: 'Gestión Cuantitativa de Riesgos',
+          prompt: 'Un servidor de comercio electrónico valuado en $100,000 USD sufre una caída con Factor de Exposición (EF) de 0.40 y una frecuencia estimada de 2 veces cada 4 años (ARO = 0.5). ¿Cuál es el ALE anual esperado?',
+          options: [
+            '$20,000 USD al año (SLE = $40,000 USD × ARO = 0.5)',
+            '$80,000 USD al año (SLE = $40,000 USD × ARO = 2.0)',
+            '$50,000 USD al año (AV × ARO sin aplicar EF)',
+            '$4,000 USD al año (EF × 10,000)',
+          ],
+          answer: 0,
+          explanation: 'SLE = AV × EF = $100,000 × 0.40 = $40,000 USD. Luego ALE = SLE × ARO = $40,000 × 0.5 = $20,000 USD anuales.',
+        },
+        {
+          title: 'Forense RFC 3227 y Respuesta',
+          prompt: 'Atiendes un servidor Linux activo presuntamente comprometido con un implante en memoria. Siguiendo la orden de volatilidad RFC 3227 y NIST 800-61r2, ¿qué debes adquirir PRIMERO antes de apagarlo?',
+          options: [
+            'Registros de CPU, tablas de conexiones/procesos en vivo y volcado de memoria RAM con su hash',
+            'Desenchufar de inmediato el cable eléctrico antes de tocar cualquier comando',
+            'Formatear las particiones secundarias para limpiar archivos temporales',
+            'Ejecutar análisis antivirus completo sobre discos de respaldo fuera de línea',
+          ],
+          answer: 0,
+          explanation: 'RFC 3227 prioriza lo más volátil: registros, caché, memoria RAM y estado de red en vivo antes que discos o medios de respaldo.',
+        },
+      ],
+    },
   };
 
   global.ND_MODULES = ND_MODULES;
-  global.ND_ACTIVITIES = ND_ACTIVITIES;
+  global.ND_ACTIVITIES = Object.assign(global.ND_ACTIVITIES || {}, ND_ACTIVITIES);
 })(window);

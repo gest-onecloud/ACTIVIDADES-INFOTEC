@@ -80,21 +80,49 @@
   .icon-btn{background:rgba(255,255,255,.14);border:none;color:#fff;border-radius:8px;padding:.32rem .5rem;cursor:pointer;font-size:.9rem}
 
   .timer-box{background:#fff;border-radius:14px;padding:.65rem .85rem;margin-bottom:.75rem;border:1px solid var(--line)}
+  .timer-box.is-paused{background:#fffcf2;border-color:#f0cf72}
   .timer-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem}
   .timer-lbl{font-size:.82rem;font-weight:700;color:var(--muted)}
   .timer-val{font-size:1.5rem;font-weight:900;font-variant-numeric:tabular-nums;color:var(--primary)}
+  .timer-val.paused{font-size:1.02rem;color:#8a5a00}
   .timer-val.crit{color:var(--danger)}
   .bar-bg{height:8px;background:var(--line);border-radius:999px;overflow:hidden}
   .bar-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--gold));transition:width .16s linear}
 
   .q-card{background:#fff;border-radius:16px;padding:1rem;border:1px solid var(--line);margin-bottom:.75rem;box-shadow:0 4px 14px rgba(0,0,0,.04)}
+  .q-meta-row{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.45rem}
   .q-mod{
-    display:inline-block;margin-bottom:.42rem;padding:.18rem .55rem;border-radius:999px;
+    display:inline-block;padding:.18rem .55rem;border-radius:999px;
     background:var(--q-mod-bg);color:var(--q-mod-ink);font-size:.73rem;font-weight:800;
+  }
+  .q-diff{
+    display:inline-block;padding:.18rem .55rem;border-radius:999px;
+    background:#fff4d6;color:#725004;border:1px solid #f2d27a;font-size:.73rem;font-weight:800;
   }
   .motive-chip{
     display:inline-block;margin-bottom:.55rem;padding:.24rem .7rem;border-radius:999px;
     background:#fff7e0;border:1px solid #f0cf72;color:#725004;font-size:.78rem;font-weight:800;
+  }
+  .practice-divider{
+    margin:1.1rem 0 .85rem;border-top:1px solid var(--line);padding-top:1rem;text-align:center;
+  }
+  .practice-box{
+    background:var(--bg);border:1.5px dashed var(--accent);border-radius:14px;padding:.9rem;text-align:left;
+  }
+  .practice-box h3{font-size:.98rem;color:var(--primary);margin-bottom:.25rem}
+  .practice-box p{font-size:.8rem;color:var(--muted);margin-bottom:.65rem;line-height:1.35}
+  .practice-sel{
+    width:100%;padding:.6rem .75rem;border-radius:10px;border:1.5px solid var(--input-border);
+    background:#fff;color:var(--text);font-size:.9rem;font-weight:700;margin-bottom:.6rem;
+  }
+  .btn-practice{
+    width:100%;padding:.78rem;border:none;border-radius:11px;cursor:pointer;
+    background:linear-gradient(135deg,#c9a227,#e09f1f);color:#1f1604;font-size:.96rem;font-weight:800;
+  }
+  .btn-read-ready{
+    width:100%;padding:.9rem 1rem;border:none;border-radius:13px;cursor:pointer;margin-bottom:.75rem;
+    background:linear-gradient(135deg,var(--primary),var(--primary-2));color:#fff;
+    font-size:1rem;font-weight:800;box-shadow:0 8px 20px rgba(11,61,46,.22);
   }
   .q-title{font-size:1.08rem;font-weight:800;line-height:1.38;color:var(--q-title-ink)}
   .opts{display:grid;gap:.55rem;margin-bottom:.8rem}
@@ -193,6 +221,24 @@
     <div class="avatar-grid" id="avaGrid"></div>
     <button class="btn-join" onclick="join()">🚀 Entrar a la carrera</button>
     <div id="err" class="err"></div>
+
+    <div class="practice-divider">
+      <div class="practice-box">
+        <h3>🎯 Modo Práctica Individual</h3>
+        <p>Entrena a tu ritmo cuando no haya una sala en vivo activa: lectura pausada + 25s por respuesta.</p>
+        <select id="practiceMotive" class="practice-sel" aria-label="Mazo de práctica individual">
+          <option value="bootcamp">🎓 Todos / Bootcamp · Examen Final (500 fichas)</option>
+          <option value="curso1">📘 Curso 1 · Intro a la Ciberseguridad (60 fichas)</option>
+          <option value="curso2">🌐 Curso 2 · Conceptos básicos de redes (60 fichas)</option>
+          <option value="curso3">🖧 Curso 3 · Dispositivos de Red y Configuración Inicial (60 fichas)</option>
+          <option value="curso4" disabled>🛡️ Curso 4 · Seguridad de Terminales (Próximamente)</option>
+          <option value="curso5">🧱 Curso 5 · Defensa de la Red (44 fichas)</option>
+          <option value="curso6">🛡️ Curso 6 · Amenazas Cibernéticas (54 fichas)</option>
+        </select>
+        <button type="button" class="btn-practice" onclick="startPracticeMode()">▶️ Iniciar Práctica Individual</button>
+      </div>
+    </div>
+
     <a class="btn-hub" href="../index.html">← Volver al Hub Maestro</a>
   </div>
 
@@ -222,23 +268,36 @@
 
 <script src="../js/jsencrypt.min.js"></script>
 <script src="../js/common.js"></script>
+<script src="cards.js"></script>
 <script>
 const AVATARS = ['🛡️','🦊','🐉','🚀','⚡','🎯','🤖','👾','🦁','🦉','🔐','💎'];
 let selectedAvatar = AVATARS[0];
 const p = new URLSearchParams(location.search);
 let room = (p.get('room') || localStorage.getItem('maraton_room') || '').toUpperCase();
 let pid = localStorage.getItem('maraton_pid') || '';
+let playerToken = localStorage.getItem('maraton_ptoken') || '';
+const tabId = 'tab_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+const tabChannel = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('nd_maraton_single_session') : null;
 
 let state = null;
 let currentRound = -1;
-let myChoice = null;
+let prevRoundPhase = '';
+let roundShuffledOpts = [];
+let prevOptOrder = null;
+let myChoice = null; // canonical origIdx
 let myElapsed = null;
 let localDeadline = 0;
 let soundEnabled = true;
 let finishedCelebrated = false;
 let scoreSavedToHub = false;
 let pollTimer = null;
+let keepAliveTimer = null;
 let exitConfirmArmed = false;
+
+// Solo Practice Mode State
+let practiceActive = false;
+let practiceState = null;
+let practiceTimer = null;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
@@ -304,6 +363,7 @@ function playTone(type){
       o.connect(g); g.connect(audioCtx.destination);
       o.start(now + delay); o.stop(now + delay + dur);
     };
+    if(type==='start') { beep(587,0.09,0,'triangle',0.11); beep(880,0.14,0.09,'triangle',0.12); }
     if(type==='select') beep(600, 0.07, 0, 'sine', 0.08);
     if(type==='ok') { beep(523,0.1,0); beep(659,0.1,0.09); beep(784,0.2,0.18); }
     if(type==='bad') { beep(240,0.15,0,'sawtooth',0.07); beep(190,0.22,0.14,'sawtooth',0.07); }
@@ -316,15 +376,63 @@ function toggleSound(){
   document.getElementById('btnSound').textContent = soundEnabled ? '🔊' : '🔇';
 }
 
-function saveSession(){ localStorage.setItem('maraton_room', room); localStorage.setItem('maraton_pid', pid); }
-function clearSession(){
+function saveSession(){
+  localStorage.setItem('maraton_room', room);
+  localStorage.setItem('maraton_pid', pid);
+  if(playerToken) localStorage.setItem('maraton_ptoken', playerToken);
+  try{ localStorage.setItem('maraton_active_tab', tabId); }catch(e){}
+  if(tabChannel) try{ tabChannel.postMessage({type:'claim', tabId, room, pid}); }catch(e){}
+}
+function stopKeepAlive(){
+  if(keepAliveTimer){ clearInterval(keepAliveTimer); keepAliveTimer = null; }
+}
+async function sendKeepAlive(){
+  if(!room || !pid) return;
+  try{
+    const r = await fetch('api.php', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'keepalive', room, playerId: pid, playerToken})
+    });
+    const j = await r.json();
+    if(!j.ok && j.removed && j.removed.reason === 'inactive'){
+      clearSession('Fuiste desconectado automáticamente por inactividad (4 preguntas consecutivas sin responder).');
+    }
+  }catch(e){}
+}
+function startKeepAlive(){
+  stopKeepAlive();
+  sendKeepAlive();
+  keepAliveTimer = setInterval(sendKeepAlive, 12000);
+}
+function clearSession(reasonMsg){
   clearTimeout(pollTimer);
+  stopKeepAlive();
   localStorage.removeItem('maraton_room');
   localStorage.removeItem('maraton_pid');
-  pid = ''; state = null; currentRound = -1; myChoice = null; finishedCelebrated = false; scoreSavedToHub = false;
+  localStorage.removeItem('maraton_ptoken');
+  pid = ''; playerToken = ''; state = null; currentRound = -1; myChoice = null; finishedCelebrated = false; scoreSavedToHub = false;
   document.getElementById('play').style.display = 'none';
   document.getElementById('login').style.display = 'block';
+  if(reasonMsg){ document.getElementById('err').textContent = reasonMsg; }
 }
+
+if(tabChannel){
+  tabChannel.onmessage = (ev) => {
+    const msg = ev.data || {};
+    if(msg.type === 'claim' && msg.tabId !== tabId && pid && msg.room === room){
+      clearSession('Sesión única: abriste el Maratón en otra pestaña de este navegador.');
+    }
+  };
+}
+window.addEventListener('storage', (ev) => {
+  if(ev.key === 'maraton_active_tab' && ev.newValue && ev.newValue !== tabId && pid){
+    clearSession('Sesión única: tu sesión continuó en otra pestaña.');
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && room && pid) sendKeepAlive();
+});
 
 async function join(){
   document.getElementById('err').textContent = '';
@@ -337,11 +445,12 @@ async function join(){
     const r = await fetch('api.php', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({action:'join', room, name, emoji:selectedAvatar})
+      body: JSON.stringify({action:'join', room, name, emoji:selectedAvatar, playerId: pid, playerToken})
     });
     const j = await r.json();
     if(j.ok){
       pid = j.playerId;
+      playerToken = j.playerToken || '';
       saveSession();
       state = j.state;
       document.getElementById('login').style.display = 'none';
@@ -349,6 +458,7 @@ async function join(){
       if (window.ND && ND.getUser()) {
         ND.heartbeat('maraton_ciber', 'Gran Maratón de Ciberseguridad', `Sala ${room}`);
       }
+      startKeepAlive();
       renderUI();
       poll();
     } else {
@@ -359,9 +469,34 @@ async function join(){
   }
 }
 
-if(room && pid){
+function getClientPhase(st){
+  if(!st) return 'READING';
+  if(st.phase === 'READING' || st.phase === 'ANSWERING' || st.phase === 'REVEAL') return st.phase;
+  if(st.status === 'resolved' || st.status === 'finished') return 'REVEAL';
+  return st.cardStarted ? 'ANSWERING' : 'READING';
+}
+
+function buildRoundShuffledOpts(card, roundKey){
+  const opts = Array.isArray(card && card.opts) ? card.opts : [];
+  const cardKey = (card && (card.id || card.q)) ? String(card.id || card.q) : String(roundKey);
+  const tagged = opts.map((text, origIdx) => ({
+    id: `${cardKey}_opt_${origIdx}`,
+    origIdx,
+    text
+  }));
+  const shuffled = (window.ND && ND.shuffleFisherYates)
+    ? ND.shuffleFisherYates(tagged, prevOptOrder, (o) => String(o.origIdx))
+    : tagged;
+  prevOptOrder = shuffled.map((o) => String(o.origIdx));
+  return shuffled;
+}
+
+if(room && pid && p.get('mode') !== 'practice'){
+  try{ localStorage.setItem('maraton_active_tab', tabId); }catch(e){}
+  if(tabChannel) try{ tabChannel.postMessage({type:'claim', tabId, room, pid}); }catch(e){}
   document.getElementById('login').style.display = 'none';
   document.getElementById('play').style.display = 'block';
+  startKeepAlive();
   poll();
 }
 
@@ -380,27 +515,46 @@ async function syncScoreToHub(me) {
 }
 
 async function poll(){
-  if(!room || !pid) return;
+  if(!room || !pid || practiceActive) return;
   try{
     const r = await fetch(`api.php?action=state&room=${encodeURIComponent(room)}&t=${Date.now()}`);
     const j = await r.json();
     if(j.ok){
       const prevStatus = state ? state.status : null;
+      const prevPhase = prevRoundPhase;
       state = j.state;
       const me = state.players ? state.players[pid] : null;
-      if(!me){ clearSession(); return; }
+      if(!me){
+        const remInfo = state.removedInactive && state.removedInactive[pid];
+        const msg = (remInfo && remInfo.reason === 'inactive')
+          ? 'Fuiste desconectado automáticamente por inactividad (4 preguntas consecutivas sin responder).'
+          : 'Tu sesión en la sala ya no está activa.';
+        clearSession(msg);
+        return;
+      }
 
-      if(Number(state.roundId || 0) !== currentRound){
-        currentRound = Number(state.roundId || 0);
+      const nextRound = Number(state.roundId || 0);
+      const phase = getClientPhase(state);
+      if(nextRound !== currentRound){
+        currentRound = nextRound;
         myChoice = null;
         myElapsed = null;
+        prevRoundPhase = phase;
+        roundShuffledOpts = state.currentCard ? buildRoundShuffledOpts(state.currentCard, currentRound) : [];
+      } else if(state.currentCard && !roundShuffledOpts.length){
+        roundShuffledOpts = buildRoundShuffledOpts(state.currentCard, currentRound);
       }
+
       if(state.status !== 'finished') finishedCelebrated = false;
       if(state.status === 'waiting') scoreSavedToHub = false;
 
-      if(state.status === 'playing'){
+      if(state.status === 'playing' && phase === 'ANSWERING'){
         localDeadline = performance.now() + (Number(state.remaining || 0) * 1000);
+        if(prevPhase === 'READING'){
+          playTone('start');
+        }
       }
+      prevRoundPhase = phase;
 
       if(prevStatus !== 'resolved' && state.status === 'resolved'){
         if(me.lastCorrect === true) playTone('ok');
@@ -416,7 +570,7 @@ async function poll(){
 
       renderUI();
     } else if(j.error === 'Sala no existe'){
-      clearSession();
+      clearSession('La sala ingresada ya no existe.');
       return;
     }
   }catch(e){}
@@ -425,12 +579,13 @@ async function poll(){
 }
 
 setInterval(()=>{
-  if(!state || state.status !== 'playing' || !state.currentCard) return;
+  if(practiceActive || !state || state.status !== 'playing' || !state.currentCard) return;
+  if(getClientPhase(state) !== 'ANSWERING') return;
   const valEl = document.getElementById('pTimerVal');
   const barEl = document.getElementById('pTimerBar');
   if(!valEl || !barEl) return;
 
-  const duration = Number(state.duration || 45);
+  const duration = Number(state.duration || 25);
   const rem = Math.max(0, (localDeadline - performance.now()) / 1000);
   const sec = Math.ceil(rem);
   valEl.textContent = sec + 's';
@@ -486,7 +641,13 @@ function renderUI(){
     return;
   }
 
-  const motiveLabel = state.motive === 'curso6' ? '🛡️ Clase del Curso 6' : '🎓 Bootcamp · Examen Final';
+  const motiveLabel = getPlayerMotiveLabel(state.motive);
+  const missed = Number(me.missedRounds || 0);
+  const idleWarn = (missed === 3 && state.status !== 'finished')
+    ? `<div class="fb-banner fb-bad" style="padding:.65rem .8rem;font-size:.86rem">🚨 <b>Alerta Keep-Alive (3/4):</b> Responde la siguiente pregunta para evitar desconexión automática por inactividad.</div>`
+    : (missed === 2 && state.status !== 'finished')
+      ? `<div class="fb-banner fb-wait" style="padding:.6rem .8rem;font-size:.86rem">⚠️ Llevas 2/4 preguntas consecutivas sin responder. Responde la siguiente para seguir en la sala.</div>`
+      : '';
 
   if(state.status === 'waiting' || !state.currentCard){
     stage.innerHTML = `
@@ -513,25 +674,43 @@ function renderUI(){
   }
 
   const c = state.currentCard;
-  const isResolved = state.status === 'resolved';
+  const phase = getClientPhase(state);
+  const isResolved = state.status === 'resolved' || phase === 'REVEAL';
+  const isReading = !isResolved && phase === 'READING';
   const letters = ['A','B','C','D'];
   const answeredIds = new Set(state.answeredIds || []);
   const alreadyAnswered = myChoice !== null || answeredIds.has(pid);
 
+  if (!roundShuffledOpts.length) {
+    roundShuffledOpts = buildRoundShuffledOpts(c, state.roundId || 1);
+  }
+
   let topBanner = '';
   if(!isResolved){
-    const rem = Number(state.remaining || 0);
-    const pct = Math.max(0, Math.min(100, (rem / Number(state.duration || 45)) * 100));
-    topBanner = `
-      <div class="timer-box">
-        <div class="timer-row">
-          <span class="timer-lbl">Pregunta #${state.roundId || 1}</span>
-          <span class="timer-val" id="pTimerVal">${Math.ceil(rem)}s</span>
+    if(isReading){
+      topBanner = `
+        <div class="timer-box is-paused">
+          <div class="timer-row">
+            <span class="timer-lbl">Pregunta #${state.roundId || 1} · Fase de Lectura</span>
+            <span class="timer-val paused">⏸️ Tiempo de lectura</span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill" style="width:100%"></div></div>
         </div>
-        <div class="bar-bg"><div class="bar-fill" id="pTimerBar" style="width:${pct}%"></div></div>
-      </div>`;
-    if(alreadyAnswered){
-      topBanner += `<div class="fb-banner fb-wait">✓ Respuesta registrada ${myElapsed ? `en ${myElapsed}s` : ''} · Esperando resultados...</div>`;
+        <div class="fb-banner fb-wait" style="padding:.72rem .9rem;font-size:.88rem">📖 <b>Lee con atención.</b> El tutor habilitará las opciones al terminar de leer.</div>`;
+    } else {
+      const rem = Number(state.remaining || 0);
+      const pct = Math.max(0, Math.min(100, (rem / Number(state.duration || 25)) * 100));
+      topBanner = `
+        <div class="timer-box">
+          <div class="timer-row">
+            <span class="timer-lbl">Pregunta #${state.roundId || 1}</span>
+            <span class="timer-val" id="pTimerVal">${Math.ceil(rem)}s</span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill" id="pTimerBar" style="width:${pct}%"></div></div>
+        </div>`;
+      if(alreadyAnswered){
+        topBanner += `<div class="fb-banner fb-wait">✓ Respuesta registrada ${myElapsed ? `en ${myElapsed}s` : ''} · Esperando resultados...</div>`;
+      }
     }
   } else {
     if(me.lastCorrect === true){
@@ -544,28 +723,31 @@ function renderUI(){
     }
   }
 
-  const optsHtml = c.opts.map((o, i)=>{
+  const optsHtml = roundShuffledOpts.map((optObj, visIdx)=>{
     let cls = '';
     if(isResolved){
-      if(i === Number(c.correct)) cls = 'correct';
-      else if(i === myChoice) cls = 'wrong';
-    } else if(i === myChoice){
+      if(optObj.origIdx === Number(c.correct)) cls = 'correct';
+      else if(optObj.origIdx === myChoice) cls = 'wrong';
+    } else if(optObj.origIdx === myChoice){
       cls = 'selected';
     }
-    const disabled = (alreadyAnswered || isResolved) ? 'disabled' : '';
+    const disabled = (isReading || alreadyAnswered || isResolved) ? 'disabled' : '';
     return `
-      <button class="opt-btn ${cls}" ${disabled} onclick="sendAnswer(${i})">
-        <span class="opt-tag t${i}">${letters[i]}</span>
-        <span>${esc(o)}</span>
+      <button class="opt-btn ${cls}" ${disabled} onclick="sendAnswer(${visIdx})">
+        <span class="opt-tag t${visIdx}">${letters[visIdx]}</span>
+        <span>${esc(optObj.text)}</span>
       </button>`;
   }).join('');
 
-  const modHtml = c.mod ? `<div class="q-mod">${esc(c.mod)}</div>` : `<div class="q-mod">${esc(motiveLabel)}</div>`;
+  const modLabel = c.cat || c.mod || motiveLabel;
+  const modHtml = `<span class="q-mod">${esc(modLabel)}</span>`;
+  const diffHtml = c.diff ? `<span class="q-diff">${esc(c.diff)}</span>` : '';
   const whyHtml = (isResolved && c.why) ? `<div class="why-card"><b>💡 ¿Por qué?</b> ${esc(c.why)}</div>` : '';
 
   stage.innerHTML = `
+    ${idleWarn}
     ${topBanner}
-    <div class="q-card">${modHtml}<div class="q-title">${esc(c.q)}</div></div>
+    <div class="q-card"><div class="q-meta-row">${modHtml}${diffHtml}</div><div class="q-title">${esc(c.q)}</div></div>
     <div class="opts">${optsHtml}</div>
     ${whyHtml}`;
 
@@ -586,8 +768,13 @@ function renderMiniBoard(container, sorted){
     </div>`;
 }
 
-async function sendAnswer(choice){
+async function sendAnswer(visIdx){
   if(myChoice !== null || !state || state.status !== 'playing') return;
+  if(getClientPhase(state) !== 'ANSWERING') return;
+  const optObj = roundShuffledOpts[visIdx];
+  if(!optObj) return;
+  const choice = optObj.origIdx;
+  const choiceText = optObj.text;
   myChoice = choice;
   playTone('select');
   renderUI();
@@ -596,7 +783,7 @@ async function sendAnswer(choice){
     const r = await fetch('api.php', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({action:'answer', room, playerId: pid, choice})
+      body: JSON.stringify({action:'answer', room, playerId: pid, playerToken, choice, choiceText})
     });
     const j = await r.json();
     if(j.ok){
@@ -612,7 +799,11 @@ async function sendAnswer(choice){
   }
 }
 
-function exitGame(){
+async function exitGame(){
+  if(practiceActive){
+    stopPracticeMode();
+    return;
+  }
   const btn = document.getElementById('btnExit');
   if(!exitConfirmArmed){
     exitConfirmArmed = true;
@@ -620,8 +811,345 @@ function exitGame(){
     setTimeout(()=>{ exitConfirmArmed = false; btn.textContent = '🚪 Salir de la sala'; }, 3500);
     return;
   }
+  const curRoom = room, curPid = pid, curTok = playerToken;
   clearSession();
+  if(curRoom && curPid){
+    try{
+      await fetch('api.php', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({action:'leave', room: curRoom, playerId: curPid, playerToken: curTok})
+      });
+    }catch(e){}
+  }
 }
+
+// ===== MODO PRÁCTICA INDIVIDUAL (READING -> ANSWERING -> REVEAL) =====
+function normPracticeMotive(m){
+  return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp';
+}
+
+function getPlayerMotiveLabel(m){
+  const key = normPracticeMotive(m);
+  if (window.MARATON_MOTIVES && window.MARATON_MOTIVES[key] && window.MARATON_MOTIVES[key].label) {
+    return window.MARATON_MOTIVES[key].label;
+  }
+  const labels = {
+    bootcamp: '🎓 Bootcamp · Examen Final',
+    curso1: '📘 Curso 1: Introducción a la Ciberseguridad',
+    curso2: '🌐 Curso 2: Conceptos básicos de redes',
+    curso3: '🖧 Curso 3: Dispositivos de Red y Configuración Inicial',
+    curso5: '🧱 Curso 5: Defensa de la Red',
+    curso6: '🛡️ Clase del Curso 6'
+  };
+  return labels[key] || labels.bootcamp;
+}
+
+function startPracticeMode(forcedMotive){
+  const selEl = document.getElementById('practiceMotive');
+  const motive = normPracticeMotive(forcedMotive || (selEl ? selEl.value : 'bootcamp'));
+  const decks = window.MARATON_DECKS || {};
+  const pool = (Array.isArray(decks[motive]) && decks[motive].length) ? decks[motive] : (window.ALL_CARDS || []);
+  if(!pool.length){
+    document.getElementById('err').textContent = 'No se encontraron tarjetas de práctica.';
+    return;
+  }
+
+  let prevIds = null;
+  try{
+    const raw = sessionStorage.getItem('maraton_practice_prev_' + motive);
+    if(raw) prevIds = JSON.parse(raw);
+  }catch{}
+  const shuffledPool = (window.ND && ND.shuffleFisherYates)
+    ? ND.shuffleFisherYates(pool, prevIds, (c) => String(c.id || c.q))
+    : pool.slice();
+  const limit = Math.min(10, shuffledPool.length);
+  const deck = shuffledPool.slice(0, limit);
+  try{
+    sessionStorage.setItem('maraton_practice_prev_' + motive, JSON.stringify(shuffledPool.map((c) => String(c.id || c.q))));
+  }catch{}
+
+  practiceActive = true;
+  if(practiceTimer) clearInterval(practiceTimer);
+  clearTimeout(pollTimer);
+  stopKeepAlive();
+
+  const playerName = (document.getElementById('name').value.trim()) || 'Estudiante';
+  practiceState = {
+    motive,
+    name: playerName,
+    deck,
+    idx: 0,
+    phase: 'READING', // READING | ANSWERING | REVEAL | FINISHED
+    duration: 25,
+    remaining: 25,
+    score: 0,
+    correctCount: 0,
+    streak: 0,
+    totalAnswerSec: 0,
+    shuffledOpts: [],
+    prevOptOrder: null,
+    chosenId: null,
+    lastResult: null,
+    answerStartedAt: 0,
+    savedToHub: false,
+  };
+  preparePracticeQuestion();
+
+  document.getElementById('login').style.display = 'none';
+  document.getElementById('play').style.display = 'block';
+  document.getElementById('btnExit').textContent = '🚪 Salir de Práctica Individual';
+  renderPracticeUI();
+}
+
+function preparePracticeQuestion(){
+  if(!practiceState) return;
+  const card = practiceState.deck[practiceState.idx];
+  const cardId = String(card.id || card.q);
+  const tagged = (card.opts || []).map((text, origIdx) => ({
+    id: `${cardId}_${origIdx}`,
+    text,
+    isCorrect: origIdx === Number(card.correct),
+    origIdx
+  }));
+  const shuffled = (window.ND && ND.shuffleFisherYates)
+    ? ND.shuffleFisherYates(tagged, practiceState.prevOptOrder, (o) => String(o.origIdx))
+    : tagged;
+  practiceState.prevOptOrder = shuffled.map((o) => String(o.origIdx));
+  practiceState.shuffledOpts = shuffled;
+  practiceState.phase = 'READING';
+  practiceState.remaining = practiceState.duration;
+  practiceState.chosenId = null;
+  practiceState.lastResult = null;
+}
+
+function unlockPracticeAnswering(){
+  if(!practiceState || practiceState.phase !== 'READING') return;
+  practiceState.phase = 'ANSWERING';
+  practiceState.remaining = practiceState.duration;
+  practiceState.answerStartedAt = Date.now();
+  playTone('start');
+  renderPracticeUI();
+
+  if(practiceTimer) clearInterval(practiceTimer);
+  practiceTimer = setInterval(() => {
+    if(!practiceState || practiceState.phase !== 'ANSWERING'){
+      clearInterval(practiceTimer);
+      return;
+    }
+    const elapsed = (Date.now() - practiceState.answerStartedAt) / 1000;
+    practiceState.remaining = Math.max(0, practiceState.duration - elapsed);
+    const valEl = document.getElementById('pTimerVal');
+    const barEl = document.getElementById('pTimerBar');
+    if(valEl){
+      const sec = Math.ceil(practiceState.remaining);
+      valEl.textContent = sec + 's';
+      valEl.className = 'timer-val' + (sec <= 5 ? ' crit' : '');
+    }
+    if(barEl){
+      barEl.style.width = Math.max(0, Math.min(100, (practiceState.remaining / practiceState.duration) * 100)) + '%';
+    }
+    if(practiceState.remaining <= 0){
+      clearInterval(practiceTimer);
+      resolvePracticeTimeout();
+    }
+  }, 100);
+}
+
+function pickPracticeOption(optId){
+  if(!practiceState || practiceState.phase !== 'ANSWERING') return;
+  clearInterval(practiceTimer);
+  const picked = practiceState.shuffledOpts.find((o) => o.id === optId);
+  if(!picked) return;
+  const elapsed = Math.max(0.1, Math.min(practiceState.duration, Math.round(((Date.now() - practiceState.answerStartedAt) / 1000) * 10) / 10));
+  practiceState.totalAnswerSec += Math.round(elapsed);
+  practiceState.chosenId = optId;
+  practiceState.phase = 'REVEAL';
+
+  if(picked.isCorrect){
+    const gain = elapsed <= 6 ? 3 : elapsed <= 15 ? 2 : 1;
+    practiceState.score += gain;
+    practiceState.correctCount++;
+    practiceState.streak++;
+    practiceState.lastResult = { ok: true, gain, elapsed };
+    playTone('ok');
+  } else {
+    practiceState.streak = 0;
+    practiceState.lastResult = { ok: false, gain: 0, elapsed };
+    playTone('bad');
+  }
+  renderPracticeUI();
+}
+
+function resolvePracticeTimeout(){
+  if(!practiceState || practiceState.phase !== 'ANSWERING') return;
+  practiceState.totalAnswerSec += practiceState.duration;
+  practiceState.streak = 0;
+  practiceState.phase = 'REVEAL';
+  practiceState.lastResult = { ok: null, gain: 0, elapsed: practiceState.duration };
+  playTone('bad');
+  renderPracticeUI();
+}
+
+function nextPracticeQuestion(){
+  if(!practiceState) return;
+  if(practiceState.idx + 1 >= practiceState.deck.length){
+    practiceState.phase = 'FINISHED';
+    playTone('win');
+    launchConfetti();
+    renderPracticeUI();
+    return;
+  }
+  practiceState.idx++;
+  preparePracticeQuestion();
+  renderPracticeUI();
+}
+
+async function savePracticeScoreToHub(){
+  if(!practiceState || practiceState.savedToHub || !window.ND || !ND.getUser()) return;
+  const btn = document.getElementById('btnSavePractice');
+  if(btn){ btn.disabled = true; btn.textContent = 'Guardando...'; }
+  const maxPossible = practiceState.deck.length * 3;
+  const pts = Math.max(0, Math.min(100, Math.round((practiceState.score / Math.max(1, maxPossible)) * 100)));
+  try{
+    ND.resetSubmitLock();
+    const res = await ND.saveScore('maraton_ciber', pts, 1, Math.max(10, practiceState.totalAnswerSec), `practice_${Date.now()}`);
+    practiceState.savedToHub = true;
+    const msgEl = document.getElementById('practiceSaveMsg');
+    if(msgEl) msgEl.innerHTML = `<div style="margin-top:.5rem;font-size:.84rem;color:#aef7dc">Guardado (${res.points}/100 pts) · CDMX ${esc(res.recorded_at)}</div>`;
+    if(btn) btn.textContent = 'Puntaje guardado ✓';
+  }catch(err){
+    if(btn){ btn.disabled = false; btn.textContent = 'Reintentar guardado'; }
+  }
+}
+
+function stopPracticeMode(){
+  if(practiceTimer) clearInterval(practiceTimer);
+  practiceActive = false;
+  practiceState = null;
+  document.getElementById('btnExit').textContent = '🚪 Salir de la sala';
+  document.getElementById('play').style.display = 'none';
+  document.getElementById('login').style.display = 'block';
+}
+
+function renderPracticeUI(){
+  if(!practiceActive || !practiceState) return;
+  const st = practiceState;
+  const card = st.deck[st.idx];
+  const motiveLabel = getPlayerMotiveLabel(st.motive);
+
+  document.getElementById('hudAva').textContent = selectedAvatar;
+  document.getElementById('hudName').textContent = st.name;
+  document.getElementById('hudPos').textContent = `Práctica · ${st.idx + 1}/${st.deck.length} · ${st.score} pts`;
+  const streakEl = document.getElementById('hudStreak');
+  if(st.streak >= 2){
+    streakEl.style.display = 'inline-block';
+    streakEl.textContent = `🔥 x${st.streak}`;
+  } else {
+    streakEl.style.display = 'none';
+  }
+
+  const stage = document.getElementById('stage');
+  const board = document.getElementById('boardArea');
+
+  if(st.phase === 'FINISHED'){
+    const pct = Math.round((st.correctCount / st.deck.length) * 100);
+    const hasHubUser = !!(window.ND && ND.getUser());
+    stage.innerHTML = `
+      <div class="finish-card">
+        <h2>🎯 Práctica Completada</h2>
+        <p style="opacity:.88;font-size:.92rem">${esc(motiveLabel)}</p>
+        <div class="my-rank-box">
+          <div style="font-size:.85rem;opacity:.85">Tu desempeño</div>
+          <div class="my-rank-big">${st.correctCount}/${st.deck.length} (${pct}%)</div>
+          <div style="margin-top:.3rem;color:var(--finish-accent);font-weight:800">${st.score} pts · ${st.totalAnswerSec}s efectivos</div>
+        </div>
+        ${hasHubUser ? `<button id="btnSavePractice" class="btn-practice" style="margin-bottom:.6rem" onclick="savePracticeScoreToHub()">💾 Guardar puntaje en Tablero</button><div id="practiceSaveMsg"></div>` : ''}
+        <button class="btn-read-ready" style="margin-top:.5rem;margin-bottom:0" onclick="startPracticeMode('${esc(st.motive)}')">🔄 Practicar otra ronda</button>
+      </div>`;
+    board.innerHTML = '';
+    return;
+  }
+
+  const letters = ['A','B','C','D'];
+  let topBanner = '';
+  let readActionBtn = '';
+  if(st.phase === 'READING'){
+    topBanner = `
+      <div class="timer-box is-paused">
+        <div class="timer-row">
+          <span class="timer-lbl">Pregunta ${st.idx + 1} de ${st.deck.length} · Lectura</span>
+          <span class="timer-val paused">⏸️ Tiempo de lectura (${st.duration}s)</span>
+        </div>
+        <div class="bar-bg"><div class="bar-fill" style="width:100%"></div></div>
+      </div>
+      <div class="fb-banner fb-wait" style="padding:.7rem .85rem;font-size:.86rem">📖 Lee el caso con calma. Cuando termines de leer, inicia el cronómetro para desbloquear las opciones.</div>`;
+    readActionBtn = `<button type="button" class="btn-read-ready" onclick="unlockPracticeAnswering()">▶️ Ya leí la pregunta · Iniciar tiempo (${st.duration}s)</button>`;
+  } else if(st.phase === 'ANSWERING'){
+    const pct = Math.max(0, Math.min(100, (st.remaining / st.duration) * 100));
+    topBanner = `
+      <div class="timer-box">
+        <div class="timer-row">
+          <span class="timer-lbl">Pregunta ${st.idx + 1} de ${st.deck.length}</span>
+          <span class="timer-val" id="pTimerVal">${Math.ceil(st.remaining)}s</span>
+        </div>
+        <div class="bar-bg"><div class="bar-fill" id="pTimerBar" style="width:${pct}%"></div></div>
+      </div>`;
+  } else {
+    const r = st.lastResult || {};
+    if(r.ok === true){
+      topBanner = `<div class="fb-banner fb-ok"><div class="fb-big">+${r.gain} pts</div>✅ ¡Correcto en ${r.elapsed}s!</div>`;
+    } else if(r.ok === false){
+      topBanner = `<div class="fb-banner fb-bad"><div class="fb-big">😅 Incorrecto</div>+0 pts (${r.elapsed}s)</div>`;
+    } else {
+      topBanner = `<div class="fb-banner fb-bad"><div class="fb-big">⏰ Tiempo agotado</div>+0 pts</div>`;
+    }
+  }
+
+  const optsHtml = st.shuffledOpts.map((optObj, visIdx) => {
+    let cls = '';
+    if(st.phase === 'REVEAL'){
+      if(optObj.isCorrect) cls = 'correct';
+      else if(optObj.id === st.chosenId) cls = 'wrong';
+    } else if(optObj.id === st.chosenId){
+      cls = 'selected';
+    }
+    const disabled = st.phase !== 'ANSWERING' ? 'disabled' : '';
+    return `
+      <button class="opt-btn ${cls}" ${disabled} onclick="pickPracticeOption('${esc(optObj.id)}')">
+        <span class="opt-tag t${visIdx}">${letters[visIdx]}</span>
+        <span>${esc(optObj.text)}</span>
+      </button>`;
+  }).join('');
+
+  const modLabel = card.cat || card.mod || motiveLabel;
+  const diffHtml = card.diff ? `<span class="q-diff">${esc(card.diff)}</span>` : '';
+  const whyHtml = (st.phase === 'REVEAL' && card.why) ? `<div class="why-card"><b>💡 Explicación:</b> ${esc(card.why)}</div>` : '';
+  const nextBtn = st.phase === 'REVEAL'
+    ? `<button type="button" class="btn-read-ready" onclick="nextPracticeQuestion()">${st.idx + 1 >= st.deck.length ? '🏁 Ver resultado final' : '➡️ Siguiente pregunta'}</button>`
+    : '';
+
+  stage.innerHTML = `
+    ${topBanner}
+    <div class="q-card"><div class="q-meta-row"><span class="q-mod">${esc(modLabel)}</span>${diffHtml}</div><div class="q-title">${esc(card.q)}</div></div>
+    ${readActionBtn}
+    <div class="opts">${optsHtml}</div>
+    ${whyHtml}
+    ${nextBtn}`;
+  board.innerHTML = '';
+}
+
+// Auto-launch Modo Práctica Individual if URL asks for ?mode=practice
+(function checkAutoPractice(){
+  const m = p.get('motive');
+  if(m){
+    const selEl = document.getElementById('practiceMotive');
+    if(selEl) selEl.value = normPracticeMotive(m);
+  }
+  if(p.get('mode') === 'practice'){
+    startPracticeMode(m);
+  }
+})();
 
 function launchConfetti(){
   const canvas = document.getElementById('confetti');

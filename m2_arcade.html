@@ -28,8 +28,8 @@
       </div>
 
       <div class="hud-grid">
-        <div class="hud-box" id="hud-timer-box">
-          <div class="hud-label">Tiempo (5:00)</div>
+        <div class="hud-box timer-paused" id="hud-timer-box">
+          <div class="hud-label" id="hud-time-label">Tiempo (5:00) · ⏸️ Inicia al interactuar</div>
           <div class="hud-value tabular-nums" id="hud-time">05:00</div>
         </div>
         <div class="hud-box">
@@ -49,7 +49,7 @@
       <!-- Barra superior con tips educativos en vivo de cada ítem -->
       <div class="arcade-tip-banner" role="status" aria-live="polite">
         <span class="arcade-tip-badge">Tip SOC en vivo</span>
-        <span id="live-tip">Presiona "Iniciar partida" para defender la red durante 5:00. Atrapa controles válidos y esquiva riesgos.</span>
+        <span id="live-tip">Presiona "¡Iniciar Misión!" para defender la red durante 5:00. Atrapa controles válidos y esquiva riesgos.</span>
       </div>
 
       <div class="game-stage-grid">
@@ -72,7 +72,7 @@
           </p>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-            <button type="button" id="btn-start" class="btn btn-primary">Iniciar partida</button>
+            <button type="button" id="btn-start" class="btn btn-primary">¡Iniciar Misión!</button>
             <button type="button" id="btn-pause" class="btn btn-outline" disabled>Pausar</button>
             <button type="button" id="btn-finish-early" class="btn btn-outline" disabled>Finalizar</button>
           </div>
@@ -166,6 +166,7 @@
 
         const hudTime = document.getElementById('hud-time');
         const hudTimerBox = document.getElementById('hud-timer-box');
+        const hudTimeLabel = document.getElementById('hud-time-label');
         const hudScore = document.getElementById('hud-score');
         const hudLives = document.getElementById('hud-lives');
         const hudPw = document.getElementById('hud-pw');
@@ -206,6 +207,17 @@
         let attempts = 0;
         let sessionToken = '';
         let hbTimer = null;
+        let bagGood = [];
+        let bagBad = [];
+        let bagPw = [];
+
+        function nextFromBag(bag, source, getKey) {
+          if (!bag.length) {
+            const shuffled = (window.ND && ND.shuffleFisherYates) ? ND.shuffleFisherYates(source, null, getKey) : source.slice();
+            bag.push(...shuffled);
+          }
+          return bag.pop();
+        }
 
         function normalizedBoardScore() {
           return Math.max(0, Math.min(100, Math.round((arcadeScore / TARGET_ARCADE_FOR_100) * 100)));
@@ -223,8 +235,10 @@
           hudLives.textContent = `❤️ ${Math.max(0, lives)} · x${combo} · O${wave}`;
           hudTime.textContent = ND.formatDuration(timeLeft);
           hudTimerBox.classList.remove('timer-warn', 'timer-danger');
-          if (timeLeft <= 20) hudTimerBox.classList.add('timer-danger');
-          else if (timeLeft <= 60) hudTimerBox.classList.add('timer-warn');
+          if (state !== 'MENU') {
+            if (timeLeft <= 20) hudTimerBox.classList.add('timer-danger');
+            else if (timeLeft <= 60) hudTimerBox.classList.add('timer-warn');
+          }
 
           const now = performance.now();
           const active = [];
@@ -241,7 +255,7 @@
           const speedMult = 1 + (wave - 1) * 0.14;
           const r = Math.random();
           if (r < 0.12) {
-            const pw = POWER_UPS[Math.floor(Math.random() * POWER_UPS.length)];
+            const pw = nextFromBag(bagPw, POWER_UPS, (x) => x.kind);
             items.push({
               type: 'pw',
               kind: pw.kind,
@@ -254,7 +268,7 @@
               h: 28,
             });
           } else if (r < 0.65) {
-            const g = GOOD_ITEMS[Math.floor(Math.random() * GOOD_ITEMS.length)];
+            const g = nextFromBag(bagGood, GOOD_ITEMS, (x) => x.label);
             items.push({
               type: 'good',
               label: g.label,
@@ -266,7 +280,7 @@
               h: 28,
             });
           } else {
-            const b = BAD_ITEMS[Math.floor(Math.random() * BAD_ITEMS.length)];
+            const b = nextFromBag(bagBad, BAD_ITEMS, (x) => x.label);
             items.push({
               type: 'bad',
               label: b.label,
@@ -293,6 +307,9 @@
           goodCatches = 0;
           items = [];
           popups = [];
+          bagGood = [];
+          bagBad = [];
+          bagPw = [];
           spawnTimer = 0.25;
           timeLeft = TOTAL_TIME_SEC;
           shieldUntil = 0;
@@ -300,6 +317,8 @@
           waveBannerUntil = performance.now() + 1800;
           secondAcc = 0;
           lastFrame = performance.now();
+          hudTimerBox.classList.remove('timer-paused');
+          if (hudTimeLabel) hudTimeLabel.textContent = 'Tiempo (5:00)';
           goPanel.hidden = true;
           btnStart.disabled = true;
           btnPause.disabled = false;
@@ -586,7 +605,7 @@
             ctx.fillText(state === 'MENU' ? 'SOC Network Defender 2.0' : 'Juego en Pausa', W / 2, H / 2 - 14);
             ctx.font = '14px Segoe UI, sans-serif';
             ctx.fillStyle = '#E8D595';
-            ctx.fillText(state === 'MENU' ? 'Presiona "Iniciar partida" (5:00 · 10 vidas)' : 'Presiona "Reanudar"', W / 2, H / 2 + 16);
+            ctx.fillText(state === 'MENU' ? 'Presiona "¡Iniciar Misión!" (5:00 · 10 vidas)' : 'Presiona "Reanudar"', W / 2, H / 2 + 16);
           }
         }
 

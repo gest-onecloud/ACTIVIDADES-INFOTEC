@@ -179,6 +179,92 @@ function encrypt_email_gcm(string $emailLower, string $appSecret): string {
     return base64_encode($iv . $tag . $cipher);
 }
 
+function get_env_tutor_key(): string {
+    $val = getenv('MARATON_TUTOR_KEY');
+    return is_string($val) ? trim($val) : '';
+}
+
+function tutor_key_file(string $dataDir): string {
+    return $dataDir . '/tutor_key.hash';
+}
+
+function get_tutor_key_status(string $dataDir): array {
+    $envKey = get_env_tutor_key();
+    if ($envKey !== '') {
+        return ['configured' => true, 'via_env' => true];
+    }
+    $hashFile = tutor_key_file($dataDir);
+    if (file_exists($hashFile) && trim((string)file_get_contents($hashFile)) !== '') {
+        return ['configured' => true, 'via_env' => false];
+    }
+    return ['configured' => false, 'via_env' => false];
+}
+
+function verify_tutor_key(string $dataDir, string $candidate): bool {
+    $cand = trim($candidate);
+    if ($cand === '') {
+        return false;
+    }
+    $envKey = get_env_tutor_key();
+    if ($envKey !== '') {
+        return hash_equals($envKey, $cand);
+    }
+    $hashFile = tutor_key_file($dataDir);
+    if (!file_exists($hashFile)) {
+        return false;
+    }
+    $raw = trim((string)file_get_contents($hashFile));
+    if ($raw === '') {
+        return false;
+    }
+    if (str_starts_with($raw, '$')) {
+        return password_verify($cand, $raw);
+    }
+    $decoded = json_decode($raw, true);
+    if (is_array($decoded) && ($decoded['alg'] ?? '') === 'scrypt' && !empty($decoded['salt']) && !empty($decoded['hash'])) {
+        // Fallback compatibility if created by Node process
+        return false;
+    }
+    return false;
+}
+
+function maraton_room_file(string $dataDir): string {
+    return $dataDir . '/maraton_room.json';
+}
+
+function read_maraton_room(string $dataDir): ?array {
+    $file = maraton_room_file($dataDir);
+    if (!file_exists($file)) {
+        return null;
+    }
+    $fp = fopen($file, 'r');
+    if (!$fp) {
+        return null;
+    }
+    flock($fp, LOCK_SH);
+    $raw = stream_get_contents($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    $parsed = $raw ? json_decode($raw, true) : null;
+    return is_array($parsed) ? $parsed : null;
+}
+
+function write_maraton_room(string $dataDir, array $room): bool {
+    $file = maraton_room_file($dataDir);
+    $fp = fopen($file, 'c+');
+    if (!$fp) {
+        return false;
+    }
+    flock($fp, LOCK_EX);
+    ftruncate($fp, 0);
+    rewind($fp);
+    $ok = fwrite($fp, json_encode($room, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) !== false;
+    fflush($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $ok;
+}
+
 function sanitize_csv_cell(string $value): string {
     $clean = str_replace(["\r", "\n"], ' ', trim($value));
     if ($clean !== '' && preg_match('/^[=+\-@\t\r]/', $clean)) {
@@ -441,6 +527,44 @@ if ($method === 'GET') {
             'ok' => true,
             'pubkey' => $rsaKeys['public'],
             'token' => $_SESSION['nd_token'],
+            'server_time' => now_cdmx(),
+        ]);
+    }
+
+    if ($action === 'maraton_tutor_status') {
+        $st = get_tutor_key_status($dataDir);
+        respond([
+            'ok' => true,
+            'configured' => $st['configured'],
+            'via_env' => $st['via_env'],
+            'server_time' => now_cdmx(),
+        ]);
+    }
+
+    if ($action === 'maraton_poll') {
+        $room = read_maraton_room($dataDir);
+        $nowFloat = microtime(true);
+        if (is_array($room)) {
+            $phase = strtoupper((string)($room['phase'] ?? 'READING'));
+            $dur = max(5, min(120, (int)($room['answer_duration_sec'] ?? 25)));
+            $startedAt = isset($room['answer_started_at']) && is_numeric($room['answer_started_at'])
+                ? (float)$room['answer_started_at']
+                : null;
+            $rem = 0.0;
+            if ($phase === 'ANSWERING' && $startedAt !== null && ($room['room_status'] ?? '') === 'playing') {
+                $rem = max(0.0, round($dur - ($nowFloat - $startedAt), 2));
+            }
+            $room['remaining_sec'] = $rem;
+            if ($phase !== 'REVEAL' && !in_array($room['room_status'] ?? '', ['resolved', 'finished'], true)) {
+                if (isset($room['current_card_public']) && is_array($room['current_card_public'])) {
+                    unset($room['current_card_public']['correct'], $room['current_card_public']['why']);
+                }
+            }
+        }
+        respond([
+            'ok' => true,
+            'room' => $room,
+            'server_now' => $nowFloat,
             'server_time' => now_cdmx(),
         ]);
     }
@@ -806,6 +930,121 @@ if ($action === 'heartbeat') {
     respond([
         'ok' => true,
         'active_now' => count($activeMap),
+        'server_time' => $nowStr,
+    ]);
+}
+
+if ($action === 'maraton_tutor_claim') {
+    $tutorKey = trim((string)($input['tutor_key'] ?? ''));
+    if (mb_strlen($tutorKey, 'UTF-8') < 4 || mb_strlen($tutorKey, 'UTF-8') > 64) {
+        respond(['ok' => false, 'error' => 'El PIN de Tutor debe tener entre 4 y 64 caracteres.'], 400);
+    }
+    $st = get_tutor_key_status($dataDir);
+    if ($st['configured']) {
+        if (verify_tutor_key($dataDir, $tutorKey)) {
+            respond(['ok' => true, 'configured' => true, 'verified' => true, 'server_time' => now_cdmx()]);
+        }
+        respond(['ok' => false, 'error' => 'Ya existe una clave de Tutor configurada. Ingresa la clave vigente.'], 409);
+    }
+    $hash = password_hash($tutorKey, PASSWORD_BCRYPT);
+    if (!$hash || file_put_contents(tutor_key_file($dataDir), $hash . "\n", LOCK_EX) === false) {
+        respond(['ok' => false, 'error' => 'No se pudo guardar el PIN de Tutor en el servidor.'], 500);
+    }
+    @chmod(tutor_key_file($dataDir), 0600);
+    respond(['ok' => true, 'configured' => true, 'claimed' => true, 'server_time' => now_cdmx()]);
+}
+
+if ($action === 'maraton_tutor') {
+    $tutorKey = trim((string)($input['tutor_key'] ?? ''));
+    $st = get_tutor_key_status($dataDir);
+    if (!$st['configured']) {
+        respond(['ok' => false, 'error' => 'Configura primero el PIN de Tutor en el panel.'], 403);
+    }
+    if (!verify_tutor_key($dataDir, $tutorKey)) {
+        respond(['ok' => false, 'error' => 'Clave o PIN de Tutor inválido.'], 403);
+    }
+
+    $roomCode = strtoupper(preg_replace('/[^a-zA-Z0-9]/', '', (string)($input['room_code'] ?? '')));
+    $roomStatus = strtolower(trim((string)($input['room_status'] ?? 'waiting')));
+    if (!in_array($roomStatus, ['waiting', 'playing', 'paused', 'resolved', 'finished'], true)) {
+        $roomStatus = 'waiting';
+    }
+    $motive = strtolower(trim((string)($input['motive'] ?? 'bootcamp')));
+    if (!in_array($motive, ['bootcamp', 'curso1', 'curso2', 'curso3', 'curso5', 'curso6'], true)) {
+        $motive = 'bootcamp';
+    }
+    $phase = strtoupper(trim((string)($input['phase'] ?? 'READING')));
+    if (!in_array($phase, ['READING', 'ANSWERING', 'REVEAL'], true)) {
+        $phase = 'READING';
+    }
+    $qIndex = max(0, (int)($input['q_index'] ?? 0));
+    $questionId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($input['question_id'] ?? ''));
+    $durSec = max(5, min(120, (int)($input['answer_duration_sec'] ?? 25)));
+    $activeCount = max(0, (int)($input['active_count'] ?? 0));
+    $answerStartedAt = null;
+    if ($phase === 'ANSWERING' && $roomStatus === 'playing') {
+        $prevRoom = read_maraton_room($dataDir);
+        if (
+            is_array($prevRoom)
+            && ($prevRoom['room_code'] ?? '') === $roomCode
+            && (int)($prevRoom['q_index'] ?? -1) === $qIndex
+            && strtoupper((string)($prevRoom['phase'] ?? '')) === 'ANSWERING'
+            && !empty($prevRoom['answer_started_at'])
+        ) {
+            $answerStartedAt = (float)$prevRoom['answer_started_at'];
+        } else {
+            $answerStartedAt = microtime(true);
+        }
+    }
+
+    $cardIn = $input['current_card_public'] ?? null;
+    $cardPublic = null;
+    if (is_array($cardIn) && !empty($cardIn['q'])) {
+        $optsClean = [];
+        if (!empty($cardIn['opts']) && is_array($cardIn['opts'])) {
+            foreach (array_slice($cardIn['opts'], 0, 4) as $optVal) {
+                $optsClean[] = mb_substr(trim((string)$optVal), 0, 260, 'UTF-8');
+            }
+        }
+        $cardPublic = [
+            'id' => preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($cardIn['id'] ?? $questionId)),
+            'q' => mb_substr(trim((string)$cardIn['q']), 0, 500, 'UTF-8'),
+            'opts' => $optsClean,
+            'cat' => mb_substr(trim((string)($cardIn['cat'] ?? $cardIn['mod'] ?? '')), 0, 80, 'UTF-8'),
+            'diff' => mb_substr(trim((string)($cardIn['diff'] ?? '')), 0, 24, 'UTF-8'),
+            'mod' => mb_substr(trim((string)($cardIn['mod'] ?? '')), 0, 80, 'UTF-8'),
+        ];
+        if ($phase === 'REVEAL' || in_array($roomStatus, ['resolved', 'finished'], true)) {
+            if (isset($cardIn['correct'])) {
+                $cardPublic['correct'] = (int)$cardIn['correct'];
+            }
+            if (isset($cardIn['why'])) {
+                $cardPublic['why'] = mb_substr(trim((string)$cardIn['why']), 0, 500, 'UTF-8');
+            }
+        }
+    }
+
+    $nowStr = now_cdmx();
+    $roomSnapshot = [
+        'room_code' => $roomCode,
+        'room_status' => $roomStatus,
+        'motive' => $motive,
+        'q_index' => $qIndex,
+        'question_id' => $questionId,
+        'phase' => $phase,
+        'answer_duration_sec' => $durSec,
+        'answer_started_at' => $answerStartedAt,
+        'active_count' => $activeCount,
+        'current_card_public' => $cardPublic,
+        'updated_at' => $nowStr,
+    ];
+    if (!write_maraton_room($dataDir, $roomSnapshot)) {
+        respond(['ok' => false, 'error' => 'No se pudo actualizar el estado sincronizado del Maratón.'], 500);
+    }
+
+    respond([
+        'ok' => true,
+        'room' => $roomSnapshot,
         'server_time' => $nowStr,
     ]);
 }

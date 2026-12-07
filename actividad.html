@@ -20,11 +20,23 @@
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js"></script>
     <script src="/js/data_m1_m6.js"></script>
+    <script src="/js/data_c1.js"></script>
+    <script src="/js/data_c2.js"></script>
+    <script src="/js/data_c3.js"></script>
+    <script src="/js/engines_c2.js"></script>
     <script src="/js/engines.js"></script>
     <script>
       (function () {
         const params = new URLSearchParams(window.location.search);
         const id = params.get('id') || 'm1_vocab';
+        const spec = (window.ND_ACTIVITIES || {})[id];
+        if (spec && spec.courseLabel) {
+          document.title = spec.title + ' · ' + spec.courseLabel;
+          const bar = document.querySelector('.emblem-bar');
+          if (bar) {
+            bar.innerHTML = 'CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> ' + ND.esc(spec.courseLabel.toUpperCase());
+          }
+        }
         ND.boot(id);
       })();
     </script>

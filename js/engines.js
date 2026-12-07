@@ -1,13 +1,70 @@
 (function (global) {
   'use strict';
 
-  function shuffle(arr) {
-    const copy = arr.slice();
+  function shuffle(arr, prevOrderIds, getId) {
+    if (global.ND && typeof global.ND.shuffleFisherYates === 'function') {
+      return global.ND.shuffleFisherYates(arr, prevOrderIds || null, getId || null);
+    }
+    const copy = (arr || []).slice();
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
     }
     return copy;
+  }
+
+  function loadPrevOrder(actId) {
+    try {
+      const raw = global.sessionStorage ? sessionStorage.getItem(`nd_prev_order_${actId}`) : null;
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function savePrevOrder(actId, map) {
+    try {
+      if (global.sessionStorage) {
+        sessionStorage.setItem(`nd_prev_order_${actId}`, JSON.stringify(map || {}));
+      }
+    } catch {}
+  }
+
+  function stripNumericStagePrefix(title) {
+    return String(title || '').replace(/^(Etapa|Caso|Crisis|Ronda|Inspecci[oó]n)\s+\d+\s*[·:\-]\s*/i, '').trim();
+  }
+
+  function normalizeMcq(raw, qId, prevOptIds) {
+    const rawOpts = Array.isArray(raw.options) ? raw.options : [];
+    const ansIdx = Number(raw.answer ?? 0);
+    const tagged = rawOpts.map((optText, oIdx) => ({
+      id: `${qId}_opt_${oIdx}`,
+      text: String(optText),
+      isCorrect: oIdx === ansIdx,
+    }));
+    const correctObj = tagged.find((o) => o.isCorrect) || null;
+    const shuffledOpts = shuffle(tagged, prevOptIds || null, (o) => o.id);
+    return Object.assign({}, raw, {
+      qid: qId,
+      options: shuffledOpts,
+      correctOptionId: correctObj ? correctObj.id : null,
+      correctText: correctObj ? correctObj.text : null,
+    });
+  }
+
+  function gradeMcqOption(item, chosenId) {
+    const chosenOpt = (item.options || []).find((o) => o.id === chosenId) || null;
+    const isOk = Boolean(
+      chosenOpt &&
+      item.correctOptionId &&
+      chosenOpt.id === item.correctOptionId &&
+      chosenOpt.isCorrect === true &&
+      chosenOpt.text === item.correctText
+    );
+    return { isOk, chosenOpt };
   }
 
   // Official CVSS v3.1 Base Score formula
@@ -60,10 +117,21 @@
       progressDone: 0,
       progressTotal: 1,
       finished: false,
+      hasInteracted: false,
       timer: null,
       hbInterval: null,
       sessionToken: `${spec.id}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     };
+
+    const prevOrder = loadPrevOrder(spec.id);
+    const nextOrder = {
+      options: {},
+      zones: {},
+      order: {},
+    };
+    function persistOrder() {
+      savePrevOrder(spec.id, nextOrder);
+    }
 
     root.innerHTML = `
       <div class="runner-topbar">
@@ -80,8 +148,8 @@
       </div>
 
       <div class="hud-grid">
-        <div class="hud-box" id="hud-timer-box">
-          <div class="hud-label">Tiempo</div>
+        <div class="hud-box timer-paused" id="hud-timer-box">
+          <div class="hud-label" id="hud-timer-label">Tiempo · ⏸️ Inicia al interactuar</div>
           <div class="hud-value tabular-nums" id="hud-timer-val">00:00</div>
         </div>
         <div class="hud-box">
@@ -247,31 +315,90 @@
       });
     }
 
-    // Start DualTimer & Heartbeat
+    // DualTimer & Heartbeat deferred until the student's first real interaction
     state.timer = new global.ND.DualTimer(spec.timeLimitSec || 240, {
       textEl: document.getElementById('hud-timer-val'),
       boxEl: document.getElementById('hud-timer-box'),
+      labelEl: document.getElementById('hud-timer-label'),
+      pausedLabel: 'Tiempo · ⏸️ Inicia al interactuar',
+      activeLabel: 'Tiempo',
       onTimeout: () => {
         const partial = Math.round((state.progressDone / Math.max(1, state.progressTotal)) * 65);
         finishActivity(partial, 'Se agotó el tiempo límite. Se calculó tu progreso alcanzado.');
       },
     });
-    state.timer.start();
 
     let currentStepLabel = 'Inicio';
-    global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
-    state.hbInterval = global.setInterval(() => {
-      if (!state.finished) {
-        global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
-      }
-    }, 30000);
+
+    function ensureStarted(stepOverride) {
+      if (state.finished || state.hasInteracted) return;
+      state.hasInteracted = true;
+      if (stepOverride) currentStepLabel = stepOverride;
+      if (state.timer) state.timer.start();
+      global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
+      if (state.hbInterval) clearInterval(state.hbInterval);
+      state.hbInterval = global.setInterval(() => {
+        if (!state.finished && state.hasInteracted) {
+          global.ND.heartbeat(spec.id, spec.title, currentStepLabel);
+        }
+      }, 30000);
+    }
 
     function emitStep(stepLabel) {
       currentStepLabel = stepLabel;
-      global.ND.heartbeat(spec.id, spec.title, stepLabel);
+      if (state.hasInteracted && !state.finished) {
+        global.ND.heartbeat(spec.id, spec.title, stepLabel);
+      }
     }
 
-    // Dispatch to one of the 5 engines
+    // Delegated first-interaction listeners inside stageBody (covers click, dragstart, typing, key action)
+    const onFirstInteractiveEvent = (e) => {
+      if (state.hasInteracted || state.finished) return;
+      const tgt = e.target;
+      if (tgt && tgt.closest && tgt.closest('button, input, select, textarea, [role="button"], [draggable="true"], .zone-box')) {
+        ensureStarted();
+      }
+    };
+    stageBody.addEventListener('pointerdown', onFirstInteractiveEvent, true);
+    stageBody.addEventListener('click', onFirstInteractiveEvent, true);
+    stageBody.addEventListener('dragstart', onFirstInteractiveEvent, true);
+    stageBody.addEventListener('input', onFirstInteractiveEvent, true);
+    stageBody.addEventListener('keydown', (e) => {
+      if (state.hasInteracted || state.finished) return;
+      if (e.key === 'Enter' || e.key === ' ' || (e.target && e.target.tagName === 'INPUT')) {
+        onFirstInteractiveEvent(e);
+      }
+    }, true);
+
+    if (global.ND_C2_ENGINES && typeof global.ND_C2_ENGINES[spec.engine] === 'function') {
+      global.ND_C2_ENGINES[spec.engine]({
+        spec,
+        user,
+        stageBody,
+        state,
+        esc,
+        shuffle,
+        normalizeMcq,
+        gradeMcqOption,
+        prevOrder,
+        nextOrder,
+        persistOrder,
+        stripNumericStagePrefix,
+        setGuide,
+        updateHud,
+        recordCorrect,
+        recordWrong,
+        ensureStarted,
+        emitStep,
+        finishActivity,
+        sfx: global.ND.SFX,
+        errValEl,
+        streakValEl,
+      });
+      return;
+    }
+
+    // Dispatch to one of the interactive engines
     if (spec.engine === 'match') {
       runMatchEngine();
     } else if (spec.engine === 'scenarios') {
@@ -282,18 +409,41 @@
       runBuilderEngine();
     } else if (spec.engine === 'cases') {
       runCasesEngine();
+    } else if (spec.engine === 'mccumber') {
+      runMcCumberEngine();
+    } else if (spec.engine === 'nist_forge') {
+      runNistForgeEngine();
     }
 
     // =========================================================================
-    // ENGINE 1: MATCH (2 Columns, all visible, emoji visual anchors)
+    // ENGINE 1: MATCH (2 Columns, BOTH shuffled independently, validated by pairId)
     // =========================================================================
     function runMatchEngine() {
-      const pairs = spec.pairs || [];
-      const total = pairs.length;
-      const rightItems = shuffle(pairs.map((p, idx) => ({ idx, text: p.right })));
+      const rawPairs = spec.pairs || [];
+      const taggedPairs = rawPairs.map((p, idx) => ({
+        pairId: `${spec.id}_p_${idx}`,
+        left: p.left,
+        right: p.right,
+        icon: p.icon || '🔹',
+      }));
+      const pairById = {};
+      taggedPairs.forEach((p) => {
+        pairById[p.pairId] = p;
+      });
+
+      const total = taggedPairs.length;
+      const leftItems = shuffle(taggedPairs, prevOrder.matchLeft || null, (p) => p.pairId);
+      let rightItems = shuffle(taggedPairs, prevOrder.matchRight || null, (p) => p.pairId);
+      if (total > 1 && rightItems.every((r, i) => r.pairId === leftItems[i].pairId)) {
+        rightItems = shuffle(taggedPairs, leftItems.map((l) => l.pairId), (p) => p.pairId);
+      }
+      nextOrder.matchLeft = leftItems.map((p) => p.pairId);
+      nextOrder.matchRight = rightItems.map((p) => p.pairId);
+      persistOrder();
+
       const matchedSet = new Set();
-      let selectedLeft = null;
-      let selectedRight = null;
+      let selectedLeftId = null;
+      let selectedRightId = null;
 
       updateHud(0, total, 'Parejas');
       emitStep(`0/${total} parejas`);
@@ -308,12 +458,12 @@
           <div class="match-grid">
             <div class="match-col">
               <div class="match-col-title">${esc(leftColTitle)}</div>
-              ${pairs
-                .map((p, idx) => {
-                  const isMatched = matchedSet.has(idx);
-                  const isSel = selectedLeft === idx;
-                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="left" data-idx="${idx}" ${isMatched ? 'disabled' : ''}>
-                    <span style="font-size:1.15rem;" aria-hidden="true">${esc(p.icon || '🔹')}</span>
+              ${leftItems
+                .map((p) => {
+                  const isMatched = matchedSet.has(p.pairId);
+                  const isSel = selectedLeftId === p.pairId;
+                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="left" data-pid="${esc(p.pairId)}" ${isMatched ? 'disabled' : ''}>
+                    <span style="font-size:1.15rem;" aria-hidden="true">${esc(p.icon)}</span>
                     <span>${esc(p.left)}</span>
                   </button>`;
                 })
@@ -323,10 +473,10 @@
               <div class="match-col-title">${esc(rightColTitle)}</div>
               ${rightItems
                 .map((item) => {
-                  const isMatched = matchedSet.has(item.idx);
-                  const isSel = selectedRight === item.idx;
-                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="right" data-idx="${item.idx}" ${isMatched ? 'disabled' : ''}>
-                    <span>${esc(item.text)}</span>
+                  const isMatched = matchedSet.has(item.pairId);
+                  const isSel = selectedRightId === item.pairId;
+                  return `<button type="button" ${isMatched ? '' : 'draggable="true"'} class="match-item ${isMatched ? 'matched' : ''} ${isSel ? 'selected' : ''}" data-side="right" data-pid="${esc(item.pairId)}" ${isMatched ? 'disabled' : ''}>
+                    <span>${esc(item.right)}</span>
                   </button>`;
                 })
                 .join('')}
@@ -337,15 +487,16 @@
 
         stageBody.querySelectorAll('.match-item:not(:disabled)').forEach((btn) => {
           btn.addEventListener('click', () => {
+            ensureStarted();
             const side = btn.getAttribute('data-side');
-            const idx = Number(btn.getAttribute('data-idx'));
+            const pid = btn.getAttribute('data-pid');
             global.ND.SFX.click();
             if (side === 'left') {
-              selectedLeft = selectedLeft === idx ? null : idx;
+              selectedLeftId = selectedLeftId === pid ? null : pid;
             } else {
-              selectedRight = selectedRight === idx ? null : idx;
+              selectedRightId = selectedRightId === pid ? null : pid;
             }
-            if (selectedLeft !== null && selectedRight !== null) {
+            if (selectedLeftId !== null && selectedRightId !== null) {
               checkPair();
             } else {
               render();
@@ -353,9 +504,10 @@
           });
 
           btn.addEventListener('dragstart', (e) => {
+            ensureStarted();
             const side = btn.getAttribute('data-side');
-            const idx = btn.getAttribute('data-idx');
-            e.dataTransfer.setData('text/plain', JSON.stringify({ side, idx: Number(idx) }));
+            const pid = btn.getAttribute('data-pid');
+            e.dataTransfer.setData('text/plain', JSON.stringify({ side, pid }));
             btn.classList.add('dragging');
           });
           btn.addEventListener('dragend', () => btn.classList.remove('dragging'));
@@ -364,13 +516,14 @@
           });
           btn.addEventListener('drop', (e) => {
             e.preventDefault();
+            ensureStarted();
             try {
               const payload = JSON.parse(e.dataTransfer.getData('text/plain') || '{}');
               const targetSide = btn.getAttribute('data-side');
-              const targetIdx = Number(btn.getAttribute('data-idx'));
-              if (payload.side && payload.side !== targetSide && typeof payload.idx === 'number') {
-                selectedLeft = payload.side === 'left' ? payload.idx : targetIdx;
-                selectedRight = payload.side === 'right' ? payload.idx : targetIdx;
+              const targetPid = btn.getAttribute('data-pid');
+              if (payload.side && payload.side !== targetSide && payload.pid) {
+                selectedLeftId = payload.side === 'left' ? payload.pid : targetPid;
+                selectedRightId = payload.side === 'right' ? payload.pid : targetPid;
                 checkPair();
               }
             } catch {}
@@ -379,14 +532,16 @@
       }
 
       function checkPair() {
-        const l = selectedLeft;
-        const r = selectedRight;
-        selectedLeft = null;
-        selectedRight = null;
+        const lPid = selectedLeftId;
+        const rPid = selectedRightId;
+        selectedLeftId = null;
+        selectedRightId = null;
+        const leftObj = pairById[lPid];
+        const rightObj = pairById[rPid];
 
-        if (l === r) {
-          matchedSet.add(l);
-          recordCorrect(`¡Correcto! ${pairs[l].left} emparejado con éxito.`);
+        if (lPid && lPid === rPid && leftObj && rightObj) {
+          matchedSet.add(lPid);
+          recordCorrect(`¡Correcto! ${leftObj.left} emparejado con éxito.`);
           updateHud(matchedSet.size, total, 'Parejas');
           emitStep(`${matchedSet.size}/${total} parejas`);
           if (matchedSet.size === total) {
@@ -400,7 +555,7 @@
           render();
           const fb = document.getElementById('match-feedback');
           if (fb) {
-            fb.innerHTML = `<div class="feedback-banner bad">No coincide <strong>${esc(pairs[l].left)}</strong> con esa descripción. Revisa el concepto e intenta otra combinación.</div>`;
+            fb.innerHTML = `<div class="feedback-banner bad">No coincide <strong>${esc(leftObj ? leftObj.left : '')}</strong> con esa descripción. Revisa el concepto e intenta otra combinación.</div>`;
           }
         }
       }
@@ -409,17 +564,28 @@
     }
 
     // =========================================================================
-    // ENGINE 2: SCENARIOS (4 options + technical explanation)
+    // ENGINE 2: SCENARIOS (Shuffled questions + shuffled {id, text, isCorrect} options)
     // =========================================================================
     function runScenariosEngine() {
-      const items = spec.items || [];
+      const rawItems = (spec.items || []).map((it, idx) => Object.assign({}, it, { qid: `${spec.id}_s_${idx}` }));
+      const shuffledItems = shuffle(rawItems, prevOrder.questions || null, (it) => it.qid);
+      const items = shuffledItems.map((raw) => {
+        const prevOptIds = prevOrder.options ? prevOrder.options[raw.qid] : null;
+        const norm = normalizeMcq(raw, raw.qid, prevOptIds);
+        nextOrder.options[raw.qid] = norm.options.map((o) => o.id);
+        return norm;
+      });
+      nextOrder.questions = items.map((it) => it.qid);
+      persistOrder();
+
       const total = items.length;
       let idx = 0;
       let correctCount = 0;
       let answered = false;
 
-      updateHud(0, total, 'Escenario');
-      emitStep(`Escenario 1/${total}`);
+      const hudLabel = spec.hudLabel || 'Escenario';
+      updateHud(0, total, hudLabel);
+      emitStep(`${hudLabel} 1/${total}`);
 
       function render() {
         const item = items[idx];
@@ -434,9 +600,9 @@
             ${item.options
               .map(
                 (opt, oIdx) => `
-              <button type="button" class="option-btn" data-oidx="${oIdx}">
-                <span class="option-key">${letters[oIdx]}</span>
-                <span>${esc(opt)}</span>
+              <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+                <span>${esc(opt.text)}</span>
               </button>
             `
               )
@@ -453,14 +619,16 @@
         stageBody.querySelectorAll('.option-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             if (answered) return;
+            ensureStarted();
             answered = true;
-            const chosen = Number(btn.getAttribute('data-oidx'));
-            const isOk = chosen === item.answer;
+            const chosenId = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(item, chosenId);
 
-            stageBody.querySelectorAll('.option-btn').forEach((b, bIdx) => {
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
               b.disabled = true;
-              if (bIdx === item.answer) b.classList.add('correct');
-              else if (bIdx === chosen && !isOk) b.classList.add('wrong');
+              if (bid === item.correctOptionId) b.classList.add('correct');
+              else if (bid === chosenId && !isOk) b.classList.add('wrong');
             });
 
             if (isOk) {
@@ -470,7 +638,7 @@
               recordWrong('Revisa el fundamento normativo o técnico en la retroalimentación.');
             }
 
-            updateHud(idx + 1, total, 'Escenario');
+            updateHud(idx + 1, total, hudLabel);
             const fb = document.getElementById('scenario-fb');
             fb.innerHTML = `
               <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">
@@ -498,11 +666,23 @@
     }
 
     // =========================================================================
-    // ENGINE 3: FLASHCARDS 3D + MINI QUIZ
+    // ENGINE 3: FLASHCARDS 3D (Shuffled deck + Shuffled Mini-Quiz + Shuffled Options)
     // =========================================================================
     function runFlashcardsEngine() {
-      const cards = spec.cards || [];
-      const quiz = spec.quiz || [];
+      const taggedCards = (spec.cards || []).map((c, i) => Object.assign({}, c, { cid: `${spec.id}_c_${i}` }));
+      const cards = shuffle(taggedCards, prevOrder.flashcards || null, (c) => c.cid);
+      const rawQuiz = (spec.quiz || []).map((q, i) => Object.assign({}, q, { qid: `${spec.id}_fq_${i}` }));
+      const shuffledQuiz = shuffle(rawQuiz, prevOrder.questions || null, (q) => q.qid);
+      const quiz = shuffledQuiz.map((raw) => {
+        const prevOptIds = prevOrder.options ? prevOrder.options[raw.qid] : null;
+        const norm = normalizeMcq(raw, raw.qid, prevOptIds);
+        nextOrder.options[raw.qid] = norm.options.map((o) => o.id);
+        return norm;
+      });
+      nextOrder.flashcards = cards.map((c) => c.cid);
+      nextOrder.questions = quiz.map((q) => q.qid);
+      persistOrder();
+
       let queue = cards.map((_, i) => i);
       let mastered = new Set();
       let flipped = false;
@@ -554,6 +734,7 @@
 
         const cardEl = document.getElementById('fc-card');
         function toggleFlip() {
+          ensureStarted();
           flipped = !flipped;
           cardEl.classList.toggle('flipped', flipped);
           global.ND.SFX.flip();
@@ -568,6 +749,7 @@
         document.getElementById('btn-flip').addEventListener('click', toggleFlip);
 
         document.getElementById('btn-review').addEventListener('click', () => {
+          ensureStarted();
           global.ND.SFX.click();
           const cur = queue.shift();
           queue.push(cur);
@@ -575,6 +757,7 @@
         });
 
         document.getElementById('btn-master').addEventListener('click', () => {
+          ensureStarted();
           const cur = queue.shift();
           mastered.add(cur);
           recordCorrect(`Dominaste: ${cards[cur].term}`);
@@ -584,6 +767,7 @@
         });
 
         document.getElementById('btn-skip-quiz').addEventListener('click', () => {
+          ensureStarted();
           global.ND.SFX.click();
           cards.forEach((_, idx) => mastered.add(idx));
           queue = [];
@@ -606,9 +790,9 @@
             ${q.options
               .map(
                 (opt, oIdx) => `
-              <button type="button" class="option-btn" data-oidx="${oIdx}">
-                <span class="option-key">${letters[oIdx]}</span>
-                <span>${esc(opt)}</span>
+              <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+                <span>${esc(opt.text)}</span>
               </button>`
               )
               .join('')}
@@ -624,13 +808,15 @@
         stageBody.querySelectorAll('.option-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             if (answered) return;
+            ensureStarted();
             answered = true;
-            const chosen = Number(btn.getAttribute('data-oidx'));
-            const isOk = chosen === q.answer;
-            stageBody.querySelectorAll('.option-btn').forEach((b, bIdx) => {
+            const chosenId = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosenId);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
               b.disabled = true;
-              if (bIdx === q.answer) b.classList.add('correct');
-              else if (bIdx === chosen && !isOk) b.classList.add('wrong');
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosenId && !isOk) b.classList.add('wrong');
             });
             if (isOk) {
               quizCorrect++;
@@ -686,7 +872,11 @@
 
       function renderStage() {
         const st = stages[sIdx];
-        const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `i_${i}` })));
+        const stageKey = `z_${sIdx}`;
+        const prevIds = prevOrder.zones ? prevOrder.zones[stageKey] : null;
+        const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `i_${sIdx}_${i}` })), prevIds, (it) => it.uid);
+        nextOrder.zones[stageKey] = poolItems.map((it) => it.uid);
+        persistOrder();
         const placements = {}; // uid -> zoneId
         let selectedUid = null;
         let checked = false;
@@ -695,7 +885,7 @@
           const unassigned = poolItems.filter((it) => !placements[it.uid]);
           stageBody.innerHTML = `
             <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
-              Ronda ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              Ronda ${sIdx + 1} de ${stages.length} · ${esc(stripNumericStagePrefix(st.title))}
             </div>
             <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">${esc(st.instruction)} (Toca un elemento y luego la zona destino, o arrástralo).</p>
 
@@ -846,7 +1036,20 @@
     }
 
     function runCvssBuilder() {
-      const challenges = spec.challenges || [];
+      const rawChallenges = (spec.challenges || []).map((c, i) => {
+        const qid = `${spec.id}_cv_${i}`;
+        if (c.type === 'choice') {
+          const prevOptIds = prevOrder.options ? prevOrder.options[qid] : null;
+          const norm = normalizeMcq(c, qid, prevOptIds);
+          nextOrder.options[qid] = norm.options.map((o) => o.id);
+          return norm;
+        }
+        return Object.assign({}, c, { qid });
+      });
+      const challenges = shuffle(rawChallenges, prevOrder.questions || null, (c) => c.qid);
+      nextOrder.questions = challenges.map((c) => c.qid);
+      persistOrder();
+
       let cIdx = 0;
       let totalScore = 0;
 
@@ -878,9 +1081,9 @@
               ${ch.options
                 .map(
                   (opt, i) => `
-                <button type="button" class="option-btn" data-oidx="${i}">
-                  <span class="option-key">${letters[i]}</span>
-                  <span>${esc(opt)}</span>
+                <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                  <span class="option-key">${letters[i] || i + 1}</span>
+                  <span>${esc(opt.text)}</span>
                 </button>`
                 )
                 .join('')}
@@ -890,13 +1093,15 @@
           stageBody.querySelectorAll('.option-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
               if (answered) return;
+              ensureStarted();
               answered = true;
-              const chosen = Number(btn.getAttribute('data-oidx'));
-              const ok = chosen === ch.answer;
-              stageBody.querySelectorAll('.option-btn').forEach((b, bi) => {
+              const chosenId = btn.getAttribute('data-oid');
+              const { isOk: ok } = gradeMcqOption(ch, chosenId);
+              stageBody.querySelectorAll('.option-btn').forEach((b) => {
+                const bid = b.getAttribute('data-oid');
                 b.disabled = true;
-                if (bi === ch.answer) b.classList.add('correct');
-                else if (bi === chosen && !ok) b.classList.add('wrong');
+                if (bid === ch.correctOptionId) b.classList.add('correct');
+                else if (bid === chosenId && !ok) b.classList.add('wrong');
               });
               if (ok) {
                 totalScore += 100 / challenges.length;
@@ -931,11 +1136,12 @@
         function paintVector() {
           const calc = calcCvss31Base(vec);
           const vectorStr = `CVSS:3.1/AV:${vec.AV}/AC:${vec.AC}/PR:${vec.PR}/UI:${vec.UI}/S:${vec.S}/C:${vec.C}/I:${vec.I}/A:${vec.A}`;
+          const promptClean = String(ch.prompt || '').replace(/^CASO\s+\d+\s*/i, `Caso ${cIdx + 1} `);
           stageBody.innerHTML = `
             <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
               Constructor CVSS v3.1 · Caso ${cIdx + 1} de ${challenges.length}
             </div>
-            <div class="scenario-prompt">${esc(ch.prompt)}</div>
+            <div class="scenario-prompt">${esc(promptClean)}</div>
 
             <div class="cvss-preview">
               <div>
@@ -1042,8 +1248,8 @@
       const stages = spec.stages || [];
       let sIdx = 0;
       let earnedWeight = 0;
-      const hudLabel = spec.id === 'm2_equipos' ? 'Etapa' : 'Fase Forense';
-      const doneMessage = spec.completionText || 'Completaste el ordenamiento forense NIST 800-86 y RFC 3227.';
+      const hudLabel = spec.hudLabel || (spec.id === 'm2_equipos' ? 'Etapa' : 'Etapa');
+      const doneMessage = spec.doneMessage || spec.completionText || 'Completaste todas las etapas de la actividad.';
 
       updateHud(0, stages.length, hudLabel);
       emitStep(`Etapa 1/${stages.length}`);
@@ -1061,7 +1267,16 @@
       function renderStage() {
         const st = stages[sIdx];
         if (st.type === 'order') {
-          let currentList = shuffle(st.correctOrder.map((label, idx) => ({ label, correctPos: idx })));
+          const stageKey = `ord_${sIdx}`;
+          const baseSteps = st.correctOrder.map((label, idx) => ({ id: `ord_${sIdx}_${idx}`, label, correctPos: idx }));
+          const correctIds = baseSteps.map((b) => b.id);
+          const prevOrdIds = prevOrder.order ? prevOrder.order[stageKey] : null;
+          let currentList = shuffle(baseSteps, prevOrdIds || correctIds, (it) => it.id);
+          if (currentList.length > 1 && currentList.every((it, idx) => it.id === correctIds[idx])) {
+            currentList = shuffle(baseSteps, correctIds, (it) => it.id);
+          }
+          nextOrder.order[stageKey] = currentList.map((it) => it.id);
+          persistOrder();
           let checked = false;
           let dragIdx = null;
 
@@ -1182,8 +1397,11 @@
 
           paintOrder();
         } else if (st.type === 'teams_and_sniffers') {
-          const teamPool = shuffle((st.teamItems || []).map((it, i) => ({ ...it, uid: `tm_${i}` })));
-          const snifferList = shuffle((st.snifferCandidates || []).map((it, i) => ({ ...it, uid: `sn_${i}` })));
+          const teamPool = shuffle((st.teamItems || []).map((it, i) => ({ ...it, uid: `tm_${sIdx}_${i}` })), prevOrder.zones?.teams || null, (it) => it.uid);
+          const snifferList = shuffle((st.snifferCandidates || []).map((it, i) => ({ ...it, uid: `sn_${sIdx}_${i}` })), prevOrder.zones?.sniffers || null, (it) => it.uid);
+          nextOrder.zones.teams = teamPool.map((it) => it.uid);
+          nextOrder.zones.sniffers = snifferList.map((it) => it.uid);
+          persistOrder();
           const placements = {};
           const selectedSniffers = new Set();
           let selectedTeamUid = null;
@@ -1397,9 +1615,67 @@
           }
 
           paintStage3();
+        } else if (st.type === 'mcq') {
+          const mqId = `${spec.id}_bm_${sIdx}`;
+          const norm = normalizeMcq(st, mqId, prevOrder.options?.[mqId] || null);
+          nextOrder.options[mqId] = norm.options.map((o) => o.id);
+          persistOrder();
+          let answered = false;
+          const letters = ['A', 'B', 'C', 'D'];
+          const evHtml = st.evidence ? `<div class="case-evidence">${esc(st.evidence).replace(/\n/g, '<br>')}</div>` : '';
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:4px;">
+              Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+            </div>
+            ${evHtml}
+            <div class="scenario-prompt">${esc(st.prompt)}</div>
+            <div class="options-grid">
+              ${norm.options.map((opt, oIdx) => `
+                <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                  <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+                  <span>${esc(opt.text)}</span>
+                </button>`).join('')}
+            </div>
+            <div id="bm-fb"></div>
+          `;
+          stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (answered) return;
+              ensureStarted();
+              answered = true;
+              const chosen = btn.getAttribute('data-oid');
+              const { isOk } = gradeMcqOption(norm, chosen);
+              stageBody.querySelectorAll('.option-btn').forEach((b) => {
+                const bid = b.getAttribute('data-oid');
+                b.disabled = true;
+                if (bid === norm.correctOptionId) b.classList.add('correct');
+                else if (bid === chosen && !isOk) b.classList.add('wrong');
+              });
+              if (isOk) {
+                earnedWeight += 1;
+                recordCorrect('Respuesta técnica acertada.');
+              } else {
+                recordWrong('Revisa la explicación de esta etapa.');
+              }
+              updateHud(sIdx + 1, stages.length, hudLabel);
+              document.getElementById('bm-fb').innerHTML = `
+                <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(st.explanation)}</div>
+                <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                  <button type="button" id="bm-next" class="btn btn-gold">${sIdx + 1 < stages.length ? 'Siguiente etapa →' : 'Finalizar reto'}</button>
+                </div>
+              `;
+              document.getElementById('bm-next').addEventListener('click', () => {
+                global.ND.SFX.click();
+                goNextStage();
+              });
+            });
+          });
         } else {
           // Zone classification inside order_and_zones (supports click/tap + drag & drop + live preview)
-          const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `oz_${i}` })));
+          const zKey = `oz_${sIdx}`;
+          const poolItems = shuffle(st.items.map((it, i) => ({ ...it, uid: `oz_${sIdx}_${i}` })), prevOrder.zones?.[zKey] || null, (it) => it.uid);
+          nextOrder.zones[zKey] = poolItems.map((it) => it.uid);
+          persistOrder();
           const placements = {};
           let selectedUid = null;
           let checked = false;
@@ -1554,10 +1830,23 @@
     }
 
     // =========================================================================
-    // ENGINE 5: CASES (Multi-stage Audit / CTI Investigation / Risk Math)
+    // ENGINE 5: CASES (Shuffled stages + shuffled {id, text, isCorrect} options)
     // =========================================================================
     function runCasesEngine() {
-      const stages = spec.stages || [];
+      const rawStages = (spec.stages || []).map((st, idx) => {
+        const cid = `${spec.id}_cs_${idx}`;
+        if (st.type !== 'numeric' && Array.isArray(st.options)) {
+          const prevOptIds = prevOrder.options ? prevOrder.options[cid] : null;
+          const norm = normalizeMcq(st, cid, prevOptIds);
+          nextOrder.options[cid] = norm.options.map((o) => o.id);
+          return Object.assign({}, norm, { cid });
+        }
+        return Object.assign({}, st, { cid });
+      });
+      const stages = shuffle(rawStages, prevOrder.cases || null, (st) => st.cid);
+      nextOrder.cases = stages.map((st) => st.cid);
+      persistOrder();
+
       let sIdx = 0;
       let earnedPoints = 0;
 
@@ -1566,6 +1855,7 @@
 
       function renderStage() {
         const st = stages[sIdx];
+        const cleanTitle = stripNumericStagePrefix(st.title);
         let submitted = false;
 
         const evidenceHtml = st.evidence
@@ -1590,7 +1880,7 @@
         if (st.type === 'numeric') {
           stageBody.innerHTML = `
             <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
-              Caso ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              Caso ${sIdx + 1} de ${stages.length} · ${esc(cleanTitle)}
             </div>
             <div class="scenario-prompt">${esc(st.prompt)}</div>
             ${evidenceHtml}
@@ -1658,20 +1948,24 @@
           });
         } else {
           const letters = ['A', 'B', 'C', 'D'];
+          const criteriaHtml = Array.isArray(st.criteria)
+            ? `<div class="criteria-grid">${st.criteria.map((c) => `<div class="criteria-card"><span>${esc(c.label)}</span><strong>${esc(c.value)}</strong></div>`).join('')}</div>`
+            : '';
           stageBody.innerHTML = `
             <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
-              Etapa ${sIdx + 1} de ${stages.length} · ${esc(st.title)}
+              Etapa ${sIdx + 1} de ${stages.length} · ${esc(cleanTitle)}
             </div>
             ${evidenceHtml}
+            ${criteriaHtml}
             ${heatmapHtml}
             <div class="scenario-prompt">${esc(st.prompt)}</div>
             <div class="options-grid">
               ${st.options
                 .map(
                   (opt, oIdx) => `
-                <button type="button" class="option-btn" data-oidx="${oIdx}">
-                  <span class="option-key">${letters[oIdx]}</span>
-                  <span>${esc(opt)}</span>
+                <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                  <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+                  <span>${esc(opt.text)}</span>
                 </button>`
                 )
                 .join('')}
@@ -1682,13 +1976,15 @@
           stageBody.querySelectorAll('.option-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
               if (submitted) return;
+              ensureStarted();
               submitted = true;
-              const chosen = Number(btn.getAttribute('data-oidx'));
-              const isOk = chosen === st.answer;
-              stageBody.querySelectorAll('.option-btn').forEach((b, bi) => {
+              const chosenId = btn.getAttribute('data-oid');
+              const { isOk } = gradeMcqOption(st, chosenId);
+              stageBody.querySelectorAll('.option-btn').forEach((b) => {
+                const bid = b.getAttribute('data-oid');
                 b.disabled = true;
-                if (bi === st.answer) b.classList.add('correct');
-                else if (bi === chosen && !isOk) b.classList.add('wrong');
+                if (bid === st.correctOptionId) b.classList.add('correct');
+                else if (bid === chosenId && !isOk) b.classList.add('wrong');
               });
               if (isOk) {
                 earnedPoints += 100 / stages.length;
@@ -1721,6 +2017,369 @@
       }
 
       renderStage();
+    }
+
+    // =========================================================================
+    // ENGINE 6: McCUMBER CUBE 3D ARCHITECT (Shuffled cases)
+    // =========================================================================
+    function runMcCumberEngine() {
+      const rawCases = (spec.cases || []).map((c, i) => Object.assign({}, c, { cid: `${spec.id}_mc_${i}` }));
+      const cases = shuffle(rawCases, prevOrder.mccumber || null, (c) => c.cid);
+      nextOrder.mccumber = cases.map((c) => c.cid);
+      persistOrder();
+
+      let cIdx = 0;
+      let totalScore = 0;
+      const hudLabel = spec.hudLabel || 'Coordenada';
+
+      const goals = [
+        { k: 'C', title: 'Confidencialidad', desc: 'Solo usuarios autorizados acceden al dato' },
+        { k: 'I', title: 'Integridad', desc: 'El dato se mantiene exacto y sin alteraciones' },
+        { k: 'A', title: 'Disponibilidad', desc: 'Acceso oportuno y continuo al servicio' },
+      ];
+      const states = [
+        { k: 'S', title: 'Almacenamiento', desc: 'En reposo (discos, USB, bases, respaldos)' },
+        { k: 'T', title: 'Transmisión', desc: 'En tránsito (cables, Wi-Fi, VPN, red)' },
+        { k: 'P', title: 'Procesamiento', desc: 'En uso (RAM, CPU, ejecución activa)' },
+      ];
+      const measures = [
+        { k: 'T', title: 'Tecnología', desc: 'Cifrado, firewalls, IDS/IPS, MFA, enlaces' },
+        { k: 'P', title: 'Políticas y Prácticas', desc: 'Normas, procedimientos y reglas formales' },
+        { k: 'H', title: 'Educación y Concienciación', desc: 'Capacitación y cultura del factor humano' },
+      ];
+
+      updateHud(0, cases.length, hudLabel);
+      emitStep(`${hudLabel} 1/${cases.length}`);
+
+      function renderCase() {
+        const ch = cases[cIdx];
+        const cleanCaseTitle = stripNumericStagePrefix(ch.title);
+        const pick = { goal: 'C', state: 'S', measure: 'T' };
+        let submitted = false;
+
+        function paint() {
+          const gObj = goals.find((x) => x.k === pick.goal);
+          const sObj = states.find((x) => x.k === pick.state);
+          const mObj = measures.find((x) => x.k === pick.measure);
+
+          stageBody.innerHTML = `
+            <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+              Coordenada ${cIdx + 1} de ${cases.length} · ${esc(cleanCaseTitle)}
+            </div>
+            <div class="scenario-prompt">${esc(ch.prompt)}</div>
+
+            <div class="cube-stage">
+              <div class="cube-visual" aria-label="Representación 3D del Cubo McCumber">
+                <div class="cube-badge">CUBO McCUMBER · 3×3×3</div>
+                <div class="cube-coord-grid">
+                  <div class="cube-face-card">
+                    <div class="cube-axis">Eje 1 · Principio CIA</div>
+                    <div class="cube-val">${esc(gObj.title)}</div>
+                  </div>
+                  <div class="cube-face-card">
+                    <div class="cube-axis">Eje 2 · Estado de Datos</div>
+                    <div class="cube-val">${esc(sObj.title)}</div>
+                  </div>
+                  <div class="cube-face-card">
+                    <div class="cube-axis">Eje 3 · Contramedida</div>
+                    <div class="cube-val">${esc(mObj.title)}</div>
+                  </div>
+                </div>
+                <div class="cube-summary-line">Coordenada activa: <strong>[${esc(gObj.title)} × ${esc(sObj.title)} × ${esc(mObj.title)}]</strong></div>
+              </div>
+
+              <div class="cube-controls">
+                <div class="cvss-metric-card">
+                  <h4>1. Objetivo de Seguridad (CIA)</h4>
+                  <div class="cube-btn-col">
+                    ${goals
+                      .map(
+                        (g) => `<button type="button" class="cube-opt-btn ${pick.goal === g.k ? 'active' : ''}" data-dim="goal" data-val="${g.k}" ${submitted ? 'disabled' : ''}>
+                          <strong>${esc(g.title)}</strong>
+                          <span>${esc(g.desc)}</span>
+                        </button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <div class="cvss-metric-card">
+                  <h4>2. Estado de la Información</h4>
+                  <div class="cube-btn-col">
+                    ${states
+                      .map(
+                        (s) => `<button type="button" class="cube-opt-btn ${pick.state === s.k ? 'active' : ''}" data-dim="state" data-val="${s.k}" ${submitted ? 'disabled' : ''}>
+                          <strong>${esc(s.title)}</strong>
+                          <span>${esc(s.desc)}</span>
+                        </button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <div class="cvss-metric-card">
+                  <h4>3. Contramedida Aplicada</h4>
+                  <div class="cube-btn-col">
+                    ${measures
+                      .map(
+                        (m) => `<button type="button" class="cube-opt-btn ${pick.measure === m.k ? 'active' : ''}" data-dim="measure" data-val="${m.k}" ${submitted ? 'disabled' : ''}>
+                          <strong>${esc(m.title)}</strong>
+                          <span>${esc(m.desc)}</span>
+                        </button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="cube-fb"></div>
+            <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+              <button type="button" id="btn-cube-check" class="btn btn-primary" ${submitted ? 'disabled' : ''}>Fijar coordenada 3D</button>
+            </div>
+          `;
+
+          stageBody.querySelectorAll('.cube-opt-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              if (submitted) return;
+              pick[btn.getAttribute('data-dim')] = btn.getAttribute('data-val');
+              global.ND.SFX.click();
+              paint();
+            });
+          });
+
+          document.getElementById('btn-cube-check').addEventListener('click', () => {
+            if (submitted) return;
+            submitted = true;
+            const exp = ch.expected;
+            const okG = pick.goal === exp.goal;
+            const okS = pick.state === exp.state;
+            const okM = pick.measure === exp.measure;
+            const hits = (okG ? 1 : 0) + (okS ? 1 : 0) + (okM ? 1 : 0);
+            totalScore += (hits / 3) * (100 / cases.length);
+
+            if (hits === 3) {
+              recordCorrect('¡Coordenada exacta en las 3 dimensiones del Cubo McCumber!');
+            } else {
+              state.errors += 3 - hits;
+              state.streak = 0;
+              global.ND.SFX.wrong();
+              errValEl.textContent = String(state.errors);
+              streakValEl.textContent = formatStreak(0);
+              setGuide('Revisa qué eje falló: Objetivo CIA, Estado del dato o Contramedida.');
+            }
+            updateHud(cIdx + 1, cases.length, hudLabel);
+
+            const expG = goals.find((x) => x.k === exp.goal)?.title;
+            const expS = states.find((x) => x.k === exp.state)?.title;
+            const expM = measures.find((x) => x.k === exp.measure)?.title;
+
+            paint();
+            document.getElementById('cube-fb').innerHTML = `
+              <div class="feedback-banner ${hits === 3 ? 'ok' : 'bad'}">
+                <strong>${hits === 3 ? '✓ Coordenada perfecta (3/3 ejes).' : `Acertaste ${hits}/3 ejes.`}</strong>
+                <div style="margin-top:4px;">Coordenada correcta: <strong>[${esc(expG)} × ${esc(expS)} × ${esc(expM)}]</strong></div>
+                <div style="margin-top:6px;">${esc(ch.explanation)}</div>
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" id="btn-cube-next" class="btn btn-gold">${cIdx + 1 < cases.length ? 'Siguiente caso →' : 'Finalizar Cubo 3D'}</button>
+              </div>
+            `;
+            document.getElementById('btn-cube-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              cIdx++;
+              if (cIdx < cases.length) {
+                emitStep(`${hudLabel} ${cIdx + 1}/${cases.length}`);
+                renderCase();
+              } else {
+                finishActivity(totalScore, `Configuraste el Cubo McCumber en ${cases.length} escenarios de seguridad.`);
+              }
+            });
+          });
+        }
+
+        paint();
+      }
+
+      renderCase();
+    }
+
+    // =========================================================================
+    // ENGINE 7: NIST SP 800-63B PASSWORD FORGE + SHUFFLED POLICY QUIZ
+    // =========================================================================
+    function runNistForgeEngine() {
+      const challenge = spec.forgeChallenge || {};
+      const rawQuiz = (spec.quiz || []).map((q, i) => Object.assign({}, q, { qid: `${spec.id}_nq_${i}` }));
+      const shuffledQuiz = shuffle(rawQuiz, prevOrder.questions || null, (q) => q.qid);
+      const quiz = shuffledQuiz.map((raw) => {
+        const prevOptIds = prevOrder.options ? prevOrder.options[raw.qid] : null;
+        const norm = normalizeMcq(raw, raw.qid, prevOptIds);
+        nextOrder.options[raw.qid] = norm.options.map((o) => o.id);
+        return norm;
+      });
+      nextOrder.questions = quiz.map((q) => q.qid);
+      persistOrder();
+
+      const minLen = Number(challenge.minLength || 14);
+      const blocked = (challenge.blockedWords || ['password', '123456', 'qwerty', 'admin']).map((w) => w.toLowerCase());
+      const totalSteps = 1 + quiz.length;
+      let phase = 'forge';
+      let qIdx = 0;
+      let scoreAcc = 0;
+
+      updateHud(0, totalSteps, 'Validador NIST');
+      emitStep('Forja NIST');
+
+      function analyzePwd(pwd) {
+        const lenOk = pwd.length >= minLen;
+        const lower = pwd.toLowerCase();
+        const hasCommon = blocked.some((w) => lower.includes(w));
+        const hasSpacesOrPhrase = pwd.trim().split(/\s+/).length >= 3 || pwd.length >= 16;
+        const uniqueChars = new Set(pwd.split('')).size;
+        const notRepetitive = pwd.length === 0 || (uniqueChars >= Math.min(7, Math.ceil(pwd.length * 0.4)) && !/(.)\1{3,}/.test(pwd));
+        const hasMix = /[a-z]/.test(pwd) && (/[A-Z0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/? ]/.test(pwd));
+
+        let pool = 0;
+        if (/[a-z]/.test(pwd)) pool += 26;
+        if (/[A-Z]/.test(pwd)) pool += 26;
+        if (/[0-9]/.test(pwd)) pool += 10;
+        if (/[^a-zA-Z0-9\s]/.test(pwd)) pool += 32;
+        if (/\s/.test(pwd)) pool += 1;
+        const entropy = pwd.length > 0 && pool > 0 ? Math.round(pwd.length * Math.log2(pool)) : 0;
+
+        const allOk = lenOk && !hasCommon && notRepetitive && hasMix && entropy >= 65;
+        return { lenOk, hasCommon, hasSpacesOrPhrase, notRepetitive, hasMix, entropy, allOk };
+      }
+
+      function renderForge() {
+        stageBody.innerHTML = `
+          <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+            Paso 1 de ${totalSteps} · ${esc(challenge.title || 'Forja de Contraseñas NIST')}
+          </div>
+          <p style="margin:0 0 12px;color:var(--muted);font-size:0.92rem;">${esc(challenge.instruction)}</p>
+
+          <div class="nist-forge-box">
+            <label for="nist-pwd-input" style="display:block;font-weight:800;margin-bottom:6px;color:var(--green-deep);">
+              Frase o contraseña de laboratorio (en memoria local, nunca se envía al servidor):
+            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="nist-pwd-input" class="form-input mono" autocomplete="off" spellcheck="false" placeholder="Ej. CafeTostado-SierraNorte-74!" style="flex:1;min-width:220px;" />
+              <span class="score-pill none tabular-nums" id="nist-entropy-pill">0 bits</span>
+            </div>
+
+            <div class="nist-meter-track"><div class="nist-meter-fill" id="nist-meter-fill"></div></div>
+
+            <ul class="nist-checks" id="nist-checks">
+              <li id="chk-len">▫️ Longitud mínima recomendada (${minLen}+ caracteres)</li>
+              <li id="chk-dict">▫️ Sin palabras comunes o comprometidas (password, 123456, admin, cisco...)</li>
+              <li id="chk-rep">▫️ Sin repeticiones triviales (ej. aaaa, 1111)</li>
+              <li id="chk-ent">▫️ Entropía estimada sólida (≥ 65 bits / combinación rica o frase larga)</li>
+            </ul>
+          </div>
+
+          <div id="nist-forge-fb"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+            <button type="button" id="btn-nist-validate" class="btn btn-primary" disabled>Validar frase NIST →</button>
+          </div>
+        `;
+
+        const inp = document.getElementById('nist-pwd-input');
+        const fill = document.getElementById('nist-meter-fill');
+        const entPill = document.getElementById('nist-entropy-pill');
+        const btnVal = document.getElementById('btn-nist-validate');
+
+        function sync() {
+          ensureStarted();
+          const val = inp.value;
+          const res = analyzePwd(val);
+          document.getElementById('chk-len').textContent = `${res.lenOk ? '✅' : '▫️'} Longitud mínima recomendada (${val.length}/${minLen}+ caracteres)`;
+          document.getElementById('chk-dict').textContent = `${!res.hasCommon && val.length > 0 ? '✅' : res.hasCommon ? '❌' : '▫️'} Sin palabras comunes o comprometidas`;
+          document.getElementById('chk-rep').textContent = `${res.notRepetitive && val.length > 0 ? '✅' : !res.notRepetitive ? '❌' : '▫️'} Sin repeticiones triviales`;
+          document.getElementById('chk-ent').textContent = `${res.entropy >= 65 && res.hasMix ? '✅' : '▫️'} Entropía estimada sólida (${res.entropy} / 65+ bits)`;
+
+          const pct = Math.min(100, Math.round((res.entropy / 95) * 100));
+          fill.style.width = `${pct}%`;
+          fill.style.background = res.allOk ? 'var(--success)' : res.entropy >= 45 ? 'var(--gold)' : 'var(--error)';
+          entPill.textContent = `${res.entropy} bits`;
+          entPill.className = `score-pill tabular-nums ${res.allOk ? 'high' : res.entropy >= 45 ? 'mid' : 'low'}`;
+          btnVal.disabled = !res.allOk;
+        }
+
+        inp.addEventListener('input', sync);
+        btnVal.addEventListener('click', () => {
+          ensureStarted();
+          scoreAcc += 100 / totalSteps;
+          recordCorrect('¡Frase aprobada bajo criterios NIST SP 800-63B!');
+          updateHud(1, totalSteps, 'Validador NIST');
+          phase = 'quiz';
+          emitStep(`Quiz NIST 1/${quiz.length}`);
+          renderQuiz();
+        });
+      }
+
+      function renderQuiz() {
+        const q = quiz[qIdx];
+        let answered = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div style="font-size:0.84rem;font-weight:700;color:var(--gold-dark);margin-bottom:6px;">
+            Paso ${2 + qIdx} de ${totalSteps} · Criterio NIST SP 800-63B
+          </div>
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options
+              .map(
+                (opt, oIdx) => `
+              <button type="button" class="option-btn" data-oid="${esc(opt.id)}">
+                <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+                <span>${esc(opt.text)}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+          <div id="nist-q-fb"></div>
+          <div id="nist-q-next" style="margin-top:14px;display:none;justify-content:flex-end;">
+            <button type="button" id="btn-nist-next" class="btn btn-gold">${qIdx + 1 < quiz.length ? 'Siguiente →' : 'Finalizar Forja NIST'}</button>
+          </div>
+        `;
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (answered) return;
+            ensureStarted();
+            answered = true;
+            const chosenId = btn.getAttribute('data-oid');
+            const { isOk: ok } = gradeMcqOption(q, chosenId);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosenId && !ok) b.classList.add('wrong');
+            });
+            if (ok) {
+              scoreAcc += 100 / totalSteps;
+              recordCorrect('Criterio NIST aplicado correctamente.');
+            } else {
+              recordWrong('Revisa el estándar moderno NIST SP 800-63B.');
+            }
+            updateHud(2 + qIdx, totalSteps, 'Validador NIST');
+            document.getElementById('nist-q-fb').innerHTML = `
+              <div class="feedback-banner ${ok ? 'ok' : 'bad'}"><strong>${ok ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+            `;
+            document.getElementById('nist-q-next').style.display = 'flex';
+            document.getElementById('btn-nist-next').addEventListener('click', () => {
+              global.ND.SFX.click();
+              qIdx++;
+              if (qIdx < quiz.length) {
+                emitStep(`Quiz NIST ${qIdx + 1}/${quiz.length}`);
+                renderQuiz();
+              } else {
+                finishActivity(scoreAcc, 'Completaste la Forja de Contraseñas y evaluación NIST SP 800-63B.');
+              }
+            });
+          });
+        });
+      }
+
+      if (phase === 'forge') renderForge();
     }
   }
 
