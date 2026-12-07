@@ -2727,59 +2727,77 @@
     };
 
     // =========================================================================
-    // 17. CANVAS ARCADE: "ICMP & TRACEROUTE RUSH" (`traceroute_arcade`)
+    // 17. CANVAS ARCADE: "ICMP TRACEROUTE QUEST" (`traceroute_arcade`)
     // =========================================================================
     registry.traceroute_arcade = function runTracerouteArcade(ctx) {
       const { spec, stageBody, updateHud, ensureStarted, emitStep, finishActivity, sfx } = ctx;
       const TOTAL_SEC = spec.timeLimitSec || 270;
-      const TARGET_SCORE = 1000;
+
+      const WAVES = [
+        {
+          id: 'ipv4',
+          name: 'Misión 1/2 · Ruta IPv4 (192.168.10.10 → 198.51.100.50)',
+          proto: 'ICMPv4',
+          powerLabel: 'Loopback 127.0.0.1',
+          hopNodes: [
+            { id: 'host', name: 'PC-SRC', ip: '192.168.10.10' },
+            { id: 'r1', name: 'HOP 1 · R1', ip: '192.168.10.1' },
+            { id: 'r2', name: 'HOP 2 · R2', ip: '10.20.1.1' },
+            { id: 'fw', name: 'HOP 3 · FW', ip: '203.0.113.1' },
+            { id: 'srv', name: 'SERVIDOR', ip: '198.51.100.50' },
+          ],
+        },
+        {
+          id: 'ipv6',
+          name: 'Misión 2/2 · Ruta IPv6 + SLAAC (fe80::10 → 2001:db8:acad::50)',
+          proto: 'ICMPv6',
+          powerLabel: 'Bucle ::1 + SLAAC',
+          hopNodes: [
+            { id: 'host', name: 'PC-v6', ip: 'fe80::10' },
+            { id: 'r1', name: 'HOP 1 · R1', ip: 'fe80::1' },
+            { id: 'r2', name: 'HOP 2 · R2', ip: '2001:db8:1::1' },
+            { id: 'fw', name: 'HOP 3 · FW6', ip: '2001:db8:2::1' },
+            { id: 'srv', name: 'SRV-v6', ip: '2001:db8:acad::50' },
+          ],
+        },
+      ];
 
       stageBody.innerHTML = `
         <div class="arcade-tip-banner" role="status" aria-live="polite">
-          <span class="arcade-tip-badge">ICMP &amp; Traceroute Rush</span>
-          <span id="tr-tip">Presiona "¡Iniciar ICMP Rush!" (4:30). Responde a cada paquete ICMP/ND según TTL, destino o inundación maliciosa.</span>
+          <span class="arcade-tip-badge">ICMP Traceroute Quest</span>
+          <span id="trq-tip">Presiona "¡Iniciar Quest!" (4:30). Resuelve ARP/ND en el Salto 1, lanza sondas Traceroute incrementando TTL (1, 2, 3...) sin chocar con el firewall (* * *) y completa con Ping.</span>
         </div>
         <div class="game-stage-grid">
           <div style="display:flex;flex-direction:column;align-items:center;width:100%;">
             <div class="canvas-frame">
-              <canvas id="tr-canvas" width="460" height="500" aria-label="Juego ICMP y Traceroute Rush"></canvas>
+              <canvas id="tr-canvas" width="520" height="430" aria-label="Juego ICMP Traceroute Quest"></canvas>
             </div>
-            <div class="smr-action-bar" aria-label="Controles ICMP y Traceroute">
-              <button type="button" class="smr-btn" data-cmd="echo">[1] Echo Reply<br><small class="mono">Tipo 0 / 129</small></button>
-              <button type="button" class="smr-btn" data-cmd="ttl">[2] TTL Exced.<br><small class="mono">Tipo 11 (TTL=1)</small></button>
-              <button type="button" class="smr-btn" data-cmd="unreach">[3] Inalcanz.<br><small class="mono">Tipo 3 / 1</small></button>
-              <button type="button" class="smr-btn" data-cmd="nd">[4] ND Adv.<br><small class="mono">ICMPv6 136</small></button>
-              <button type="button" class="smr-btn smr-btn-drop" data-cmd="drop">[X] Mitigar<br><small>Smurf / Flood</small></button>
+            <div class="trq-controls-grid" aria-label="Controles ICMP Traceroute Quest">
+              <button type="button" class="smr-btn" data-act="arp" disabled>[1] ARP / ND<br><small class="mono">Resolver Salto 1</small></button>
+              <button type="button" class="smr-btn" data-act="trace" disabled>[2] Traceroute<br><small class="mono" id="trq-ttl-lbl">Lanzar TTL=1</small></button>
+              <button type="button" class="smr-btn" data-act="ping" disabled>[3] Ping Final<br><small class="mono">Echo Request</small></button>
+              <button type="button" class="smr-btn smr-btn-drop" data-act="slaac" disabled>[4] SLAAC / ::1<br><small class="mono">Power-Up Escudo</small></button>
             </div>
           </div>
           <aside class="card panel-card" style="width:100%;">
-            <h2 class="panel-title">Consola Router ICMPv4 / ICMPv6</h2>
+            <h2 class="panel-title">Consola Traceroute Quest</h2>
             <div class="smr-stats-grid">
-              <div><span>Puntos Arcade</span><strong id="tr-pts" class="tabular-nums">0</strong></div>
-              <div><span>Tablero (0–100)</span><strong id="tr-board" class="tabular-nums">0/100</strong></div>
-              <div><span>Vidas / Combo</span><strong id="tr-lives" class="tabular-nums">❤️ 8 · x1</strong></div>
-              <div><span>Escudo ICMP</span><strong id="tr-shield">Normal</strong></div>
+              <div><span>Progreso Quest</span><strong id="trq-pts" class="tabular-nums">0 / 100 pts</strong></div>
+              <div><span>Misión Actual</span><strong id="trq-wave" class="tabular-nums">1 / 2</strong></div>
+              <div><span>Vidas / Hops</span><strong id="trq-lives" class="tabular-nums">❤️ 6 · 0/4</strong></div>
+              <div><span>Firewall / Power</span><strong id="trq-fw">Esperando</strong></div>
             </div>
             <div class="cam-table-box" style="margin:12px 0;">
-              <div class="cam-title">Reglas del Motor ICMP del Router</div>
-              <table class="cam-table">
-                <thead><tr><th>Paquete Entrante</th><th>Respuesta Esperada</th></tr></thead>
-                <tbody>
-                  <tr><td class="mono">Ping TTL&gt;1 (Echo Req)</td><td><strong>[1] Echo Reply (0)</strong></td></tr>
-                  <tr><td class="mono">Tracert TTL=1</td><td><strong>[2] TTL Excedido (11)</strong></td></tr>
-                  <tr><td class="mono">Sin Ruta / Puerto Cerrado</td><td><strong>[3] Inalcanzable (3)</strong></td></tr>
-                  <tr><td class="mono">NS IPv6 (Tipo 135)</td><td><strong>[4] ND Advert. (136)</strong></td></tr>
-                  <tr><td class="mono">Ping Broadcast / Flood</td><td><strong>[X] Mitigar / Dropear</strong></td></tr>
-                </tbody>
-              </table>
+              <div class="cam-title">Registro <span class="mono">tracert / traceroute</span> en Vivo</div>
+              <div id="trq-log" class="ios-cli-history" style="max-height:145px;margin:0;">C:\&gt; Esperando inicio de la misión...</div>
             </div>
-            <div style="font-size:0.83rem;color:var(--muted);margin-bottom:12px;">
-              <strong>Teclas:</strong> <kbd>1</kbd> Echo Reply · <kbd>2</kbd> TTL Excedido · <kbd>3</kbd> Inalcanzable · <kbd>4</kbd> ND ICMPv6 · <kbd>X</kbd>/<kbd>Espacio</kbd> Mitigar abuso. Power-Up <strong>⚡ PMTUD</strong> duplica puntos 8 s.
+            <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px;">
+              <strong>Reglas:</strong> <kbd>1</kbd> Resuelve ARP/ND en Hop 1 · <kbd>2</kbd> Sonda Traceroute (TTL=1,2,3...) · <kbd>3</kbd> Ping Echo Reply al Servidor · <kbd>4</kbd> Power-Up SLAAC + Bucle <span class="mono">127.0.0.1 / ::1</span> (protege contra bloqueo <span class="mono">* * *</span> del firewall).
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="tr-start" class="btn btn-primary">¡Iniciar ICMP Rush!</button>
-              <button type="button" id="tr-pause" class="btn btn-outline" disabled>Pausar</button>
-              <button type="button" id="tr-end" class="btn btn-gold" disabled>Finalizar</button>
+              <button type="button" id="trq-start" class="btn btn-primary">¡Iniciar Quest!</button>
+              <button type="button" id="trq-pause" class="btn btn-outline" disabled>Pausar</button>
+              <button type="button" id="trq-end" class="btn btn-gold" disabled>Finalizar</button>
             </div>
           </aside>
         </div>
@@ -2789,144 +2807,302 @@
       const gCtx = canvas.getContext('2d');
       const W = canvas.width;
       const H = canvas.height;
-      const tipEl = document.getElementById('tr-tip');
-      const ptsEl = document.getElementById('tr-pts');
-      const boardEl = document.getElementById('tr-board');
-      const livesEl = document.getElementById('tr-lives');
-      const shieldEl = document.getElementById('tr-shield');
-      const btnStart = document.getElementById('tr-start');
-      const btnPause = document.getElementById('tr-pause');
-      const btnEnd = document.getElementById('tr-end');
+      const tipEl = document.getElementById('trq-tip');
+      const ptsEl = document.getElementById('trq-pts');
+      const waveEl = document.getElementById('trq-wave');
+      const livesEl = document.getElementById('trq-lives');
+      const fwEl = document.getElementById('trq-fw');
+      const logEl = document.getElementById('trq-log');
+      const ttlLbl = document.getElementById('trq-ttl-lbl');
+      const btnStart = document.getElementById('trq-start');
+      const btnPause = document.getElementById('trq-pause');
+      const btnEnd = document.getElementById('trq-end');
+      const actBtns = Array.from(stageBody.querySelectorAll('[data-act]'));
 
       let running = false;
       let paused = false;
       let gameDone = false;
-      let score = 0;
-      let lives = 8;
-      let combo = 1;
-      let streak = 0;
-      let shieldTimer = 0;
-      let spawnTimer = 0;
-      let lastTs = 0;
+      let waveIdx = 0;
+      let questPts = 0;
+      let lives = 6;
+      let arpResolved = false;
+      let mappedHops = 0; // 0..3 (R1, R2, FW)
+      let pingDone = false;
+      let powerShieldSec = 0;
+      let powerUsedWave = false;
+      let fwTimer = 0;
+      let fwBlocking = false;
       let elapsedSec = 0;
+      let lastTs = 0;
       let rafId = null;
-      const packets = [];
+      let animProbes = [];
+      let logLines = [];
 
-      function updateDisplay() {
-        const boardPts = Math.min(100, Math.round((score / TARGET_SCORE) * 100));
-        ptsEl.textContent = String(score);
-        boardEl.textContent = `${boardPts}/100`;
-        livesEl.textContent = `❤️ ${lives} · x${combo}`;
-        shieldEl.textContent = shieldTimer > 0 ? `⚡ PMTUD (${shieldTimer.toFixed(1)}s)` : 'Normal';
-        updateHud(boardPts, 100, 'ICMP & Traceroute');
+      const nodeXs = [62, 160, 260, 360, 458];
+      const nodeY = 195;
+
+      function pushLog(line) {
+        logLines.push(line);
+        if (logLines.length > 8) logLines.shift();
+        logEl.textContent = logLines.join('\n');
       }
 
-      function spawnPacket() {
-        const roll = Math.random();
-        const lane = Math.floor(Math.random() * 4);
-        const x = 68 + lane * 108;
-        let item;
-        if (roll < 0.09) {
-          item = { kind: 'powerup', label: '⚡ PMTUD', expected: 'powerup', tip: '¡Power-Up Path MTU Discovery! Actívalo para duplicar puntos durante 8 segundos.' };
-        } else if (roll < 0.27) {
-          item = { kind: 'ttl', label: 'TRACERT TTL=1', expected: 'ttl', tip: 'Sonda Traceroute con TTL=1: el router debe responder [2] TTL Excedido (Tipo 11).' };
-        } else if (roll < 0.45) {
-          item = { kind: 'echo', label: 'PING TTL=64', expected: 'echo', tip: 'Solicitud Echo Request válida para destino local: responde [1] Echo Reply (Tipo 0).' };
-        } else if (roll < 0.63) {
-          item = { kind: 'unreach', label: 'UDP SIN RUTA', expected: 'unreach', tip: 'Paquete hacia subred/puerto inexistente: envía [3] Destino Inalcanzable (Tipo 3).' };
-        } else if (roll < 0.82) {
-          item = { kind: 'nd', label: 'IPv6 NS 135', expected: 'nd', tip: 'Neighbor Solicitation (Tipo 135): responde con [4] Neighbor Advertisement (Tipo 136).' };
+      function syncHud() {
+        const clamped = Math.min(100, Math.round(questPts));
+        ptsEl.textContent = `${clamped} / 100 pts`;
+        waveEl.textContent = `${waveIdx + 1} / ${WAVES.length}`;
+        livesEl.textContent = `❤️ ${lives} · ${mappedHops + (pingDone ? 1 : 0)}/4`;
+        fwEl.textContent = powerShieldSec > 0
+          ? `⚡ Escudo (${powerShieldSec.toFixed(1)}s)`
+          : fwBlocking
+          ? '🚫 FW * * *'
+          : '🟢 FW Abierto';
+        ttlLbl.textContent = mappedHops < 3 ? `Lanzar TTL=${mappedHops + 1}` : 'Hops 1-3 OK';
+        updateHud(clamped, 100, 'Traceroute Quest');
+      }
+
+      function spawnAnimProbe(targetNodeIdx, color, label, backColor) {
+        animProbes.push({
+          x: nodeXs[0],
+          targetX: nodeXs[targetNodeIdx],
+          dir: 1,
+          speed: 320,
+          color,
+          backColor: backColor || '#10B981',
+          label,
+        });
+      }
+
+      function advanceWaveOrFinish() {
+        if (waveIdx + 1 < WAVES.length) {
+          waveIdx++;
+          arpResolved = false;
+          mappedHops = 0;
+          pingDone = false;
+          powerUsedWave = false;
+          logLines = [`> ${WAVES[waveIdx].name}`];
+          pushLog('1) Activa Power-Up SLAAC / ::1 y resuelve ARP/ND en Hop 1.');
+          sfx.powerup();
+          tipEl.textContent = '¡Misión 1 completada! Ahora mapea la ruta IPv6 usando SLAAC, ND (NS→NA), Hop Limit y Echo Reply.';
+          emitStep('Misión 2/2 IPv6');
+          syncHud();
         } else {
-          item = { kind: 'drop', label: 'SMURF FLOOD', expected: 'drop', tip: '¡Ping malicioso a broadcast o flood ICMP! Presiona [X] Mitigar para descartarlo.' };
+          questPts = 100;
+          syncHud();
+          endGame('¡Mapeaste toda la ruta IPv4 e IPv6 superando el firewall y resolviendo ARP/ND!');
         }
-        const speed = 56 + Math.min(72, elapsedSec * 0.32);
-        packets.push({ ...item, x, y: 42, speed });
       }
 
-      function resolveFront(cmd) {
-        if (!running || paused || gameDone || !packets.length) return;
-        let targetIdx = 0;
-        for (let i = 1; i < packets.length; i++) {
-          if (packets[i].y > packets[targetIdx].y) targetIdx = i;
-        }
-        const p = packets[targetIdx];
-        if (p.kind === 'powerup') {
-          packets.splice(targetIdx, 1);
-          shieldTimer = 8;
-          score += 60;
-          streak++;
-          combo = Math.min(4, 1 + Math.floor(streak / 4));
-          sfx.correct(streak);
-          tipEl.textContent = '⚡ ¡PMTUD activado! Puntos x2 durante 8 segundos.';
-          updateDisplay();
+      function handleAction(act) {
+        if (!running || paused || gameDone) return;
+        const w = WAVES[waveIdx];
+
+        if (act === 'slaac') {
+          if (powerUsedWave && powerShieldSec > 0) {
+            tipEl.textContent = 'El Power-Up de Bucle / SLAAC ya está activo en esta misión.';
+            return;
+          }
+          powerUsedWave = true;
+          powerShieldSec = 9.5;
+          questPts = Math.min(100, questPts + 10);
+          sfx.powerup();
+          spawnAnimProbe(0, '#F59E0B', w.id === 'ipv4' ? '127.0.0.1 OK' : 'RS/RA + ::1', '#F59E0B');
+          pushLog(w.id === 'ipv4'
+            ? 'loopback 127.0.0.1: pila TCP/IP local verificada (+escudo 9.5s).'
+            : 'ICMPv6 RS -> RA (fe80::1): prefijo SLAAC /64 y ::1 activos (+escudo 9.5s).');
+          tipEl.textContent = `⚡ ${w.powerLabel} activo: +10 pts y protección contra bloqueo (* * *) del firewall.`;
+          syncHud();
           return;
         }
-        if (cmd === p.expected) {
-          packets.splice(targetIdx, 1);
-          streak++;
-          combo = Math.min(4, 1 + Math.floor(streak / 4));
-          const gain = 50 * combo * (shieldTimer > 0 ? 2 : 1);
-          score += gain;
-          sfx.correct(streak);
-          tipEl.textContent = `✓ +${gain} pts · ${p.label} procesado correctamente.`;
-        } else {
-          packets.splice(targetIdx, 1);
-          streak = 0;
-          combo = 1;
-          lives = Math.max(0, lives - 1);
-          sfx.wrong();
-          tipEl.textContent = `✗ Error en ${p.label}: ${p.tip}`;
+
+        if (act === 'arp') {
+          if (arpResolved) {
+            tipEl.textContent = 'La tabla ARP / ND del Salto 1 ya está resuelta. Ahora lanza Traceroute TTL=1.';
+            return;
+          }
+          arpResolved = true;
+          questPts = Math.min(100, questPts + 10);
+          sfx.correct(2);
+          spawnAnimProbe(1, '#38BDF8', w.id === 'ipv4' ? 'ARP Who-has R1' : 'NS 135 -> NA 136', '#38BDF8');
+          pushLog(w.id === 'ipv4'
+            ? `ARP Reply: ${w.hopNodes[1].ip} -> 00-1A-2B-R1-00-01`
+            : `ICMPv6 ND NA (136): ${w.hopNodes[1].ip} resuelto`);
+          tipEl.textContent = '✓ Salto 1 resuelto en Capa 2. Lanza [2] Traceroute (TTL=1) para descubrir R1.';
+          syncHud();
+          return;
         }
-        updateDisplay();
-        if (lives <= 0) endGame('Se agotaron las vidas del enrutador ICMP.');
+
+        if (act === 'trace') {
+          if (!arpResolved) {
+            lives = Math.max(0, lives - 1);
+            sfx.wrong();
+            pushLog('[!] Falla en Hop 1: falta resolver ARP / ND antes de enviar sondas.');
+            tipEl.textContent = '✗ Primero debes presionar [1] ARP / ND para conocer la MAC del gateway (Hop 1).';
+            syncHud();
+            if (lives <= 0) endGame('Sin vidas por sondas enviadas sin resolución ARP/ND.');
+            return;
+          }
+          if (mappedHops >= 3) {
+            tipEl.textContent = 'Los 3 saltos intermedios ya están mapeados. Envía [3] Ping Final al servidor.';
+            return;
+          }
+          const nextHop = mappedHops + 1; // 1=R1, 2=R2, 3=FW
+          if (nextHop === 3 && fwBlocking && powerShieldSec <= 0) {
+            lives = Math.max(0, lives - 1);
+            sfx.wrong();
+            spawnAnimProbe(3, '#EF4444', 'TTL=3 BLOQUEADO', '#EF4444');
+            pushLog(' 3   *    *    *   Tiempo de espera agotado (Firewall bloqueando ICMP)');
+            tipEl.textContent = '✗ ¡El Firewall bloqueó ICMP (* * *)! Espera a que abra o activa [4] SLAAC / ::1.';
+            syncHud();
+            if (lives <= 0) endGame('El firewall bloqueó demasiadas sondas Traceroute.');
+            return;
+          }
+          mappedHops = nextHop;
+          questPts = Math.min(100, questPts + 10);
+          sfx.correct(nextHop);
+          spawnAnimProbe(nextHop, '#10B981', `TTL=${nextHop} -> ${w.hopNodes[nextHop].name}`, '#EAB308');
+          pushLog(` ${nextHop}   ${3 * nextHop} ms   ${w.hopNodes[nextHop].ip} (${w.id === 'ipv4' ? 'TTL Excedido 11' : 'Hop Limit Excedido 3'})`);
+          tipEl.textContent = mappedHops < 3
+            ? `✓ Hop ${nextHop} mapeado (${w.hopNodes[nextHop].ip}). Lanza Traceroute TTL=${mappedHops + 1}.`
+            : '✓ ¡Ruta completa mapeada! Presiona [3] Ping Final para confirmar Echo Reply desde el Servidor.';
+          syncHud();
+          return;
+        }
+
+        if (act === 'ping') {
+          if (!arpResolved || mappedHops < 3) {
+            lives = Math.max(0, lives - 1);
+            sfx.wrong();
+            pushLog('[!] Ping prematuro: completa ARP/ND y los 3 saltos Traceroute primero.');
+            tipEl.textContent = '✗ Debes mapear los saltos 1, 2 y 3 con Traceroute antes del Ping final al servidor.';
+            syncHud();
+            if (lives <= 0) endGame('Demasiados intentos prematuros antes de mapear la ruta.');
+            return;
+          }
+          if (fwBlocking && powerShieldSec <= 0) {
+            lives = Math.max(0, lives - 1);
+            sfx.wrong();
+            spawnAnimProbe(3, '#EF4444', 'PING * * *', '#EF4444');
+            pushLog(`Ping a ${w.hopNodes[4].ip}: Tiempo de espera agotado (Firewall)`);
+            tipEl.textContent = '✗ Firewall bloqueando Echo Request. Espera ventana abierta o usa [4] SLAAC / ::1.';
+            syncHud();
+            if (lives <= 0) endGame('El firewall descartó el Ping final.');
+            return;
+          }
+          pingDone = true;
+          questPts = Math.min(100, questPts + (waveIdx === 0 ? 10 : 15));
+          sfx.victory();
+          spawnAnimProbe(4, '#22C55E', 'Echo Req -> Echo Reply', '#22C55E');
+          pushLog(` 4   12 ms  ${w.hopNodes[4].ip} · Echo Reply OK!`);
+          syncHud();
+          advanceWaveOrFinish();
+        }
       }
 
       function draw() {
+        const w = WAVES[waveIdx];
         gCtx.clearRect(0, 0, W, H);
-        gCtx.fillStyle = '#0D211A';
+        gCtx.fillStyle = '#071D15';
         gCtx.fillRect(0, 0, W, H);
 
+        // Top Quest Banner inside Canvas
+        gCtx.fillStyle = 'rgba(255,255,255,0.06)';
+        gCtx.fillRect(14, 14, W - 28, 46);
+        gCtx.strokeStyle = '#C9A227';
+        gCtx.lineWidth = 1.5;
+        gCtx.strokeRect(14, 14, W - 28, 46);
+        gCtx.fillStyle = '#FDE68A';
+        gCtx.font = 'bold 13px system-ui, sans-serif';
+        gCtx.textAlign = 'left';
+        gCtx.fillText(w.name, 26, 42);
+
+        // Status strip inside Canvas (non-hue-only text indicators)
+        gCtx.fillStyle = arpResolved ? '#10B981' : '#F59E0B';
+        gCtx.font = 'bold 11px monospace';
+        gCtx.fillText(arpResolved ? '● ARP/ND HOP 1: RESUELTO' : '▲ ARP/ND HOP 1: PENDIENTE', 22, 84);
+
+        gCtx.fillStyle = powerShieldSec > 0 ? '#FBBF24' : fwBlocking ? '#F87171' : '#34D399';
+        gCtx.textAlign = 'right';
+        gCtx.fillText(
+          powerShieldSec > 0
+            ? `⚡ ESCUDO ${w.powerLabel.toUpperCase()} (${powerShieldSec.toFixed(1)}s)`
+            : fwBlocking
+            ? '⛔ FW BLOQUEA ICMP (* * *)'
+            : '✓ FW PERMITE SONDAS ICMP',
+          W - 22,
+          84
+        );
+
+        // Network Links
         for (let i = 0; i < 4; i++) {
-          const lx = 68 + i * 108;
-          gCtx.strokeStyle = 'rgba(212,175,55,0.22)';
-          gCtx.lineWidth = 2;
+          const x1 = nodeXs[i];
+          const x2 = nodeXs[i + 1];
+          const activeLink = i === 0 ? arpResolved : mappedHops >= i;
+          gCtx.strokeStyle = activeLink ? '#22C55E' : 'rgba(201,162,39,0.28)';
+          gCtx.lineWidth = activeLink ? 4 : 2.5;
           gCtx.beginPath();
-          gCtx.moveTo(lx, 20);
-          gCtx.lineTo(lx, H - 72);
+          gCtx.moveTo(x1, nodeY);
+          gCtx.lineTo(x2, nodeY);
           gCtx.stroke();
         }
 
-        gCtx.fillStyle = shieldTimer > 0 ? '#1F6B4B' : '#5E0E24';
-        gCtx.fillRect(14, H - 70, W - 28, 54);
-        gCtx.strokeStyle = '#D4AF37';
-        gCtx.lineWidth = 2;
-        gCtx.strokeRect(14, H - 70, W - 28, 54);
-        gCtx.fillStyle = '#FFFFFF';
-        gCtx.font = 'bold 13px system-ui, sans-serif';
-        gCtx.textAlign = 'center';
-        gCtx.fillText('MOTOR ICMPv4 / ICMPv6 DEL ROUTER R1', W / 2, H - 38);
+        // Firewall pulsing barrier around Hop 3 (index 3)
+        if (fwBlocking && powerShieldSec <= 0) {
+          gCtx.strokeStyle = '#EF4444';
+          gCtx.lineWidth = 3;
+          gCtx.setLineDash([5, 4]);
+          gCtx.strokeRect(nodeXs[3] - 34, nodeY - 50, 68, 100);
+          gCtx.setLineDash([]);
+        }
 
-        packets.forEach((p) => {
-          const colorMap = {
-            powerup: '#D4AF37',
-            ttl: '#2E86AB',
-            echo: '#1A7A53',
-            unreach: '#8B5A2B',
-            nd: '#4A6FA5',
-            drop: '#9B2226',
-          };
-          gCtx.fillStyle = colorMap[p.kind] || '#1A7A53';
+        // Nodes
+        w.hopNodes.forEach((n, i) => {
+          const x = nodeXs[i];
+          const isMapped = i === 0 || (i <= mappedHops) || (i === 4 && pingDone);
+          gCtx.fillStyle = isMapped ? '#14532D' : i === 3 && fwBlocking ? '#7F1D1D' : '#1E293B';
           gCtx.beginPath();
-          gCtx.roundRect(p.x - 48, p.y - 18, 96, 36, 8);
+          gCtx.roundRect(x - 36, nodeY - 30, 72, 60, 10);
           gCtx.fill();
-          gCtx.strokeStyle = '#E8D595';
-          gCtx.lineWidth = 1.5;
+          gCtx.strokeStyle = isMapped ? '#4ADE80' : '#C9A227';
+          gCtx.lineWidth = 2;
           gCtx.stroke();
-          gCtx.fillStyle = p.kind === 'powerup' ? '#0D211A' : '#FFFFFF';
-          gCtx.font = 'bold 11px monospace';
+
+          gCtx.fillStyle = '#FFFFFF';
+          gCtx.font = 'bold 11px system-ui, sans-serif';
           gCtx.textAlign = 'center';
-          gCtx.fillText(p.label, p.x, p.y + 4);
+          gCtx.fillText(n.name, x, nodeY - 6);
+          gCtx.fillStyle = '#E8D595';
+          gCtx.font = '10px monospace';
+          gCtx.fillText(n.ip.slice(0, 13), x, nodeY + 12);
+          gCtx.fillStyle = isMapped ? '#86EFAC' : '#94A3B8';
+          gCtx.fillText(i === 0 ? 'ORIGEN' : isMapped ? '✓ OK' : `TTL=${i}`, x, nodeY + 46);
         });
+
+        // Animated Probes
+        animProbes.forEach((p) => {
+          gCtx.fillStyle = p.dir > 0 ? p.color : p.backColor;
+          gCtx.beginPath();
+          gCtx.roundRect(p.x - 42, nodeY - 68, 84, 24, 6);
+          gCtx.fill();
+          gCtx.fillStyle = '#071D15';
+          gCtx.font = 'bold 10px monospace';
+          gCtx.textAlign = 'center';
+          gCtx.fillText(p.label.slice(0, 14), p.x, nodeY - 52);
+        });
+
+        // Bottom Legend / TTL Meter inside Canvas
+        gCtx.fillStyle = 'rgba(255,255,255,0.06)';
+        gCtx.fillRect(14, H - 94, W - 28, 76);
+        gCtx.strokeStyle = 'rgba(201,162,39,0.4)';
+        gCtx.lineWidth = 1;
+        gCtx.strokeRect(14, H - 94, W - 28, 76);
+        gCtx.fillStyle = '#E2E8F0';
+        gCtx.font = 'bold 12px system-ui, sans-serif';
+        gCtx.textAlign = 'left';
+        gCtx.fillText(`Protocolo Activo: ${w.proto} · Siguiente TTL: ${mappedHops < 3 ? mappedHops + 1 : 'Echo (64)'}`, 26, H - 66);
+        gCtx.fillStyle = '#94A3B8';
+        gCtx.font = '11px monospace';
+        gCtx.fillText('Secuencia: [1] ARP/ND -> [2] Traceroute TTL=1,2,3 -> [3] Ping · [4] Escudo SLAAC/::1', 26, H - 40);
       }
 
       function loop(ts) {
@@ -2937,36 +3113,27 @@
 
         if (!paused) {
           elapsedSec += dt;
-          if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - dt);
-          spawnTimer -= dt;
-          if (spawnTimer <= 0) {
-            spawnPacket();
-            spawnTimer = Math.max(1.05, 2.2 - elapsedSec * 0.005);
+          if (powerShieldSec > 0) powerShieldSec = Math.max(0, powerShieldSec - dt);
+          fwTimer = (fwTimer + dt) % 5.2;
+          const nextBlock = fwTimer >= 3.4;
+          if (nextBlock !== fwBlocking) {
+            fwBlocking = nextBlock;
+            syncHud();
           }
 
-          for (let i = packets.length - 1; i >= 0; i--) {
-            packets[i].y += packets[i].speed * dt;
-            if (packets[i].y >= H - 76) {
-              const missed = packets.splice(i, 1)[0];
-              if (missed.kind === 'powerup') {
-                shieldTimer = 8;
-                score += 40;
-              } else {
-                streak = 0;
-                combo = 1;
-                lives = Math.max(0, lives - 1);
-                sfx.wrong();
-                tipEl.textContent = `✗ Se escapó ${missed.label}: ${missed.tip}`;
-              }
-              updateDisplay();
-              if (lives <= 0) {
-                endGame('Demasiados paquetes ICMP sin procesar.');
-                return;
-              }
+          for (let i = animProbes.length - 1; i >= 0; i--) {
+            const p = animProbes[i];
+            p.x += p.dir * p.speed * dt;
+            if (p.dir === 1 && p.x >= p.targetX) {
+              p.dir = -1;
+              p.label = 'REPLY';
+            } else if (p.dir === -1 && p.x <= nodeXs[0]) {
+              animProbes.splice(i, 1);
             }
           }
+
           if (elapsedSec >= TOTAL_SEC) {
-            endGame('¡Turno completado en el motor ICMP!');
+            endGame('Se agotó el tiempo de misión Traceroute Quest.');
             return;
           }
         }
@@ -2980,27 +3147,22 @@
         running = false;
         if (rafId) cancelAnimationFrame(rafId);
         document.removeEventListener('keydown', onKey);
-        const boardPts = Math.min(100, Math.round((score / TARGET_SCORE) * 100));
-        finishActivity(boardPts, `${reason} Alcanzaste ${score} puntos arcade (${boardPts}/100 en el tablero).`);
+        const finalPts = Math.max(0, Math.min(100, Math.round(questPts)));
+        finishActivity(finalPts, `${reason} Obtuviste ${finalPts}/100 puntos.`);
       }
 
       function onKey(e) {
         if (!running || paused || gameDone) return;
-        const k = e.key.toLowerCase();
-        if (k === '1' || k === 'e') resolveFront('echo');
-        else if (k === '2' || k === 't') resolveFront('ttl');
-        else if (k === '3' || k === 'u') resolveFront('unreach');
-        else if (k === '4' || k === 'n') resolveFront('nd');
-        else if (k === 'x' || k === ' ') {
-          e.preventDefault();
-          resolveFront('drop');
-        }
+        if (e.key === '1') handleAction('arp');
+        else if (e.key === '2') handleAction('trace');
+        else if (e.key === '3') handleAction('ping');
+        else if (e.key === '4') handleAction('slaac');
       }
 
-      stageBody.querySelectorAll('.smr-btn').forEach((b) => {
+      actBtns.forEach((b) => {
         b.addEventListener('click', () => {
           ensureStarted();
-          resolveFront(b.getAttribute('data-cmd'));
+          handleAction(b.getAttribute('data-act'));
         });
       });
 
@@ -3011,9 +3173,12 @@
         btnStart.disabled = true;
         btnPause.disabled = false;
         btnEnd.disabled = false;
-        emitStep('ICMP Rush activo');
-        spawnPacket();
+        actBtns.forEach((b) => { b.disabled = false; });
+        logLines = [`> ${WAVES[0].name}`, 'Iniciando Traceroute Quest... Resuelve ARP en Hop 1.'];
+        logEl.textContent = logLines.join('\n');
+        emitStep('Misión 1/2 IPv4');
         document.addEventListener('keydown', onKey);
+        syncHud();
         rafId = requestAnimationFrame(loop);
       });
 
@@ -3024,11 +3189,11 @@
       });
 
       btnEnd.addEventListener('click', () => {
-        endGame('Partida finalizada manualmente por el estudiante.');
+        endGame('Misión finalizada manualmente por el estudiante.');
       });
 
       draw();
-      updateDisplay();
+      syncHud();
     };
 
     // =========================================================================
@@ -6056,9 +6221,1713 @@
       renderDora();
     };
 
+    // =========================================================================
+    // 34. CURSO 3 M9 · TCP 3-WAY HANDSHAKE, FIN TERMINATION & 6 FLAGS (`c3_tcp_handshake_sim`)
+    // =========================================================================
+    registry.c3_tcp_handshake_sim = function runC3TcpHandshakeSim(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const closeSteps = (spec.closeSteps || []).map((t, i) => ({ id: `tc_${i}`, idx: i, label: t }));
+      const shuffledClose = shuffle(closeSteps, prevOrder.order?.tclose || null, (s) => s.id);
+      nextOrder.order.tclose = shuffledClose.map((s) => s.id);
+
+      const flagChecks = shuffle((spec.flagChecks || []).map((q, i) => {
+        const qid = `${spec.id}_tf_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = flagChecks.map((q) => q.qid);
+      persistOrder();
+
+      const handshakeRounds = spec.handshakeSteps || [];
+      const totalSteps = handshakeRounds.length + 1 + flagChecks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      const doneLines = [];
+
+      updateHud(0, totalSteps, 'Simulador TCP');
+      emitStep(`Enlace 1/${totalSteps}`);
+
+      function renderHandshakeStep() {
+        const hr = handshakeRounds[stepIdx];
+        const opts = shuffle((hr.options || []).map((o, i) => ({ ...o, oid: `hs_${stepIdx}_${i}` })), prevOrder.order?.[`hs_${stepIdx}`] || null, (o) => o.oid);
+        nextOrder.order[`hs_${stepIdx}`] = opts.map((o) => o.oid);
+        persistOrder();
+
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        const tcpState = stepIdx === 0 ? 'SYN_SENT pendiente' : stepIdx === 1 ? 'SYN_RECEIVED pendiente' : 'ESTABLISHED';
+
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Paso ${stepIdx + 1} de ${totalSteps} · Simulador de Enlace de 3 Vías TCP (Números Reales M9)</div>
+          <div class="tcp-exchange-stage">
+            <div class="tcp-endpoints-bar">
+              <div class="tcp-endpoint-card">Cliente A (ISN = 100)</div>
+              <div><span class="tcp-state-chip mono">${esc(tcpState)}</span></div>
+              <div class="tcp-endpoint-card">Servidor B (ISN = 300)</div>
+            </div>
+            <div class="tcp-timeline">
+              ${[0, 1, 2].map((i) => {
+                const line = doneLines[i];
+                if (line) {
+                  return `<div class="tcp-pkt-row done">
+                    <span class="mono" style="font-size:0.78rem;font-weight:800;">${line.dir === 'c2s' ? 'Cliente A' : 'Servidor B'}</span>
+                    <div class="tcp-pkt-arrow mono">${line.dir === 'c2s' ? '───' : '◄──'} ${esc(line.label)} ${line.dir === 'c2s' ? '──►' : '───'}</div>
+                    <span class="mono" style="font-size:0.78rem;text-align:right;font-weight:800;">${line.dir === 'c2s' ? 'Servidor B' : 'Cliente A'}</span>
+                  </div>`;
+                }
+                return `<div class="tcp-pkt-row">
+                  <span style="font-size:0.76rem;color:var(--muted);">Paso ${i + 1}</span>
+                  <div class="tcp-pkt-arrow" style="color:var(--muted);">${i === stepIdx ? '⏳ Selecciona el segmento TCP abajo...' : 'En espera'}</div>
+                  <span></span>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="scenario-prompt">${esc(hr.prompt)}</div>
+          <div class="options-grid">
+            ${opts.map((o, i) => `
+              <button type="button" class="option-btn" data-oid="${esc(o.oid)}" data-ok="${o.ok ? '1' : '0'}">
+                <span class="option-key">${letters[i]}</span>
+                <span class="mono">${esc(o.text)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div id="hs-fb"></div>
+        `;
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const isOk = btn.getAttribute('data-ok') === '1';
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              b.disabled = true;
+              if (b.getAttribute('data-ok') === '1') b.classList.add('correct');
+              else if (b === btn && !isOk) b.classList.add('wrong');
+            });
+            doneLines.push({ dir: hr.dir, label: hr.summary });
+            if (isOk) {
+              scoreAcc += 100 / totalSteps;
+              recordCorrect(`¡Segmento ${hr.summary} enviado en secuencia!`);
+            } else {
+              recordWrong(`Revisa la suma SEQ + 1 para calcular el ACK esperado.`);
+            }
+            updateHud(stepIdx + 1, totalSteps, 'Simulador TCP');
+            document.getElementById('hs-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Exacto:' : '✗ Incorrecto:'}</strong> ${esc(hr.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="hs-next" class="btn btn-gold">${stepIdx + 1 < handshakeRounds.length ? 'Siguiente mensaje del enlace →' : 'Ir a Terminación de 2 Vías (FIN) →'}</button></div>
+            `;
+            document.getElementById('hs-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < handshakeRounds.length) {
+                emitStep(`Enlace ${stepIdx + 1}/${totalSteps}`);
+                renderHandshakeStep();
+              } else {
+                emitStep(`Cierre FIN ${stepIdx + 1}/${totalSteps}`);
+                renderTermination();
+              }
+            });
+          });
+        });
+      }
+
+      function renderTermination() {
+        let pool = shuffledClose.slice();
+        const placed = [];
+        let checked = false;
+
+        function paint() {
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · Terminación TCP en 4 Pasos (FIN → ACK → FIN → ACK)</div>
+            <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">
+              Como TCP es dúplex completo, cada dirección se cierra de forma independiente (terminación de 2 vías por cada sentido). Ordena los 4 mensajes del cierre limpio:
+            </p>
+            <div class="token-pool">
+              ${pool.length ? pool.map((s) => `<button type="button" class="chip-item" data-cpk="${s.id}" ${checked ? 'disabled' : ''}>${esc(s.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">4 pasos ordenados. Presiona "Verificar cierre FIN".</span>'}
+            </div>
+            <div class="zones-grid" style="grid-template-columns:1fr;">
+              <div class="zone-box" style="min-height:110px;">
+                <div class="zone-title">Secuencia de Cierre Dúplex Completo (1 → 4)</div>
+                <div style="display:grid;gap:6px;">
+                  ${placed.length ? placed.map((s, i) => `<button type="button" class="chip-item" data-crm="${i}" ${checked ? 'disabled' : ''}><strong>${i + 1}.</strong> ${esc(s.label)} ${checked ? (s.idx === i ? '✓' : '✕') : '✕'}</button>`).join('') : '<span style="font-size:0.82rem;color:var(--muted);">Selecciona los pasos arriba en orden...</span>'}
+                </div>
+              </div>
+            </div>
+            <div id="fin-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="fin-reset" class="btn btn-outline" ${checked ? 'disabled' : ''}>Reiniciar</button>
+              <button type="button" id="fin-check" class="btn btn-primary" ${pool.length > 0 || checked ? 'disabled' : ''}>Verificar cierre FIN</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('[data-cpk]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const id = b.getAttribute('data-cpk');
+              const item = pool.find((x) => x.id === id);
+              if (item) { pool = pool.filter((x) => x.id !== id); placed.push(item); sfx.click(); paint(); }
+            });
+          });
+          stageBody.querySelectorAll('[data-crm]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const [item] = placed.splice(Number(b.getAttribute('data-crm')), 1);
+              if (item) { pool.push(item); sfx.click(); paint(); }
+            });
+          });
+          document.getElementById('fin-reset').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            pool = shuffledClose.slice(); placed.length = 0; sfx.click(); paint();
+          });
+          document.getElementById('fin-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            placed.forEach((s, i) => { if (s.idx === i) ok++; });
+            scoreAcc += (ok / closeSteps.length) * (100 / totalSteps);
+            if (ok === closeSteps.length) recordCorrect('¡Terminación TCP de 4 pasos (FIN/ACK) ordenada sin errores!');
+            else recordWrong(`Acertaste ${ok}/${closeSteps.length} pasos en la terminación TCP.`);
+            updateHud(stepIdx + 1, totalSteps, 'Simulador TCP');
+            paint();
+            document.getElementById('fin-fb').innerHTML = `
+              <div class="feedback-banner ${ok === closeSteps.length ? 'ok' : 'bad'}">
+                <strong>Cierre TCP (${ok}/${closeSteps.length}):</strong> Cliente FIN → Servidor ACK → Servidor FIN → Cliente ACK.
+              </div>
+              <div class="c2-next-row"><button type="button" id="fin-next" class="btn btn-gold">Identificar los 6 bits de control (URG..FIN) →</button></div>
+            `;
+            document.getElementById('fin-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              emitStep(`Flags ${stepIdx + 1}/${totalSteps}`);
+              renderFlagCheck();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderFlagCheck() {
+        const q = flagChecks[stepIdx - handshakeRounds.length - 1];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        const allFlags = ['URG', 'ACK', 'PSH', 'RST', 'SYN', 'FIN'];
+
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · Los 6 Bits de Control del Encabezado TCP</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            ${allFlags.map((f) => `<span class="ios-mode-badge active mono">${f}</span>`).join('')}
+          </div>
+          ${q.evidence ? `<div class="case-evidence">${esc(q.evidence)}</div>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="tf-fb"></div>
+        `;
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Bit de control TCP identificado.'); }
+            else recordWrong('Repasa las 6 banderas TCP: URG, ACK, PSH, RST, SYN y FIN.');
+            updateHud(stepIdx + 1, totalSteps, 'Simulador TCP');
+            document.getElementById('tf-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="tf-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente bandera →' : 'Finalizar Simulador TCP'}</button></div>
+            `;
+            document.getElementById('tf-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Flags ${stepIdx + 1}/${totalSteps}`); renderFlagCheck(); }
+              else finishActivity(scoreAcc, 'Simulaste el enlace de 3 vías (SYN=100, SYN-ACK=300/101, ACK=301), cierre FIN/ACK y los 6 bits de control.');
+            });
+          });
+        });
+      }
+
+      renderHandshakeStep();
+    };
+
+    // =========================================================================
+    // 35. CURSO 3 M9 · TCP (20B) vs UDP (8B), SACK & CONGESTION (`c3_tcp_udp_comparator`)
+    // =========================================================================
+    registry.c3_tcp_udp_comparator = function runC3TcpUdpComparator(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+      const items = shuffle((spec.items || []).map((it, i) => ({ ...it, uid: `tu_${i}` })), prevOrder.zones?.tu || null, (it) => it.uid);
+      nextOrder.zones.tu = items.map((it) => it.uid);
+
+      const checks = shuffle((spec.checks || []).map((q, i) => {
+        const qid = `${spec.id}_tuq_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = checks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = 1 + checks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Comparador L4');
+      emitStep(`Encabezados 1/${totalSteps}`);
+
+      function renderCompareZones() {
+        const placements = {};
+        let selectedUid = null;
+        let checked = false;
+
+        function paint() {
+          const unassigned = items.filter((it) => !placements[it.uid]);
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa 1 de ${totalSteps} · Comparador TCP (20 Bytes) vs UDP (8 Bytes) y Protocolos</div>
+            <div class="hdr-compare-grid">
+              <div class="hdr-box">
+                <div class="hdr-box-title">Encabezado TCP (Mínimo 20 Bytes)</div>
+                <div class="hdr-fields-strip">
+                  <span class="hdr-field-cell">Puerto Origen (16b)</span>
+                  <span class="hdr-field-cell">Puerto Destino (16b)</span>
+                  <span class="hdr-field-cell">Número de Secuencia (32b)</span>
+                  <span class="hdr-field-cell">Número de ACK (32b)</span>
+                  <span class="hdr-field-cell">Flags (URG..FIN) + Window Size</span>
+                  <span class="hdr-field-cell">Checksum + Puntero Urgente</span>
+                </div>
+              </div>
+              <div class="hdr-box">
+                <div class="hdr-box-title">Encabezado UDP (Fijo 8 Bytes)</div>
+                <div class="hdr-fields-strip">
+                  <span class="hdr-field-cell">Puerto Origen (16b)</span>
+                  <span class="hdr-field-cell">Puerto Destino (16b)</span>
+                  <span class="hdr-field-cell">Longitud (16b)</span>
+                  <span class="hdr-field-cell">Suma de Comprobación (16b)</span>
+                </div>
+              </div>
+            </div>
+            <p style="margin:0 0 10px;color:var(--muted);font-size:0.9rem;">
+              Clasifica cada servicio (VoIP, DNS, SNMP, DHCP, TFTP, RADIUS 1812) o atributo técnico en TCP o UDP:
+            </p>
+            <div class="token-pool">
+              ${unassigned.length ? unassigned.map((it) => `<button type="button" draggable="true" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">Todos clasificados. Presiona "Verificar comparación".</span>'}
+            </div>
+            <div class="zones-grid">
+              ${[
+                { id: 'tcp', label: 'TCP (20B · Orientado a Conexión)', hint: 'Seq/Ack, Window Size, SACK, HTTP/SSH/SMTP' },
+                { id: 'udp', label: 'UDP (8B · Sin Conexión / Baja Latencia)', hint: 'VoIP, DNS, SNMP, DHCP, TFTP, RADIUS 1812' },
+              ].map((z) => {
+                const placed = items.filter((it) => placements[it.uid] === z.id);
+                return `<div class="zone-box" data-zone="${z.id}">
+                  <div class="zone-title">${esc(z.label)}</div>
+                  <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint)}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                    ${placed.map((it) => `<button type="button" class="chip-item" data-uid="${it.uid}" ${checked ? 'disabled' : ''}>${esc(it.label)} ${checked ? (it.zone === z.id ? '✓' : '✕') : '✕'}</button>`).join('')}
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div id="tu-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="tu-check" class="btn btn-primary" ${unassigned.length > 0 || checked ? 'disabled' : ''}>Verificar comparación</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('.chip-item[data-uid]').forEach((c) => {
+            c.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', c.getAttribute('data-uid')));
+            c.addEventListener('click', (e) => {
+              if (checked) return;
+              ensureStarted();
+              e.stopPropagation();
+              const uid = c.getAttribute('data-uid');
+              if (placements[uid]) { delete placements[uid]; selectedUid = null; }
+              else selectedUid = selectedUid === uid ? null : uid;
+              sfx.click();
+              paint();
+            });
+          });
+          stageBody.querySelectorAll('.zone-box').forEach((box) => {
+            box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('drag-over'); });
+            box.addEventListener('dragleave', () => box.classList.remove('drag-over'));
+            box.addEventListener('drop', (e) => {
+              e.preventDefault();
+              box.classList.remove('drag-over');
+              if (checked) return;
+              ensureStarted();
+              const uid = e.dataTransfer.getData('text/plain');
+              if (uid) { placements[uid] = box.getAttribute('data-zone'); selectedUid = null; sfx.click(); paint(); }
+            });
+            box.addEventListener('click', () => {
+              if (checked || !selectedUid) return;
+              ensureStarted();
+              placements[selectedUid] = box.getAttribute('data-zone');
+              selectedUid = null;
+              sfx.click();
+              paint();
+            });
+          });
+          document.getElementById('tu-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            items.forEach((it) => { if (placements[it.uid] === it.zone) ok++; });
+            scoreAcc += (ok / items.length) * (100 / totalSteps);
+            if (ok === items.length) recordCorrect('¡Comparaste TCP (20B) vs UDP (8B) a la perfección!');
+            else recordWrong(`Acertaste ${ok}/${items.length}. VoIP, DNS, SNMP, DHCP, TFTP y RADIUS 1812 usan UDP.`);
+            updateHud(1, totalSteps, 'Comparador L4');
+            paint();
+            document.getElementById('tu-fb').innerHTML = `
+              <div class="feedback-banner ${ok === items.length ? 'ok' : 'bad'}"><strong>Clasificación (${ok}/${items.length}):</strong> UDP (8B) evita latencia y sobrecarga para VoIP, DNS, SNMP, DHCP, TFTP y RADIUS (1812).</div>
+              <div class="c2-next-row"><button type="button" id="tu-next" class="btn btn-gold">Analizar SACK, Reconocimiento Esperado y Congestión →</button></div>
+            `;
+            document.getElementById('tu-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx = 1;
+              emitStep(`SACK 2/${totalSteps}`);
+              renderCheck();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderCheck() {
+        const q = checks[stepIdx - 1];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.evidence ? `<div class="case-evidence">${esc(q.evidence)}</div>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="tuq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Análisis de SACK y congestión correcto.'); }
+            else recordWrong('Revisa la diferencia entre reconocimiento esperado, SACK y Tamaño de ventana.');
+            updateHud(stepIdx + 1, totalSteps, 'Comparador L4');
+            document.getElementById('tuq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="tuq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente análisis →' : 'Finalizar Comparador'}</button></div>
+            `;
+            document.getElementById('tuq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`SACK ${stepIdx + 1}/${totalSteps}`); renderCheck(); }
+              else finishActivity(scoreAcc, 'Dominaste TCP (20B) vs UDP (8B), SACK, Tamaño de ventana y prevención de congestión.');
+            });
+          });
+        });
+      }
+
+      renderCompareZones();
+    };
+
+    // =========================================================================
+    // 36. CURSO 3 M9 · MSS CALCULATOR, SOCKETS, IANA & NETSTAT (`c3_mss_socket_calc`)
+    // =========================================================================
+    registry.c3_mss_socket_calc = function runC3MssSocketCalc(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const checks = shuffle((spec.checks || []).map((q, i) => {
+        const qid = `${spec.id}_msq_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = checks.map((q) => q.qid);
+      persistOrder();
+
+      const ianaItems = shuffle((spec.ianaItems || []).map((it, i) => ({ ...it, uid: `ia_${i}` })), prevOrder.zones?.ia || null, (it) => it.uid);
+      nextOrder.zones.ia = ianaItems.map((it) => it.uid);
+      persistOrder();
+
+      const totalSteps = 2 + checks.length; // 0: MSS + Socket, 1: IANA Ranges, 2..n: netstat + MSS checks
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Calculador MSS');
+      emitStep(`MSS 1/${totalSteps}`);
+
+      function renderMssAndSocket() {
+        let mssInput = '';
+        let socketPick = null;
+        let checked = false;
+
+        const sockOpts = shuffle([
+          { id: 'ok', text: '192.168.1.5:1099 ↔ 192.168.1.7:80' },
+          { id: 'bad1', text: '192.168.1.5:80 ↔ 192.168.1.7:1099 (invertido: cliente no escucha en 80)' },
+          { id: 'bad2', text: '192.168.1.5:1460 ↔ 192.168.1.7:1500 (MSS y MTU no son puertos)' },
+        ], prevOrder.order?.sock || null, (o) => o.id);
+        nextOrder.order.sock = sockOpts.map((o) => o.id);
+        persistOrder();
+
+        function paint() {
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa 1 de ${totalSteps} · Calculador de MSS (Tamaño Máximo de Segmento) y Par de Sockets</div>
+            <div class="mss-formula-bar">
+              <div class="mss-term-card"><div class="mss-term-lbl">MTU Ethernet</div><div class="mss-term-val mono">1500 B</div></div>
+              <div class="mss-term-card"><div class="mss-term-lbl">− Encabezado IPv4</div><div class="mss-term-val mono">− 20 B</div></div>
+              <div class="mss-term-card"><div class="mss-term-lbl">− Encabezado TCP</div><div class="mss-term-val mono">− 20 B</div></div>
+              <div class="mss-term-card result"><div class="mss-term-lbl">= MSS Útil</div><div class="mss-term-val mono" id="mss-preview">${mssInput ? `${esc(mssInput)} B` : '? B'}</div></div>
+            </div>
+            <div class="wlan-console" style="margin-bottom:14px;">
+              <label for="mss-val-in" style="display:block;font-weight:800;margin-bottom:6px;">1) Calcula e ingresa el valor numérico exacto de <span class="mono">MSS</span> en bytes:</label>
+              <input type="number" id="mss-val-in" class="cli-cmd-input mono" style="max-width:220px;background:var(--surface);color:var(--ink);border-color:var(--border-strong);" placeholder="Ej. 1460" value="${esc(mssInput)}" ${checked ? 'disabled' : ''} />
+            </div>
+            <div class="wlan-console">
+              <div style="font-weight:800;margin-bottom:8px;">2) El cliente <span class="mono">192.168.1.5</span> (puerto origen <span class="mono">1099</span>) abre una sesión web HTTP al servidor <span class="mono">192.168.1.7</span> (puerto <span class="mono">80</span>). Elige el par de sockets correcto:</div>
+              <div class="options-grid">
+                ${sockOpts.map((o, idx) => `
+                  <button type="button" class="option-btn ${socketPick === o.id ? 'selected' : ''}" data-sk="${o.id}" ${checked ? 'disabled' : ''}>
+                    <span class="option-key">${['A', 'B', 'C'][idx]}</span>
+                    <span class="mono">${esc(o.text)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+            <div id="mss-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="mss-check" class="btn btn-primary" ${checked ? 'disabled' : ''}>Verificar cálculo MSS y Socket</button>
+            </div>
+          `;
+          const inEl = document.getElementById('mss-val-in');
+          inEl.addEventListener('input', () => {
+            ensureStarted();
+            mssInput = inEl.value.trim();
+            const prev = document.getElementById('mss-preview');
+            if (prev) prev.textContent = mssInput ? `${mssInput} B` : '? B';
+          });
+          stageBody.querySelectorAll('[data-sk]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              socketPick = b.getAttribute('data-sk');
+              sfx.click();
+              paint();
+            });
+          });
+          document.getElementById('mss-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            const valNum = Number(inEl.value.trim());
+            if (!inEl.value.trim() || !socketPick) {
+              document.getElementById('mss-fb').innerHTML = '<div class="feedback-banner bad">Ingresa el valor numérico de MSS y selecciona el par de sockets antes de verificar.</div>';
+              return;
+            }
+            checked = true;
+            const mssOk = valNum === 1460;
+            const sockOk = socketPick === 'ok';
+            const pts = (mssOk ? 0.5 : 0) + (sockOk ? 0.5 : 0);
+            scoreAcc += pts * (100 / totalSteps);
+            if (mssOk && sockOk) recordCorrect('¡Exacto! MSS = 1500 - 20 - 20 = 1460 bytes y par de sockets 192.168.1.5:1099 ↔ 192.168.1.7:80.');
+            else recordWrong('Verifica: MTU 1500 - 20 IPv4 - 20 TCP = 1460 B; el servidor HTTP escucha en puerto 80.');
+            updateHud(1, totalSteps, 'Calculador MSS');
+            document.getElementById('mss-fb').innerHTML = `
+              <div class="feedback-banner ${mssOk && sockOk ? 'ok' : 'bad'}">
+                <strong>Resultado:</strong> MSS = <span class="mono">1460 bytes</span> · Socket correcto = <span class="mono">192.168.1.5:1099 ↔ 192.168.1.7:80</span>.
+              </div>
+              <div class="c2-next-row"><button type="button" id="mss-next" class="btn btn-gold">Clasificar Rangos de Puertos IANA →</button></div>
+            `;
+            document.getElementById('mss-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx = 1;
+              emitStep(`IANA 2/${totalSteps}`);
+              renderIanaZones();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderIanaZones() {
+        const placements = {};
+        let selectedUid = null;
+        let checked = false;
+
+        function paint() {
+          const unassigned = ianaItems.filter((it) => !placements[it.uid]);
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa 2 de ${totalSteps} · Clasificación Oficial de Puertos IANA (0–65535)</div>
+            <p style="margin:0 0 10px;color:var(--muted);font-size:0.9rem;">Ubica cada rango numérico y servicio en su categoría exacta de IANA:</p>
+            <div class="token-pool">
+              ${unassigned.length ? unassigned.map((it) => `<button type="button" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">Todos ubicados. Presiona "Verificar puertos IANA".</span>'}
+            </div>
+            <div class="zones-grid">
+              ${(spec.ianaZones || []).map((z) => {
+                const placed = ianaItems.filter((it) => placements[it.uid] === z.id);
+                return `<div class="zone-box" data-zone="${esc(z.id)}">
+                  <div class="zone-title">${esc(z.label)}</div>
+                  <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint)}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                    ${placed.map((it) => `<button type="button" class="chip-item" data-uid="${it.uid}" ${checked ? 'disabled' : ''}>${esc(it.label)} ${checked ? (it.zone === z.id ? '✓' : '✕') : '✕'}</button>`).join('')}
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div id="ia-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="ia-check" class="btn btn-primary" ${unassigned.length > 0 || checked ? 'disabled' : ''}>Verificar puertos IANA</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('.chip-item[data-uid]').forEach((c) => {
+            c.addEventListener('click', (e) => {
+              if (checked) return;
+              ensureStarted();
+              e.stopPropagation();
+              const uid = c.getAttribute('data-uid');
+              if (placements[uid]) { delete placements[uid]; selectedUid = null; }
+              else selectedUid = selectedUid === uid ? null : uid;
+              sfx.click();
+              paint();
+            });
+          });
+          stageBody.querySelectorAll('.zone-box').forEach((box) => {
+            box.addEventListener('click', () => {
+              if (checked || !selectedUid) return;
+              ensureStarted();
+              placements[selectedUid] = box.getAttribute('data-zone');
+              selectedUid = null;
+              sfx.click();
+              paint();
+            });
+          });
+          document.getElementById('ia-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            ianaItems.forEach((it) => { if (placements[it.uid] === it.zone) ok++; });
+            scoreAcc += (ok / ianaItems.length) * (100 / totalSteps);
+            if (ok === ianaItems.length) recordCorrect('¡Los 3 rangos IANA clasificados sin errores!');
+            else recordWrong(`Acertaste ${ok}/${ianaItems.length}. Conocidos: 0–1023 · Registrados: 1024–49151 · Dinámicos: 49152–65535.`);
+            updateHud(2, totalSteps, 'Calculador MSS');
+            paint();
+            document.getElementById('ia-fb').innerHTML = `
+              <div class="feedback-banner ${ok === ianaItems.length ? 'ok' : 'bad'}"><strong>IANA (${ok}/${ianaItems.length}):</strong> 0–1023 Conocidos · 1024–49151 Registrados · 49152–65535 Dinámicos/Privados.</div>
+              <div class="c2-next-row"><button type="button" id="ia-next" class="btn btn-gold">Interpretar salida de netstat / netstat -n →</button></div>
+            `;
+            document.getElementById('ia-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx = 2;
+              emitStep(`netstat 3/${totalSteps}`);
+              renderNetstatCheck();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderNetstatCheck() {
+        const q = checks[stepIdx - 2];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.terminal ? `<pre class="show-pre">${esc(q.terminal)}</pre>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="msq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Lectura correcta de netstat.'); }
+            else recordWrong('Revisa las columnas Proto, Local Address, Foreign Address y State.');
+            updateHud(stepIdx + 1, totalSteps, 'Calculador MSS');
+            document.getElementById('msq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="msq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente análisis netstat →' : 'Finalizar Calculador'}</button></div>
+            `;
+            document.getElementById('msq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`netstat ${stepIdx + 1}/${totalSteps}`); renderNetstatCheck(); }
+              else finishActivity(scoreAcc, 'Calculaste MSS=1460B, armaste sockets, clasificaste puertos IANA e interpretaste netstat / netstat -n.');
+            });
+          });
+        });
+      }
+
+      renderMssAndSocket();
+    };
+
+    // =========================================================================
+    // 37. CURSO 3 M10 · CISCO IOS MODE NAVIGATION & AMBIGUITY CLI (`c3_ios_nav_cli`)
+    // =========================================================================
+    registry.c3_ios_nav_cli = function runC3IosNavCli(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const tasks = spec.tasks || [];
+      const ambigChecks = shuffle((spec.ambigChecks || []).map((q, i) => {
+        const qid = `${spec.id}_amb_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = ambigChecks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = tasks.length + ambigChecks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      let curMode = 'user'; // 'user' | 'priv' | 'config' | 'if'
+      const historyLines = ['Switch> ! Conectado por puerto de consola'];
+
+      const promptMap = {
+        user: 'Switch>',
+        priv: 'Switch#',
+        config: 'Switch(config)#',
+        if: 'Switch(config-if)#',
+      };
+
+      updateHud(0, totalSteps, 'Consola IOS');
+      emitStep(`Modo 1/${totalSteps}`);
+
+      function renderTask() {
+        const t = tasks[stepIdx];
+        const quickBtns = shuffle((t.quickCmds || []).map((c, i) => ({ id: `nq_${stepIdx}_${i}`, cmd: c })), prevOrder.order?.[`nq_${stepIdx}`] || null, (c) => c.id);
+        nextOrder.order[`nq_${stepIdx}`] = quickBtns.map((c) => c.id);
+        persistOrder();
+        let done = false;
+
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Misión ${stepIdx + 1} de ${totalSteps} · Navegación de Modos Cisco IOS</div>
+          <div class="scenario-prompt">${esc(t.prompt)}</div>
+          <div class="ios-cli-shell">
+            <div class="ios-mode-strip">
+              <span class="ios-mode-badge ${curMode === 'user' ? 'active' : ''}">1. EXEC Usuario (&gt;)</span>
+              <span class="ios-mode-badge ${curMode === 'priv' ? 'active' : ''}">2. EXEC Privilegiado (#)</span>
+              <span class="ios-mode-badge ${curMode === 'config' ? 'active' : ''}">3. Global (config)#</span>
+              <span class="ios-mode-badge ${curMode === 'if' ? 'active' : ''}">4. Submodo Interfaz (config-if)#</span>
+            </div>
+            <div class="ios-cli-history" id="ios-nav-hist">${esc(historyLines.join('\n'))}</div>
+            <div class="cli-input-row">
+              <span class="mono" style="color:#E8D595;font-weight:800;">${esc(promptMap[curMode])}</span>
+              <input type="text" id="ios-nav-in" class="cli-cmd-input mono" placeholder="Escribe comando IOS o atajo (ej. enable, conf t, end, Ctrl+Z)..." autocomplete="off" spellcheck="false" />
+              <button type="button" id="ios-nav-run" class="btn btn-gold btn-sm">Ejecutar</button>
+            </div>
+            <div class="cli-quick-row">
+              ${quickBtns.map((q) => `<button type="button" class="cli-chip mono" data-ncmd="${esc(q.cmd)}">${esc(q.cmd)}</button>`).join('')}
+            </div>
+          </div>
+          <div id="ios-nav-fb"></div>
+        `;
+
+        const inp = document.getElementById('ios-nav-in');
+        const runBtn = document.getElementById('ios-nav-run');
+        const histEl = document.getElementById('ios-nav-hist');
+
+        function submitCmd(raw) {
+          if (done) return;
+          ensureStarted();
+          const norm = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!norm) return;
+          if (norm === 'con' || norm === 'c') {
+            historyLines.push(`${promptMap[curMode]} ${raw.trim()}`);
+            historyLines.push(`% Ambiguous command: "${raw.trim()}" (hay varios comandos con ese prefijo; usa "conf" o "conf t")`);
+            histEl.textContent = historyLines.join('\n');
+            sfx.wrong();
+            document.getElementById('ios-nav-fb').innerHTML = `<div class="feedback-banner bad"><strong>Comando ambiguo:</strong> <code>${esc(raw.trim())}</code> coincide con <code>configure</code>, <code>connect</code>, etc. Escribe al menos <code>conf</code> para que sea único.</div>`;
+            return;
+          }
+          done = true;
+          inp.value = raw.trim();
+          inp.disabled = true;
+          runBtn.disabled = true;
+          stageBody.querySelectorAll('.cli-chip').forEach((b) => { b.disabled = true; });
+
+          const accepts = (t.accept || []).map((a) => a.toLowerCase());
+          const isOk = accepts.includes(norm);
+          historyLines.push(`${promptMap[curMode]} ${raw.trim()}`);
+          curMode = t.nextMode;
+          historyLines.push(`${promptMap[curMode]}`);
+          histEl.textContent = historyLines.join('\n');
+
+          if (isOk) {
+            scoreAcc += 100 / totalSteps;
+            recordCorrect(`Modo actualizado a ${promptMap[curMode]}.`);
+          } else {
+            recordWrong(`Comando esperado: ${t.expectedDisplay}`);
+          }
+          updateHud(stepIdx + 1, totalSteps, 'Consola IOS');
+          document.getElementById('ios-nav-fb').innerHTML = `
+            <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Transición correcta:' : '✗ Comando incorrecto:'}</strong> ${esc(t.explanation)}</div>
+            <div class="c2-next-row"><button type="button" id="ios-nav-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Continuar →' : 'Finalizar'}</button></div>
+          `;
+          document.getElementById('ios-nav-next').addEventListener('click', () => {
+            sfx.click();
+            stepIdx++;
+            if (stepIdx < tasks.length) { emitStep(`Modo ${stepIdx + 1}/${totalSteps}`); renderTask(); }
+            else { emitStep(`Ambigüedad ${stepIdx + 1}/${totalSteps}`); renderAmbigCheck(); }
+          });
+        }
+
+        stageBody.querySelectorAll('[data-ncmd]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            sfx.click();
+            submitCmd(b.getAttribute('data-ncmd'));
+          });
+        });
+        runBtn.addEventListener('click', () => submitCmd(inp.value));
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); submitCmd(inp.value); }
+        });
+      }
+
+      function renderAmbigCheck() {
+        const q = ambigChecks[stepIdx - tasks.length];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Misión ${stepIdx + 1} de ${totalSteps} · Abreviaturas Válidas vs Comandos Ambiguos en IOS</div>
+          ${q.evidence ? `<pre class="show-pre">${esc(q.evidence)}</pre>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="amb-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Regla de abreviatura IOS dominada.'); }
+            else recordWrong('Recuerda: conf es válido porque es único; con es ambiguo.');
+            updateHud(stepIdx + 1, totalSteps, 'Consola IOS');
+            document.getElementById('amb-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="amb-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente reto →' : 'Finalizar Navegación IOS'}</button></div>
+            `;
+            document.getElementById('amb-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Ambigüedad ${stepIdx + 1}/${totalSteps}`); renderAmbigCheck(); }
+              else finishActivity(scoreAcc, 'Dominaste la navegación IOS (>, #, config, config-if), exit/end/Ctrl+Z y detección de comandos ambiguos.');
+            });
+          });
+        });
+      }
+
+      renderTask();
+    };
+
+    // =========================================================================
+    // 38. CURSO 3 M10 · CISCO IOS SHOW COMMANDS INSPECTOR (`c3_show_inspector`)
+    // =========================================================================
+    registry.c3_show_inspector = function runC3ShowInspector(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+      const tabs = spec.showTabs || [];
+      const challenges = shuffle((spec.challenges || []).map((q, i) => {
+        const qid = `${spec.id}_sh_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = challenges.map((q) => q.qid);
+      persistOrder();
+
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      let activeTabId = tabs[0]?.id || '';
+      updateHud(0, challenges.length, 'Inspector show');
+      emitStep(`show 1/${challenges.length}`);
+
+      function render() {
+        const ch = challenges[stepIdx];
+        if (!activeTabId || (stepIdx > 0 && !tabs.some((t) => t.id === activeTabId))) {
+          activeTabId = ch.defaultTab || tabs[0]?.id || '';
+        }
+        let answered = false;
+        const letters = ['A', 'B', 'C', 'D'];
+
+        function paintTabsAndBody() {
+          const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+          const preEl = document.getElementById('sh-pre-out');
+          if (preEl && activeTab) preEl.textContent = activeTab.output;
+          stageBody.querySelectorAll('.show-tab-btn').forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-tid') === activeTabId);
+          });
+        }
+
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Inspección ${stepIdx + 1} de ${challenges.length} · Comandos <span class="mono">show</span> de Cisco IOS</div>
+          <p style="margin:0 0 8px;color:var(--muted);font-size:0.88rem;">Explora las salidas reales en las 7 pestañas <span class="mono">show</span> y responde el diagnóstico técnico:</p>
+          <div class="show-tab-bar">
+            ${tabs.map((t) => `<button type="button" class="show-tab-btn mono ${t.id === activeTabId ? 'active' : ''}" data-tid="${esc(t.id)}">${esc(t.cmd)}</button>`).join('')}
+          </div>
+          <pre id="sh-pre-out" class="show-pre"></pre>
+          <div class="scenario-prompt">${esc(ch.prompt)}</div>
+          <div class="options-grid">
+            ${ch.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="sh-fb"></div>
+        `;
+        paintTabsAndBody();
+
+        stageBody.querySelectorAll('.show-tab-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            ensureStarted();
+            activeTabId = b.getAttribute('data-tid');
+            sfx.click();
+            paintTabsAndBody();
+          });
+        });
+
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (answered) return;
+            ensureStarted();
+            answered = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(ch, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === ch.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / challenges.length; recordCorrect('Lectura exacta del comando show.'); }
+            else recordWrong(`Consulta la pestaña ${ch.hintCmd || 'show'} para verificar la evidencia.`);
+            updateHud(stepIdx + 1, challenges.length, 'Inspector show');
+            document.getElementById('sh-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(ch.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="sh-next" class="btn btn-gold">${stepIdx + 1 < challenges.length ? 'Siguiente inspección →' : 'Finalizar Inspector show'}</button></div>
+            `;
+            document.getElementById('sh-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < challenges.length) {
+                activeTabId = tabs[0]?.id || '';
+                emitStep(`show ${stepIdx + 1}/${challenges.length}`);
+                render();
+              } else {
+                finishActivity(scoreAcc, 'Dominaste los 7 comandos show de Cisco IOS (running-config, interfaces, ip interface, arp, ip route, protocols y version).');
+              }
+            });
+          });
+        });
+      }
+
+      render();
+    };
+
+    // =========================================================================
+    // 39. CURSO 3 M11 · SWITCH & ROUTER INITIAL CONFIG CLI + PASSWORD AUDIT (`c3_ios_init_cli`)
+    // =========================================================================
+    registry.c3_ios_init_cli = function runC3IosInitCli(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const tasks = spec.tasks || [];
+      const pwdChecks = shuffle((spec.pwdChecks || []).map((q, i) => {
+        const qid = `${spec.id}_pw_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = pwdChecks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = tasks.length + pwdChecks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Config Inicial');
+      emitStep(`CLI 1/${totalSteps}`);
+
+      function renderCliTask() {
+        const t = tasks[stepIdx];
+        const quickBtns = shuffle((t.quickCmds || []).map((c, i) => ({ id: `iq_${stepIdx}_${i}`, cmd: c })), prevOrder.order?.[`iq_${stepIdx}`] || null, (c) => c.id);
+        nextOrder.order[`iq_${stepIdx}`] = quickBtns.map((c) => c.id);
+        persistOrder();
+        let done = false;
+
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Paso ${stepIdx + 1} de ${totalSteps} · ${esc(t.topic)}</div>
+          <div class="scenario-prompt">${esc(t.prompt)}</div>
+          <div class="cli-terminal">
+            <div class="cli-term-head">${esc(t.deviceTitle || 'Consola Cisco IOS · Switch / Router')}</div>
+            <div class="cli-input-row">
+              <span class="mono" style="color:#E8D595;">${esc(t.promptPrefix)}</span>
+              <input type="text" id="icli-in" class="cli-cmd-input mono" placeholder="Escribe o selecciona el comando exacto..." autocomplete="off" spellcheck="false" />
+              <button type="button" id="icli-run" class="btn btn-gold btn-sm">Ejecutar</button>
+            </div>
+            <div class="cli-quick-row">
+              ${quickBtns.map((q) => `<button type="button" class="cli-chip mono" data-icmd="${esc(q.cmd)}">${esc(q.cmd)}</button>`).join('')}
+            </div>
+            <pre id="icli-out" class="cli-output" style="display:none;"></pre>
+          </div>
+          <div id="icli-fb"></div>
+        `;
+
+        const inp = document.getElementById('icli-in');
+        const runBtn = document.getElementById('icli-run');
+        const outEl = document.getElementById('icli-out');
+
+        function exec(raw) {
+          if (done) return;
+          ensureStarted();
+          const norm = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!norm) return;
+          done = true;
+          inp.value = raw.trim();
+          inp.disabled = true;
+          runBtn.disabled = true;
+          stageBody.querySelectorAll('.cli-chip').forEach((b) => { b.disabled = true; });
+
+          const accepts = (t.accept || []).map((a) => a.toLowerCase());
+          const isOk = accepts.includes(norm);
+          outEl.style.display = 'block';
+          outEl.textContent = isOk ? t.outputOk : `${t.promptPrefix} ${raw.trim()}\n[!] Comando incorrecto. Se esperaba: ${t.expectedDisplay}`;
+          if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect(`¡Aplicado: ${t.expectedDisplay}!`); }
+          else recordWrong(`Comando esperado: ${t.expectedDisplay}`);
+          updateHud(stepIdx + 1, totalSteps, 'Config Inicial');
+          document.getElementById('icli-fb').innerHTML = `
+            <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(t.explanation)}</div>
+            <div class="c2-next-row"><button type="button" id="icli-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente paso →' : 'Finalizar'}</button></div>
+          `;
+          document.getElementById('icli-next').addEventListener('click', () => {
+            sfx.click();
+            stepIdx++;
+            if (stepIdx < tasks.length) { emitStep(`CLI ${stepIdx + 1}/${totalSteps}`); renderCliTask(); }
+            else { emitStep(`Claves ${stepIdx + 1}/${totalSteps}`); renderPwdCheck(); }
+          });
+        }
+
+        stageBody.querySelectorAll('[data-icmd]').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            sfx.click();
+            exec(b.getAttribute('data-icmd'));
+          });
+        });
+        runBtn.addEventListener('click', () => exec(inp.value));
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); exec(inp.value); }
+        });
+      }
+
+      function renderPwdCheck() {
+        const q = pwdChecks[stepIdx - tasks.length];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Paso ${stepIdx + 1} de ${totalSteps} · Buenas Prácticas de Contraseñas en Cisco IOS</div>
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="pw-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Política de contraseñas seguras validada.'); }
+            else recordWrong('En Cisco IOS los espacios internos en frases de contraseña sí son válidos y aumentan la entropía.');
+            updateHud(stepIdx + 1, totalSteps, 'Config Inicial');
+            document.getElementById('pw-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="pw-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente caso →' : 'Finalizar Configuración Inicial'}</button></div>
+            `;
+            document.getElementById('pw-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Claves ${stepIdx + 1}/${totalSteps}`); renderPwdCheck(); }
+              else finishActivity(scoreAcc, 'Configuraste hostname, enable secret, consola/VTY (0 15 vs 0 4), cifrado, MOTD, NVRAM y contraseñas robustas.');
+            });
+          });
+        });
+      }
+
+      renderCliTask();
+    };
+
+    // =========================================================================
+    // 40. CURSO 3 M11 · 6-STEP SSH v2 BUILDER + PuTTY (`c3_ssh_builder`)
+    // =========================================================================
+    registry.c3_ssh_builder = function runC3SshBuilder(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const sshSteps = (spec.sshSteps || []).map((t, i) => ({ id: `ss_${i}`, idx: i, label: t }));
+      const shuffledSsh = shuffle(sshSteps, prevOrder.order?.ssh || null, (s) => s.id);
+      nextOrder.order.ssh = shuffledSsh.map((s) => s.id);
+
+      const checks = shuffle((spec.checks || []).map((q, i) => {
+        const qid = `${spec.id}_ssq_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = checks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = 1 + checks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Constructor SSH');
+      emitStep(`6 Pasos SSH 1/${totalSteps}`);
+
+      function renderOrderBuilder() {
+        let pool = shuffledSsh.slice();
+        const placed = [];
+        let checked = false;
+
+        function paint() {
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa 1 de ${totalSteps} · Los 6 Pasos Oficiales para Habilitar SSH v2 en Cisco IOS</div>
+            <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">
+              Ordena exactamente los 6 pasos recomendados (desde verificar compatibilidad con <span class="mono">show ip ssh</span> hasta forzar <span class="mono">ip ssh version 2</span>):
+            </p>
+            <div class="token-pool">
+              ${pool.length ? pool.map((s) => `<button type="button" class="chip-item mono" data-spk="${s.id}" ${checked ? 'disabled' : ''}>${esc(s.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">6 pasos ordenados. Presiona "Verificar secuencia SSH v2".</span>'}
+            </div>
+            <div class="zones-grid" style="grid-template-columns:1fr;">
+              <div class="zone-box" style="min-height:140px;">
+                <div class="zone-title">Secuencia de Implementación SSH v2 (1 → 6)</div>
+                <div style="display:grid;gap:6px;">
+                  ${placed.length ? placed.map((s, i) => `<button type="button" class="chip-item mono" data-srm="${i}" ${checked ? 'disabled' : ''}><strong>Paso ${i + 1}.</strong> ${esc(s.label)} ${checked ? (s.idx === i ? '✓' : '✕') : '✕'}</button>`).join('') : '<span style="font-size:0.82rem;color:var(--muted);">Haz clic en los bloques de arriba para armar la secuencia...</span>'}
+                </div>
+              </div>
+            </div>
+            <div id="ssh-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="ssh-reset" class="btn btn-outline" ${checked ? 'disabled' : ''}>Reiniciar</button>
+              <button type="button" id="ssh-check" class="btn btn-primary" ${pool.length > 0 || checked ? 'disabled' : ''}>Verificar secuencia SSH v2</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('[data-spk]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const id = b.getAttribute('data-spk');
+              const item = pool.find((x) => x.id === id);
+              if (item) { pool = pool.filter((x) => x.id !== id); placed.push(item); sfx.click(); paint(); }
+            });
+          });
+          stageBody.querySelectorAll('[data-srm]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const [item] = placed.splice(Number(b.getAttribute('data-srm')), 1);
+              if (item) { pool.push(item); sfx.click(); paint(); }
+            });
+          });
+          document.getElementById('ssh-reset').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            pool = shuffledSsh.slice(); placed.length = 0; sfx.click(); paint();
+          });
+          document.getElementById('ssh-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            placed.forEach((s, i) => { if (s.idx === i) ok++; });
+            scoreAcc += (ok / sshSteps.length) * (100 / totalSteps);
+            if (ok === sshSteps.length) recordCorrect('¡Los 6 pasos oficiales de SSH v2 construidos exactamente en orden!');
+            else recordWrong(`Acertaste ${ok}/${sshSteps.length} pasos en la secuencia SSH v2.`);
+            updateHud(1, totalSteps, 'Constructor SSH');
+            paint();
+            document.getElementById('ssh-fb').innerHTML = `
+              <div class="feedback-banner ${ok === sshSteps.length ? 'ok' : 'bad'}">
+                <strong>SSH v2 (${ok}/${sshSteps.length}):</strong> 1) show ip ssh → 2) ip domain-name → 3) crypto key generate rsa → 4) username secret → 5) line vty (transport input ssh + login local) → 6) ip ssh version 2.
+              </div>
+              <div class="c2-next-row"><button type="button" id="ssh-next" class="btn btn-gold">Verificar show ssh y conexión con PuTTY →</button></div>
+            `;
+            document.getElementById('ssh-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx = 1;
+              emitStep(`PuTTY 2/${totalSteps}`);
+              renderCheck();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderCheck() {
+        const q = checks[stepIdx - 1];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.evidence ? `<pre class="show-pre">${esc(q.evidence)}</pre>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="ssq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Verificación SSH / PuTTY correcta.'); }
+            else recordWrong('Revisa los requisitos de RSA (>=768/1024 bits), show ssh y puerto 22 en PuTTY.');
+            updateHud(stepIdx + 1, totalSteps, 'Constructor SSH');
+            document.getElementById('ssq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="ssq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente verificación →' : 'Finalizar Constructor SSH'}</button></div>
+            `;
+            document.getElementById('ssq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`PuTTY ${stepIdx + 1}/${totalSteps}`); renderCheck(); }
+              else finishActivity(scoreAcc, 'Dominaste los 6 pasos para habilitar SSH v2, verificación con show ssh y conexión remota segura vía PuTTY.');
+            });
+          });
+        });
+      }
+
+      renderOrderBuilder();
+    };
+
+    // =========================================================================
+    // 41. CURSO 3 M11 · SVI (VLAN 1) + IP DEFAULT-GATEWAY SIMULATOR (`c3_svi_gateway_sim`)
+    // =========================================================================
+    registry.c3_svi_gateway_sim = function runC3SviGatewaySim(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const checks = shuffle((spec.checks || []).map((q, i) => {
+        const qid = `${spec.id}_svq_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = checks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = 1 + checks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Simulador SVI');
+      emitStep(`SVI 1/${totalSteps}`);
+
+      function renderSviLab() {
+        const sviCmds = shuffle((spec.sviSteps || []).map((c, i) => ({ ...c, sid: `sv_${i}` })), prevOrder.order?.svi || null, (c) => c.sid);
+        nextOrder.order.svi = sviCmds.map((c) => c.sid);
+        persistOrder();
+
+        const applied = { iface: false, ip: false, noshut: false, gw: false };
+        let tested = false;
+
+        function allApplied() {
+          return applied.iface && applied.ip && applied.noshut && applied.gw;
+        }
+
+        function paint() {
+          const sshReady = allApplied();
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Etapa 1 de ${totalSteps} · Configuración Remota de SVI (interface vlan 1) e ip default-gateway en S1</div>
+            <div class="svi-topo-grid">
+              <div class="svi-node ready">
+                <div style="font-weight:800;color:var(--green-deep);">Admin PC (Subred Remota)</div>
+                <div class="mono" style="font-size:0.8rem;">10.50.0.10 /24</div>
+                <div style="font-size:0.78rem;margin-top:4px;">Destino: <span class="mono">ssh admin@192.168.10.2</span></div>
+              </div>
+              <div class="svi-node ready">
+                <div style="font-weight:800;color:var(--green-deep);">Router R1 (Gateway LAN)</div>
+                <div class="mono" style="font-size:0.8rem;">G0/0: 192.168.10.1 /24 (up/up)</div>
+                <div style="font-size:0.78rem;margin-top:4px;">Enruta entre 10.50.0.0 y 192.168.10.0</div>
+              </div>
+              <div class="svi-node ${sshReady ? 'ready' : ''}">
+                <div style="font-weight:800;color:var(--green-deep);">Switch S1 (Capa 2)</div>
+                <div class="mono" style="font-size:0.78rem;">VLAN 1: ${applied.ip ? '192.168.10.2/24' : 'sin IP'} · ${applied.noshut ? 'up/up' : 'admin down'}</div>
+                <div class="mono" style="font-size:0.78rem;">Gateway: ${applied.gw ? '192.168.10.1' : 'sin configurar'}</div>
+              </div>
+            </div>
+            <p style="margin:0 0 10px;color:var(--muted);font-size:0.9rem;">
+              Activa en orden lógico las 4 instrucciones necesarias en <span class="mono">S1(config)#</span> para que el administrador en <span class="mono">10.50.0.10</span> alcance al switch por SSH:
+            </p>
+            <div class="options-grid">
+              ${sviCmds.map((c) => {
+                const isOn = applied[c.key];
+                return `<button type="button" class="option-btn ${isOn ? 'correct' : ''}" data-svkey="${c.key}" ${tested ? 'disabled' : ''}>
+                  <span class="option-key">${isOn ? '✓' : '+'}</span>
+                  <span class="mono">${esc(c.cmd)}</span>
+                </button>`;
+              }).join('')}
+            </div>
+            <div id="svi-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="svi-test-btn" class="btn btn-primary" ${tested ? 'disabled' : ''}>Probar acceso SSH remoto desde 10.50.0.10</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('[data-svkey]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (tested) return;
+              ensureStarted();
+              const k = b.getAttribute('data-svkey');
+              applied[k] = !applied[k];
+              sfx.click();
+              paint();
+            });
+          });
+          document.getElementById('svi-test-btn').addEventListener('click', () => {
+            if (tested) return;
+            ensureStarted();
+            tested = true;
+            const count = Object.values(applied).filter(Boolean).length;
+            scoreAcc += (count / 4) * (100 / totalSteps);
+            if (count === 4) {
+              recordCorrect('¡SSH remoto exitoso! S1 VLAN 1 (192.168.10.2) está up/up y responde vía R1 (192.168.10.1).');
+            } else {
+              recordWrong(`Faltaron comandos en S1 (${count}/4). Sin no shutdown o ip default-gateway el switch no responde a otra subred.`);
+            }
+            updateHud(1, totalSteps, 'Simulador SVI');
+            document.getElementById('svi-fb').innerHTML = `
+              <div class="feedback-banner ${count === 4 ? 'ok' : 'bad'}">
+                <strong>Prueba SSH desde 10.50.0.10 (${count}/4):</strong> ${count === 4 ? 'SSH 2.0 conectado a S1 (192.168.10.2) a través del gateway R1 (192.168.10.1).' : 'Conexión fallida: verifica interface vlan 1, ip address, no shutdown e ip default-gateway.'}
+              </div>
+              <div class="c2-next-row"><button type="button" id="svi-next" class="btn btn-gold">Resolver casos de verificación de Router y SVI →</button></div>
+            `;
+            document.getElementById('svi-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx = 1;
+              emitStep(`Verificación 2/${totalSteps}`);
+              renderCheck();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderCheck() {
+        const q = checks[stepIdx - 1];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.evidence ? `<pre class="show-pre">${esc(q.evidence)}</pre>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="svq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Diagnóstico SVI / Router acertado.'); }
+            else recordWrong('Revisa los estados up/down, no shutdown e ipv6 unicast-routing.');
+            updateHud(stepIdx + 1, totalSteps, 'Simulador SVI');
+            document.getElementById('svq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="svq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente caso →' : 'Finalizar Simulador SVI'}</button></div>
+            `;
+            document.getElementById('svq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Verificación ${stepIdx + 1}/${totalSteps}`); renderCheck(); }
+              else finishActivity(scoreAcc, 'Configuraste SVI (interface vlan 1), ip default-gateway en S1 y verificación de interfaces de router.');
+            });
+          });
+        });
+      }
+
+      renderSviLab();
+    };
+
+    // =========================================================================
+    // 42. CURSO 3 M12 · ICMPv4 & ICMPv6 CODE DIAGNOSTICIAN (`c3_icmp_diag`)
+    // =========================================================================
+    registry.c3_icmp_diag = function runC3IcmpDiag(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const v4Items = shuffle((spec.v4Codes || []).map((it, i) => ({ ...it, uid: `i4_${i}` })), prevOrder.zones?.i4 || null, (it) => it.uid);
+      nextOrder.zones.i4 = v4Items.map((it) => it.uid);
+      const v6Items = shuffle((spec.v6Codes || []).map((it, i) => ({ ...it, uid: `i6_${i}` })), prevOrder.zones?.i6 || null, (it) => it.uid);
+      nextOrder.zones.i6 = v6Items.map((it) => it.uid);
+
+      const cases = shuffle((spec.cases || []).map((q, i) => {
+        const qid = `${spec.id}_ic_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = cases.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = 2 + cases.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Diagnóstico ICMP');
+      emitStep(`ICMPv4 1/${totalSteps}`);
+
+      function renderCodeClassifier(itemsList, zonesList, kickerTitle, nextBtnText, onDone) {
+        const placements = {};
+        let selectedUid = null;
+        let checked = false;
+
+        function paint() {
+          const unassigned = itemsList.filter((it) => !placements[it.uid]);
+          stageBody.innerHTML = `
+            <div class="c2-kicker">${esc(kickerTitle)}</div>
+            <p style="margin:0 0 10px;color:var(--muted);font-size:0.9rem;">Asigna cada descripción exacta a su código numérico ICMP oficial:</p>
+            <div class="token-pool">
+              ${unassigned.length ? unassigned.map((it) => `<button type="button" class="chip-item ${selectedUid === it.uid ? 'selected' : ''}" data-uid="${it.uid}">${esc(it.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">Todos asignados. Presiona "Verificar códigos".</span>'}
+            </div>
+            <div class="zones-grid">
+              ${zonesList.map((z) => {
+                const placed = itemsList.filter((it) => placements[it.uid] === z.id);
+                return `<div class="zone-box" data-zone="${esc(z.id)}">
+                  <div class="zone-title mono">${esc(z.label)}</div>
+                  <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">${esc(z.hint)}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                    ${placed.map((it) => `<button type="button" class="chip-item" data-uid="${it.uid}" ${checked ? 'disabled' : ''}>${esc(it.label)} ${checked ? (it.zone === z.id ? '✓' : '✕') : '✕'}</button>`).join('')}
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div id="ic-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="ic-check" class="btn btn-primary" ${unassigned.length > 0 || checked ? 'disabled' : ''}>Verificar códigos</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('.chip-item[data-uid]').forEach((c) => {
+            c.addEventListener('click', (e) => {
+              if (checked) return;
+              ensureStarted();
+              e.stopPropagation();
+              const uid = c.getAttribute('data-uid');
+              if (placements[uid]) { delete placements[uid]; selectedUid = null; }
+              else selectedUid = selectedUid === uid ? null : uid;
+              sfx.click();
+              paint();
+            });
+          });
+          stageBody.querySelectorAll('.zone-box').forEach((box) => {
+            box.addEventListener('click', () => {
+              if (checked || !selectedUid) return;
+              ensureStarted();
+              placements[selectedUid] = box.getAttribute('data-zone');
+              selectedUid = null;
+              sfx.click();
+              paint();
+            });
+          });
+          document.getElementById('ic-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            itemsList.forEach((it) => { if (placements[it.uid] === it.zone) ok++; });
+            scoreAcc += (ok / itemsList.length) * (100 / totalSteps);
+            if (ok === itemsList.length) recordCorrect(`¡Códigos ICMP clasificados al 100%!`);
+            else recordWrong(`Acertaste ${ok}/${itemsList.length} códigos ICMP.`);
+            updateHud(stepIdx + 1, totalSteps, 'Diagnóstico ICMP');
+            paint();
+            document.getElementById('ic-fb').innerHTML = `
+              <div class="feedback-banner ${ok === itemsList.length ? 'ok' : 'bad'}"><strong>Resultado (${ok}/${itemsList.length}):</strong> Códigos verificados.</div>
+              <div class="c2-next-row"><button type="button" id="ic-next" class="btn btn-gold">${esc(nextBtnText)}</button></div>
+            `;
+            document.getElementById('ic-next').addEventListener('click', () => {
+              sfx.click();
+              onDone();
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderCase() {
+        const q = cases[stepIdx - 2];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.evidence ? `<div class="case-evidence">${esc(q.evidence)}</div>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="icq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Código ICMP diagnosticado con precisión.'); }
+            else recordWrong('Repasa la tabla de códigos IPv4 (0-3) e IPv6 (0-4) y TTL/Límite de saltos.');
+            updateHud(stepIdx + 1, totalSteps, 'Diagnóstico ICMP');
+            document.getElementById('icq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="icq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente diagnóstico →' : 'Finalizar Diagnóstico ICMP'}</button></div>
+            `;
+            document.getElementById('icq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Caso ${stepIdx + 1}/${totalSteps}`); renderCase(); }
+              else finishActivity(scoreAcc, 'Dominaste los códigos oficiales ICMPv4 (0-3), ICMPv6 (0-4) y mensajes de TTL / Límite de saltos excedido.');
+            });
+          });
+        });
+      }
+
+      renderCodeClassifier(
+        v4Items,
+        spec.v4Zones || [],
+        `Etapa 1 de ${totalSteps} · ICMPv4 Destino Inalcanzable (Tipo 3 · Códigos 0, 1, 2, 3)`,
+        'Continuar a ICMPv6 (Códigos 0–4) →',
+        () => {
+          stepIdx = 1;
+          emitStep(`ICMPv6 2/${totalSteps}`);
+          renderCodeClassifier(
+            v6Items,
+            spec.v6Zones || [],
+            `Etapa 2 de ${totalSteps} · ICMPv6 Destino Inalcanzable (Tipo 1 · Códigos 0 al 4)`,
+            'Resolver diagnósticos TTL / Límite de Saltos →',
+            () => {
+              stepIdx = 2;
+              emitStep(`Caso 3/${totalSteps}`);
+              renderCase();
+            }
+          );
+        }
+      );
+    };
+
+    // =========================================================================
+    // 43. CURSO 3 M12 · ICMPv6 NEIGHBOR DISCOVERY FLOW (RS/RA, DAD, NS/NA) (`c3_nd_slaac_flow`)
+    // =========================================================================
+    registry.c3_nd_slaac_flow = function runC3NdSlaacFlow(ctx) {
+      const { spec, stageBody, esc, shuffle, normalizeMcq, gradeMcqOption, prevOrder, nextOrder, persistOrder, updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx } = ctx;
+
+      const flows = spec.flows || [];
+      const checks = shuffle((spec.checks || []).map((q, i) => {
+        const qid = `${spec.id}_ndq_${i}`;
+        const norm = normalizeMcq(q, qid, prevOrder.options?.[qid] || null);
+        nextOrder.options[qid] = norm.options.map((o) => o.id);
+        return norm;
+      }), prevOrder.questions || null, (q) => q.qid);
+      nextOrder.questions = checks.map((q) => q.qid);
+      persistOrder();
+
+      const totalSteps = flows.length + checks.length;
+      let stepIdx = 0;
+      let scoreAcc = 0;
+      updateHud(0, totalSteps, 'Flujo ICMPv6 ND');
+      emitStep(`Flujo ND 1/${totalSteps}`);
+
+      function renderFlow() {
+        const fl = flows[stepIdx];
+        const steps = (fl.steps || []).map((s, i) => ({ id: `nf_${stepIdx}_${i}`, idx: i, label: s }));
+        let pool = shuffle(steps, prevOrder.order?.[`nf_${stepIdx}`] || null, (s) => s.id);
+        nextOrder.order[`nf_${stepIdx}`] = pool.map((s) => s.id);
+        persistOrder();
+
+        const placed = [];
+        let checked = false;
+
+        function paint() {
+          stageBody.innerHTML = `
+            <div class="c2-kicker">Flujo ${stepIdx + 1} de ${totalSteps} · ${esc(fl.title)}</div>
+            <div class="nd-flow-stage">
+              <div class="nd-hop-track">
+                ${(fl.nodes || []).map((n) => `<div class="nd-hop-pill mapped"><strong>${esc(n.name)}</strong><br><span class="mono" style="font-size:0.74rem;">${esc(n.addr)}</span></div>`).join('')}
+              </div>
+              <div style="font-size:0.86rem;color:var(--ink);">${esc(fl.summary)}</div>
+            </div>
+            <div class="token-pool">
+              ${pool.length ? pool.map((s) => `<button type="button" class="chip-item" data-npk="${s.id}" ${checked ? 'disabled' : ''}>${esc(s.label)}</button>`).join('') : '<span style="font-size:0.86rem;color:var(--muted);">Secuencia armada. Presiona "Verificar flujo ND".</span>'}
+            </div>
+            <div class="zones-grid" style="grid-template-columns:1fr;">
+              <div class="zone-box" style="min-height:96px;">
+                <div class="zone-title">Orden del Intercambio ICMPv6 (1 → ${steps.length})</div>
+                <div style="display:grid;gap:6px;">
+                  ${placed.length ? placed.map((s, i) => `<button type="button" class="chip-item" data-nrm="${i}" ${checked ? 'disabled' : ''}><strong>${i + 1}.</strong> ${esc(s.label)} ${checked ? (s.idx === i ? '✓' : '✕') : '✕'}</button>`).join('') : '<span style="font-size:0.82rem;color:var(--muted);">Haz clic arriba para construir el flujo...</span>'}
+                </div>
+              </div>
+            </div>
+            <div id="ndf-fb"></div>
+            <div class="c2-next-row">
+              <button type="button" id="ndf-reset" class="btn btn-outline" ${checked ? 'disabled' : ''}>Reiniciar</button>
+              <button type="button" id="ndf-check" class="btn btn-primary" ${pool.length > 0 || checked ? 'disabled' : ''}>Verificar flujo ND</button>
+            </div>
+          `;
+          stageBody.querySelectorAll('[data-npk]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const id = b.getAttribute('data-npk');
+              const item = pool.find((x) => x.id === id);
+              if (item) { pool = pool.filter((x) => x.id !== id); placed.push(item); sfx.click(); paint(); }
+            });
+          });
+          stageBody.querySelectorAll('[data-nrm]').forEach((b) => {
+            b.addEventListener('click', () => {
+              if (checked) return;
+              ensureStarted();
+              const [item] = placed.splice(Number(b.getAttribute('data-nrm')), 1);
+              if (item) { pool.push(item); sfx.click(); paint(); }
+            });
+          });
+          document.getElementById('ndf-reset').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            pool = shuffle(steps, null, (s) => s.id); placed.length = 0; sfx.click(); paint();
+          });
+          document.getElementById('ndf-check').addEventListener('click', () => {
+            if (checked) return;
+            ensureStarted();
+            checked = true;
+            let ok = 0;
+            placed.forEach((s, i) => { if (s.idx === i) ok++; });
+            scoreAcc += (ok / steps.length) * (100 / totalSteps);
+            if (ok === steps.length) recordCorrect(`¡Flujo ${fl.title} simulado con éxito!`);
+            else recordWrong(`Acertaste ${ok}/${steps.length} pasos en ${fl.title}.`);
+            updateHud(stepIdx + 1, totalSteps, 'Flujo ICMPv6 ND');
+            paint();
+            document.getElementById('ndf-fb').innerHTML = `
+              <div class="feedback-banner ${ok === steps.length ? 'ok' : 'bad'}"><strong>Resultado (${ok}/${steps.length}):</strong> ${esc(fl.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="ndf-next" class="btn btn-gold">${stepIdx + 1 < flows.length ? 'Siguiente flujo ND →' : 'Resolver análisis finales →'}</button></div>
+            `;
+            document.getElementById('ndf-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < flows.length) { emitStep(`Flujo ND ${stepIdx + 1}/${totalSteps}`); renderFlow(); }
+              else { emitStep(`Casos ND ${stepIdx + 1}/${totalSteps}`); renderCheck(); }
+            });
+          });
+        }
+        paint();
+      }
+
+      function renderCheck() {
+        const q = checks[stepIdx - flows.length];
+        let done = false;
+        const letters = ['A', 'B', 'C', 'D'];
+        stageBody.innerHTML = `
+          <div class="c2-kicker">Etapa ${stepIdx + 1} de ${totalSteps} · ${esc(q.topic)}</div>
+          ${q.evidence ? `<div class="case-evidence">${esc(q.evidence)}</div>` : ''}
+          <div class="scenario-prompt">${esc(q.prompt)}</div>
+          <div class="options-grid">
+            ${q.options.map((o, i) => `<button type="button" class="option-btn" data-oid="${esc(o.id)}"><span class="option-key">${letters[i]}</span><span>${esc(o.text)}</span></button>`).join('')}
+          </div>
+          <div id="ndq-fb"></div>
+        `;
+        stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (done) return;
+            ensureStarted();
+            done = true;
+            const chosen = btn.getAttribute('data-oid');
+            const { isOk } = gradeMcqOption(q, chosen);
+            stageBody.querySelectorAll('.option-btn').forEach((b) => {
+              const bid = b.getAttribute('data-oid');
+              b.disabled = true;
+              if (bid === q.correctOptionId) b.classList.add('correct');
+              else if (bid === chosen && !isOk) b.classList.add('wrong');
+            });
+            if (isOk) { scoreAcc += 100 / totalSteps; recordCorrect('Análisis Neighbor Discovery correcto.'); }
+            else recordWrong('Recuerda: RA cada 200s para SLAAC con gateway fe80::1, NS con :: para DAD.');
+            updateHud(stepIdx + 1, totalSteps, 'Flujo ICMPv6 ND');
+            document.getElementById('ndq-fb').innerHTML = `
+              <div class="feedback-banner ${isOk ? 'ok' : 'bad'}"><strong>${isOk ? '✓ Correcto:' : '✗ Incorrecto:'}</strong> ${esc(q.explanation)}</div>
+              <div class="c2-next-row"><button type="button" id="ndq-next" class="btn btn-gold">${stepIdx + 1 < totalSteps ? 'Siguiente análisis →' : 'Finalizar Flujo ND'}</button></div>
+            `;
+            document.getElementById('ndq-next').addEventListener('click', () => {
+              sfx.click();
+              stepIdx++;
+              if (stepIdx < totalSteps) { emitStep(`Casos ND ${stepIdx + 1}/${totalSteps}`); renderCheck(); }
+              else finishActivity(scoreAcc, 'Dominaste ICMPv6 Neighbor Discovery: RS/RA (200s SLAAC fe80::1), NS (DAD) y NS→NA (IPv6 a MAC).');
+            });
+          });
+        });
+      }
+
+      renderFlow();
+    };
+
     return registry;
   }
 
   global.ND_C2_ENGINES = registerC2Engines();
 })(window);
-
