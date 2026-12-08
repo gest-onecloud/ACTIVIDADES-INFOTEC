@@ -4070,6 +4070,167 @@ button {
   }
 }
 
+/* =========================================================================
+   CURSO 4 M1–M2 · SEGURIDAD DE TERMINALES WIDGETS
+   ========================================================================= */
+.c4-dossier-card {
+  background: var(--cream);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.c4-dossier-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.c4-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+@media (max-width: 760px) {
+  .c4-two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+.c4-subpanel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.c4-subpanel-title {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--green-deep);
+  margin: 0 0 10px;
+}
+
+.c4-arch-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.9fr) minmax(0, 1.3fr) minmax(0, 1.1fr);
+  gap: 10px;
+  align-items: stretch;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+@media (max-width: 820px) {
+  .c4-arch-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.c4-arch-mech {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--green-deep);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.c4-slot-btn {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1.5px dashed var(--border-strong);
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.c4-slot-btn.filled {
+  border-style: solid;
+  border-color: var(--gold);
+  background: var(--surface);
+}
+
+.c4-slot-btn.active-target {
+  border-style: solid;
+  border-color: var(--green-deep);
+  box-shadow: 0 0 0 2px rgba(20, 83, 45, 0.16);
+}
+
+.c4-slot-btn.ok {
+  border-style: solid;
+  border-color: var(--success);
+  background: var(--success-bg);
+}
+
+.c4-slot-btn.bad {
+  border-style: solid;
+  border-color: var(--error);
+  background: var(--error-bg);
+}
+
+.c4-radar-banner {
+  background: #0B1410;
+  color: #E2E8F0;
+  border: 1px solid rgba(201, 162, 39, 0.5);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.c4-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.c4-radar-stat {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.78rem;
+}
+
+.c4-radar-stat strong {
+  display: block;
+  color: #FDE68A;
+  font-size: 0.74rem;
+  margin-bottom: 2px;
+}
+
+.c4-zones-dense {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.c4-intel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

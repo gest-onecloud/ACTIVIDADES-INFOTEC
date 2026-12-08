@@ -107,6 +107,7 @@
     <script src="/js/data_c1.js"></script>
     <script src="/js/data_c2.js"></script>
     <script src="/js/data_c3.js"></script>
+    <script src="/js/data_c4.js"></script>
     <script src="/js/data_c5.js"></script>
     <script>
       (function () {
@@ -145,6 +146,11 @@
             });
           });
           (window.ND_MODULES_C3 || []).forEach((m) => {
+            m.activities.forEach((a) => {
+              map[a.id] = a.title;
+            });
+          });
+          (window.ND_MODULES_C4 || []).forEach((m) => {
             m.activities.forEach((a) => {
               map[a.id] = a.title;
             });
@@ -224,8 +230,14 @@
             {
               id: 'course_c3',
               title: '🖧 Curso 3 · Dispositivos de Red y Configuración Inicial (M1–M12 · 36 actividades)',
-              defaultOpen: true,
+              defaultOpen: false,
               modules: window.ND_MODULES_C3 || [],
+            },
+            {
+              id: 'course_c4',
+              title: '🛡️ Curso 4 · Seguridad de Terminales (M1–M2 · 7 actividades)',
+              defaultOpen: true,
+              modules: window.ND_MODULES_C4 || [],
             },
             {
               id: 'course_c5',

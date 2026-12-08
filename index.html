@@ -619,17 +619,45 @@
           },
 
           // -------------------------------------------------------------------
-          // CURSO 4 (Próximamente - visible sin huecos en la ruta de 6 cursos)
+          // CURSO 4 · SEGURIDAD DE TERMINALES (ACTIVO · Módulos 1 y 2 · 7 Actividades)
           // -------------------------------------------------------------------
           {
             id: 'c4',
             num: 4,
             title: 'Curso 4 · Seguridad de Terminales',
             shortName: 'Seguridad Terminales',
-            desc: 'Próximamente (Módulos en preparación): protección de terminales Windows y Linux, antimalware, cifrado de disco, hardening y políticas locales.',
-            status: 'soon',
-            basePath: 'curso4/',
-            modules: [],
+            desc: 'Módulos 1 y 2 activos (7 actividades): amenazas y dominios, ingeniería social (@Apollo), malware y ataques web, radar móvil/Wi-Fi, riesgo, actores/DLP e IOC vs. IOA.',
+            status: 'active',
+            basePath: '',
+            modules: [
+              {
+                id: 'c4_m1',
+                title: 'Módulo 1 · Amenazas, vulnerabilidades y ataques a la ciberseguridad',
+                img: 'img/c4_m1.png',
+                emoji: '🛡️',
+                sub: 'Dominios y amenazas, ingeniería social (@Apollo), malware/ataques web y radar móvil e inalámbrico',
+                status: 'active',
+                acts: [
+                  { id: 'c4_m1_dominios', url: 'actividad.html?id=c4_m1_dominios', tag: 'Clasificador', name: 'Clasificador de Dominios y Amenazas', desc: 'Asigna 8 escenarios (acceso físico, nube, USB, error de firewall, sabotaje, disco, luz, desastre) a su dominio.', time: '5 min' },
+                  { id: 'c4_m1_ingenieria', url: 'actividad.html?id=c4_m1_ingenieria', tag: 'Simulador', name: 'Simulador de Ingeniería Social (@Apollo)', desc: 'Inspecciona 6 casos (@Apollo), detecta la táctica psicológica y elige la defensa física o de proceso.', time: '6 min' },
+                  { id: 'c4_m1_malware_web', url: 'actividad.html?id=c4_m1_malware_web', tag: 'Arquitecto', name: 'Arquitecto de Malware y Ataques Web', desc: 'Enlaza virus, gusano, troyano, bomba lógica, ransomware, keylogger, XSS, inyección y buffer overflow.', time: '6 min' },
+                  { id: 'c4_m1_movil_wifi', url: 'actividad.html?id=c4_m1_movil_wifi', tag: 'Radar', name: 'Radar Móvil e Inalámbrico', desc: 'Diagnostica 5 incidentes (grayware, smishing, bluejacking/bluesnarfing, Evil Twin y WEP vs. WPA2).', time: '5 min' },
+                ],
+              },
+              {
+                id: 'c4_m2',
+                title: 'Módulo 2 · Protección de Redes',
+                img: 'img/c4_m2.png',
+                emoji: '🔐',
+                sub: 'Matriz de riesgo corporativo, perfilador de actores/fuga de datos e inteligencia IOC vs. IOA',
+                status: 'active',
+                acts: [
+                  { id: 'c4_m2_riesgo', url: 'actividad.html?id=c4_m2_riesgo', tag: 'Matriz', name: 'Matriz de Riesgo Corporativo', desc: 'Empareja conceptos de riesgo y asigna Aceptación, Evasión, Reducción o Transferencia a 4 casos.', time: '5 min' },
+                  { id: 'c4_m2_actores_fuga', url: 'actividad.html?id=c4_m2_actores_fuga', tag: 'Perfilador', name: 'Perfilador de Actores y Fuga de Datos', desc: 'Clasifica 6 perfiles/sombreros y conecta 5 vectores de pérdida de datos con su control DLP.', time: '6 min' },
+                  { id: 'c4_m2_ioc_ioa', url: 'actividad.html?id=c4_m2_ioc_ioa', tag: 'Consola SOC', name: 'Consola de Inteligencia (IOC vs. IOA)', desc: 'Distingue 8 indicadores reactivos vs. proactivos e identifica el rol de CISA AIS, Cisco Talos y PSIRT.', time: '6 min' },
+                ],
+              },
+            ],
           },
 
           // -------------------------------------------------------------------
