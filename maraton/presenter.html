@@ -328,7 +328,7 @@
         </button>
         <button type="button" class="motive-opt" id="setupMotiveCurso6" data-setup-motive="curso6" onclick="setSetupMotive('curso6')">
           <strong>🛡️ Curso 6 · Amenazas</strong>
-          <span id="setupCntCurso6">54 fichas · Módulos 1–6</span>
+          <span id="setupCntCurso6">60 fichas · Módulos 1–6</span>
         </button>
       </div>
       <div class="motive-note" id="setupMotiveDesc">500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.</div>
@@ -448,7 +448,7 @@ const FALLBACK_CARDS = [
   {id:'fb_03',q:"¿Qué significa el candado HTTPS en la barra del navegador?",opts:["Que el sitio no tiene virus","Que la comunicación viaja cifrada","Que es una página del gobierno","Que no usa cookies"],correct:1,why:"HTTPS cifra el tráfico entre tu dispositivo y el servidor para evitar interceptación, aunque un sitio malicioso también puede tener HTTPS.",mod:"Criptografía Web",cat:"Criptografía Web",diff:"Básica"}
 ];
 
-function normMotive(m){ return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
+function normMotive(m){ if (m === 'c6') return 'curso6'; return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
 let room = localStorage.getItem('maraton_presenter_room') || '';
 let tutorKey = '';
 let tutorConfigured = false;
@@ -533,7 +533,7 @@ function getMotiveMeta(m){
     curso2: { id:'curso2', label:'🌐 Curso 2: Conceptos básicos de redes', badge:'🌐 Curso 2', desc:'60 reactivos oficiales (C2_001–C2_060) de los Módulos 1 al 17: OSI/TCP-IP, IPv4/IPv6, Ethernet, ARP, VLANs, ICMP y diagnóstico.' },
     curso3: { id:'curso3', label:'🖧 Curso 3: Dispositivos de Red y Configuración Inicial', badge:'🖧 Curso 3', desc:'60 reactivos oficiales (C3_001–C3_060) de los Módulos 1 al 12: diseño jerárquico, nube, binario/hex, Ethernet, IPv4/IPv6, ARP, DNS/DHCP, TCP/UDP, Cisco IOS CLI e ICMP.' },
     curso5: { id:'curso5', label:'🧱 Curso 5: Defensa de la Red', badge:'🧱 Curso 5', desc:'44 reactivos de los Módulos 1 al 11: monitoreo, ACLs, firewalls, IPS, endpoints, PKI, Wi-Fi, nube y hardening.' },
-    curso6: { id:'curso6', label:'🛡️ Clase del Curso 6', badge:'🛡️ Curso 6', desc:'54 reactivos de los Módulos 1 al 6: gobernanza, CLI/pentest, CTI, CVSS, riesgos y forense.' }
+    curso6: { id:'curso6', label:'🛡️ Curso 6: Administración de Amenazas Cibernéticas', badge:'🛡️ Curso 6', desc:'60 reactivos oficiales (C6_001–C6_060) de los Módulos 1 al 6: gobernanza, CLI/pentest, CTI, CVSS/SCAP, riesgos y forense.' }
   };
   return (window.MARATON_MOTIVES && window.MARATON_MOTIVES[key]) || def[key];
 }

@@ -163,7 +163,7 @@
       </button>
       <button type="button" class="motive-btn" id="mBtnCurso6" data-motive="curso6" onclick="selectMotive('curso6')">
         <strong>🛡️ Curso 6</strong>
-        <span id="mCntCurso6">Módulos 1–6 · 54 fichas</span>
+        <span id="mCntCurso6">Módulos 1–6 · 60 fichas</span>
       </button>
     </div>
     <div class="motive-desc" id="motiveDesc">500 reactivos intensivos de CyberOps, SOC, nube, forense y AppSec para el examen final.</div>
@@ -200,7 +200,7 @@
 <script src="cards.js"></script>
 <script>
 const qs = new URLSearchParams(location.search);
-function normMotive(m){ return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
+function normMotive(m){ if (m === 'c6') return 'curso6'; return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp'; }
 let selectedMotive = normMotive(qs.get('motive'));
 
 function selectMotive(m){

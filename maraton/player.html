@@ -233,7 +233,7 @@
           <option value="curso3">🖧 Curso 3 · Dispositivos de Red y Configuración Inicial (60 fichas)</option>
           <option value="curso4" disabled>🛡️ Curso 4 · Seguridad de Terminales (Próximamente)</option>
           <option value="curso5">🧱 Curso 5 · Defensa de la Red (44 fichas)</option>
-          <option value="curso6">🛡️ Curso 6 · Amenazas Cibernéticas (54 fichas)</option>
+          <option value="curso6">🛡️ Curso 6 · Amenazas Cibernéticas (60 fichas)</option>
         </select>
         <button type="button" class="btn-practice" onclick="startPracticeMode()">▶️ Iniciar Práctica Individual</button>
       </div>
@@ -826,6 +826,7 @@ async function exitGame(){
 
 // ===== MODO PRÁCTICA INDIVIDUAL (READING -> ANSWERING -> REVEAL) =====
 function normPracticeMotive(m){
+  if (m === 'c6') return 'curso6';
   return (m === 'curso1' || m === 'curso2' || m === 'curso3' || m === 'curso5' || m === 'curso6') ? m : 'bootcamp';
 }
 
@@ -840,7 +841,7 @@ function getPlayerMotiveLabel(m){
     curso2: '🌐 Curso 2: Conceptos básicos de redes',
     curso3: '🖧 Curso 3: Dispositivos de Red y Configuración Inicial',
     curso5: '🧱 Curso 5: Defensa de la Red',
-    curso6: '🛡️ Clase del Curso 6'
+    curso6: '🛡️ Curso 6: Administración de Amenazas Cibernéticas'
   };
   return labels[key] || labels.bootcamp;
 }
