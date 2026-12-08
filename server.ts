@@ -1579,6 +1579,15 @@ async function startServer() {
     });
   });
 
+  app.use((req, _res, next) => {
+    if (req.path === '/actividades' || req.path === '/actividades/') {
+      const qIdx = req.url.indexOf('?');
+      const qs = qIdx >= 0 ? req.url.slice(qIdx) : '';
+      req.url = `/actividades.html${qs}`;
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },

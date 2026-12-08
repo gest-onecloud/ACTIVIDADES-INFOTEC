@@ -1087,7 +1087,7 @@
     if (!spec) {
       const mount = document.getElementById('engine-root');
       if (mount) {
-        mount.innerHTML = `<div class="card engine-card"><div class="alert alert-error">Actividad no encontrada: ${esc(activityId)}</div><a href="/index.html" class="btn btn-primary">Volver al catálogo</a></div>`;
+        mount.innerHTML = `<div class="card engine-card"><div class="alert alert-error">Actividad no encontrada: ${esc(activityId)}</div><a href="/actividades.html" class="btn btn-primary">← Actividades</a></div>`;
       }
       return;
     }

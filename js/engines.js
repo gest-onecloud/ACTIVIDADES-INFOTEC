@@ -143,7 +143,7 @@
           <div id="theme-switcher-runner"></div>
           <button type="button" id="btn-sfx-toggle" class="btn btn-ghost btn-sm"></button>
           <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
-          <a href="/index.html" class="btn btn-gold btn-sm">Catálogo</a>
+          <a href="/actividades.html" class="btn btn-gold btn-sm">← Actividades</a>
         </div>
       </div>
 
@@ -279,7 +279,7 @@
             <button type="button" id="btn-submit-score" class="btn btn-gold">Enviar puntaje al tablero</button>
             <button type="button" id="btn-retry-act" class="btn btn-outline">Reintentar</button>
             <a href="/tablero.html" class="btn btn-primary">Ver Tablero en vivo</a>
-            <a href="/index.html" class="btn btn-outline">Volver al catálogo</a>
+            <a href="/actividades.html" class="btn btn-outline">← Actividades</a>
           </div>
         </div>
       `;

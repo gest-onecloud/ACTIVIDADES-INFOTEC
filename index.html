@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hub Maestro · Ruta de Ciberseguridad (Cursos 1–6 + Maratón)</title>
-    <meta name="description" content="Portal Principal (Hub Maestro) INFOTEC 2026 / Cisco NetAcad: 6 cursos completos de ciberseguridad, actividades interactivas y Gran Maratón en vivo." />
-    <meta property="og:title" content="Hub Maestro · Ruta de Ciberseguridad INFOTEC 2026" />
+    <title>Hub Maestro · Ruta Ciberseguridad INFOTEC 2026</title>
+    <meta name="description" content="Plataforma institucional INFOTEC 2026 / Cisco Networking Academy: descripción, objetivos, mapa de los 6 cursos y acceso a las actividades prácticas y Gran Maratón." />
+    <meta property="og:title" content="Hub Maestro · Ruta Ciberseguridad INFOTEC 2026" />
     <meta property="og:description" content="Accede a los 6 cursos de Cisco NetAcad, el Gran Maratón de Ciberseguridad y el Tablero en vivo." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -13,90 +13,293 @@
     <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
-    <div class="emblem-bar">
-      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> RUTA DE ESPECIALIZACIÓN EN CIBERSEGURIDAD
-    </div>
+    <header class="landing-topbar">
+      <div class="landing-topbar-inner">
+        <a href="/index.html" class="landing-brand">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 2l8 4v6c0 5.2-3.5 9.6-8 10.8C7.5 21.6 4 17.2 4 12V6l8-4z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <span>INFOTEC 2026 · Cisco Networking Academy</span>
+        </a>
 
-    <main class="page-wrap">
-      <header class="hero-header">
-        <div class="brand-lockup">
-          <div class="brand-shield" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 2l8 4v6c0 5.2-3.5 9.6-8 10.8C7.5 21.6 4 17.2 4 12V6l8-4z"/>
-              <path d="M9 12l2 2 4-4"/>
-            </svg>
+        <nav class="landing-nav" aria-label="Secciones de portada">
+          <a href="#descripcion">Descripción</a>
+          <a href="#objetivos">Objetivos</a>
+          <a href="#ruta">Ruta de 6 Cursos</a>
+        </nav>
+
+        <div class="landing-topbar-cta">
+          <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="landing-main">
+      <!-- HERO: Izquierda (Propuesta institucional) / Derecha (Acceso o Sesión Activa) -->
+      <section class="landing-hero" aria-label="Presentación y acceso a la plataforma">
+        <div class="landing-hero-copy">
+          <div class="landing-kicker">
+            CISCO NETACAD<span class="sep" aria-hidden="true">·</span>INFOTEC 2026<span class="sep" aria-hidden="true">·</span>ANALISTA JUNIOR EN CIBERSEGURIDAD
           </div>
+          <h1 class="landing-h1">Hub Maestro · Ruta Ciberseguridad INFOTEC 2026</h1>
+          <p class="landing-lead">
+            Entorno práctico de entrenamiento técnico para dominar la ruta oficial de Cisco Networking Academy. Integra simuladores de red, consolas CLI, calculadoras CVSS/riesgo, minijuegos en Canvas, el Gran Maratón de 2 fases y un Tablero Olímpico en tiempo real.
+          </p>
+          <div class="landing-metrics tabular-nums">
+            <div>
+              <div class="landing-metric-val">6 Cursos</div>
+              <div class="landing-metric-lbl">Ruta oficial Cisco NetAcad</div>
+            </div>
+            <div>
+              <div class="landing-metric-val">198 Actividades</div>
+              <div class="landing-metric-lbl">Práctica interactiva y gamificada</div>
+            </div>
+            <div>
+              <div class="landing-metric-val">Tiempo Real</div>
+              <div class="landing-metric-lbl">Tablero CDMX y Maratón en vivo</div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="card landing-auth-card" aria-label="Acceso de participantes">
+          <!-- Vista sin sesión -->
+          <div id="auth-guest-view" hidden>
+            <div class="landing-auth-head">
+              <h2 class="landing-auth-title">Acceso de Participantes</h2>
+              <p class="landing-auth-sub">Ingresa con tu cuenta o regístrate para abrir tus actividades.</p>
+            </div>
+
+            <div class="auth-tabs" role="tablist">
+              <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true">Iniciar sesión</button>
+              <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false">Registrarme</button>
+            </div>
+
+            <div id="auth-msg" aria-live="polite"></div>
+
+            <form id="auth-form" novalidate>
+              <div class="form-field">
+                <label for="inp-alias">Alias de participante</label>
+                <input type="text" id="inp-alias" class="form-input" placeholder="Ej. CyberAna_26" minlength="3" maxlength="32" required autocomplete="username" />
+                <p class="form-hint">Mínimo 3 caracteres. Se mostrará en el podio, Maratón y tablero en vivo.</p>
+              </div>
+              <div class="form-field">
+                <label for="inp-email">Correo electrónico institucional o personal</label>
+                <input type="email" id="inp-email" class="form-input" placeholder="nombre@infotec.mx" maxlength="120" required autocomplete="email" />
+              </div>
+              <button type="submit" id="btn-auth-submit" class="btn btn-primary" style="width:100%;margin-top:6px;">
+                Iniciar sesión
+              </button>
+            </form>
+
+            <p class="landing-auth-note">
+              Protección de datos: tu correo viaja cifrado con RSA-2048 y nunca se guarda en localStorage.
+            </p>
+          </div>
+
+          <!-- Vista con sesión activa -->
+          <div id="auth-active-view" class="landing-welcome-box" hidden>
+            <div>
+              <div class="landing-session-kicker">Sesión verificada</div>
+              <h2 class="landing-session-title">Sesión activa como <span id="active-alias">Participante</span></h2>
+            </div>
+
+            <div class="landing-session-stats tabular-nums">
+              <span>Avance guardado localmente</span>
+              <strong id="active-local-summary">0 actividades · 0 pts</strong>
+            </div>
+
+            <a href="/actividades.html" class="btn btn-primary" style="width:100%;" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
+              🚀 Ir a mis Actividades
+            </a>
+            <button type="button" id="btn-cover-logout" class="btn btn-outline" style="width:100%;">
+              Cambiar cuenta / Cerrar sesión
+            </button>
+          </div>
+        </aside>
+      </section>
+
+      <!-- SECCIÓN 1: ¿Qué es la plataforma? -->
+      <section id="descripcion" class="landing-section">
+        <div class="landing-section-head">
+          <div class="landing-section-eyebrow">Descripción de la plataforma</div>
+          <h2 class="landing-section-title">¿Qué es la plataforma?</h2>
+          <p class="landing-section-desc">
+            Un ecosistema diseñado para transformar el temario teórico de la ruta Cisco Networking Academy en entrenamiento práctico medible.
+          </p>
+        </div>
+
+        <div class="landing-grid-3">
+          <article class="card landing-feature-card">
+            <div class="landing-card-num tabular-nums">01</div>
+            <h3 class="landing-card-title">Aprendizaje Activo y Original</h3>
+            <p class="landing-card-body">
+              Más de cien actividades prácticas que incluyen simuladores de red, consolas CLI, calculadoras CVSS y de riesgo, constructores interactivos y minijuegos en Canvas.
+            </p>
+          </article>
+
+          <article class="card landing-feature-card">
+            <div class="landing-card-num tabular-nums">02</div>
+            <h3 class="landing-card-title">Evaluación en Vivo</h3>
+            <p class="landing-card-body">
+              Tablero Olímpico en tiempo real sincronizado con la hora de la Ciudad de México y el <strong>Gran Maratón de Ciberseguridad</strong> en 2 fases dirigido por el tutor.
+            </p>
+          </article>
+
+          <article class="card landing-feature-card">
+            <div class="landing-card-num tabular-nums">03</div>
+            <h3 class="landing-card-title">Seguridad desde el Diseño</h3>
+            <p class="landing-card-body">
+              Aleatorización dinámica Fisher-Yates en cada intento, control de sesión única en salas en vivo y protección de datos personales sin almacenar correos en el navegador.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 2: Objetivos de la Plataforma -->
+      <section id="objetivos" class="landing-section">
+        <div class="landing-section-head">
+          <div class="landing-section-eyebrow">Propósito formativo</div>
+          <h2 class="landing-section-title">Objetivos de la Plataforma</h2>
+        </div>
+
+        <article class="card landing-obj-general">
+          <div class="landing-card-num">Objetivo General</div>
+          <p class="landing-obj-general-text">
+            Consolidar las competencias prácticas, técnicas y analíticas de estudiantes y jóvenes profesionales (18 a 30 años) a lo largo de los 6 cursos de Cisco Networking Academy mediante práctica gamificada y retroalimentación inmediata.
+          </p>
+        </article>
+
+        <div class="landing-grid-2">
+          <article class="card landing-obj-card">
+            <div class="landing-obj-idx tabular-nums">01</div>
+            <p class="landing-obj-text">
+              Transformar el vocabulario técnico y comandos clave de cada módulo en retos interactivos sin memorización mecánica.
+            </p>
+          </article>
+
+          <article class="card landing-obj-card">
+            <div class="landing-obj-idx tabular-nums">02</div>
+            <p class="landing-obj-text">
+              Desarrollar criterio operativo real ante topologías de red, vulnerabilidades, riesgos e incidentes de seguridad.
+            </p>
+          </article>
+
+          <article class="card landing-obj-card">
+            <div class="landing-obj-idx tabular-nums">03</div>
+            <p class="landing-obj-text">
+              Impulsar la participación síncrona en aula o bootcamp mediante dinámicas competitivas en vivo.
+            </p>
+          </article>
+
+          <article class="card landing-obj-card">
+            <div class="landing-obj-idx tabular-nums">04</div>
+            <p class="landing-obj-text">
+              Brindar trazabilidad objetiva del avance individual y grupal por curso, módulo y actividad.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- SECCIÓN 3: Mapa de la Ruta (Vista previa informativa, no interactiva) -->
+      <section id="ruta" class="landing-section">
+        <div class="landing-section-head">
+          <div class="landing-section-eyebrow">Vista previa del programa</div>
+          <h2 class="landing-section-title">Mapa de la Ruta · 6 Cursos y Maratón</h2>
+          <p class="landing-section-desc">
+            Recorrido curricular oficial completo. Inicia sesión arriba para ingresar al Hub de Actividades y comenzar cualquier módulo activo.
+          </p>
+        </div>
+
+        <div class="route-preview-grid">
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>5 módulos · 17 actividades</span>
+            </div>
+            <h3 class="route-preview-title">1. Introducción a la Ciberseguridad</h3>
+            <p class="route-preview-desc">Cubo McCumber, malware, privacidad NIST SP 800-63B, defensa organizacional y trayectoria CyberSeek.</p>
+          </article>
+
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>17 módulos · 51 actividades</span>
+            </div>
+            <h3 class="route-preview-title">2. Conceptos básicos de redes</h3>
+            <p class="route-preview-desc">Bits/ASCII, Switch MAC Rush Arcade, IPv4/IPv6, DHCP, NAT, ARP, enrutamiento, TCP/UDP, URI y CLI.</p>
+          </article>
+
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>12 módulos · 36 actividades</span>
+            </div>
+            <h3 class="route-preview-title">3. Dispositivos de Red y Configuración Inicial</h3>
+            <p class="route-preview-desc">Diseño jerárquico, nube y virtualización, binario/hex, Ethernet, IPv4/IPv6, DNS/DHCP, Cisco IOS CLI e ICMP.</p>
+          </article>
+
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>10 módulos · 37 actividades</span>
+            </div>
+            <h3 class="route-preview-title">4. Seguridad de Terminales</h3>
+            <p class="route-preview-desc">Amenazas, IP/ICMP/TCP, WLAN 802.11, firewalls/ZPF/ACLs, arquitectura Windows y Linux, hardening y sandboxing.</p>
+          </article>
+
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>11 módulos · 36 actividades</span>
+            </div>
+            <h3 class="route-preview-title">5. Defensa de la Red</h3>
+            <p class="route-preview-desc">ACLs wildcard, firewalls perimetrales, IPS, nube, criptografía PKI, VPN IPsec, NAC/802.1X, SIEM y triaje SOC.</p>
+          </article>
+
+          <article class="card route-preview-card">
+            <div class="route-preview-meta tabular-nums">
+              <span class="route-status-active">Activo</span>
+              <span aria-hidden="true">·</span>
+              <span>6 módulos · 21 actividades</span>
+            </div>
+            <h3 class="route-preview-title">6. Administración de Amenazas Cibernéticas</h3>
+            <p class="route-preview-desc">Gobernanza y leyes, pruebas de red/SOC Defender 2.0, CTI STIX/TAXII, CVSS v3.1, riesgos ALE y forense digital.</p>
+          </article>
+        </div>
+
+        <div class="route-maraton-note">
           <div>
-            <h1 class="hero-title">Hub Maestro · Ruta Ciberseguridad</h1>
-            <p class="hero-sub">6 Cursos Cisco NetAcad + Gran Maratón Integrador en Tiempo Real</p>
+            <h3>🏁 Gran Maratón Integrador de Ciberseguridad</h3>
+            <p>
+              Competencia síncrona de 2 fases (Lectura y Respuesta) dirigida por el tutor o en práctica individual. Mazos activos: Bootcamp (500 reactivos) y Cursos 1, 2, 3, 5 y 6 (mazo de Curso 4 en preparación).
+            </p>
           </div>
+          <div class="route-maraton-meta">Activo en vivo · Cursos 1–6</div>
         </div>
-        <div class="header-actions">
-          <div id="theme-switcher-top"></div>
-          <button type="button" id="btn-audio-top" class="btn btn-ghost btn-sm"></button>
-          <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
-        </div>
-      </header>
-
-      <!-- Tarjeta de Registro / Inicio de Sesión (compatible con save_score.php y ND.STORAGE_KEY) -->
-      <section id="auth-section" class="card auth-panel" hidden>
-        <div class="auth-tabs" role="tablist">
-          <button type="button" id="tab-register" class="auth-tab active" role="tab" aria-selected="true">Registrarme</button>
-          <button type="button" id="tab-login" class="auth-tab" role="tab" aria-selected="false">Ya tengo cuenta</button>
-        </div>
-
-        <div id="auth-msg"></div>
-
-        <form id="auth-form" novalidate>
-          <div class="form-field">
-            <label for="inp-alias">Alias de participante</label>
-            <input type="text" id="inp-alias" class="form-input" placeholder="Ej. CyberAna_26" minlength="3" maxlength="32" required autocomplete="username" />
-            <p class="form-hint">Mínimo 3 caracteres. Se mostrará en el podio, Maratón y tablero en vivo.</p>
-          </div>
-          <div class="form-field">
-            <label for="inp-email">Correo electrónico institucional o personal</label>
-            <input type="email" id="inp-email" class="form-input" placeholder="nombre@infotec.mx" maxlength="120" required autocomplete="email" />
-          </div>
-          <button type="submit" id="btn-auth-submit" class="btn btn-primary" style="width:100%;margin-top:6px;">
-            Crear cuenta y comenzar
-          </button>
-        </form>
-      </section>
-
-      <!-- Barra de Usuario Logueado (#userBar) -->
-      <section id="userBar" class="user-bar" hidden>
-        <div class="user-bar-info">
-          <div class="user-bar-top">
-            <span class="user-alias" id="ub-alias">Participante</span>
-            <span class="live-pill" id="ub-live-pill">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span id="ub-live-text" class="tabular-nums">En vivo · 0 activos · 0 hoy</span>
-            </span>
-            <span class="user-progress-text tabular-nums" id="ub-progress">0/0 completadas · 0 pts</span>
-          </div>
-          <div class="gold-progress-track" aria-label="Progreso global acumulado">
-            <div class="gold-progress-fill" id="ub-bar"></div>
-          </div>
-        </div>
-        <div class="user-bar-actions">
-          <button type="button" id="btn-audio-bar" class="btn btn-ghost btn-sm"></button>
-          <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
-          <button type="button" id="btn-logout" class="btn btn-danger-outline btn-sm">Cerrar sesión</button>
-        </div>
-      </section>
-
-      <!-- Sección Destacada: Juego de Maratón (visible al cargar el portal) -->
-      <section id="maratonHero" aria-label="Gran Maratón de Ciberseguridad"></section>
-
-      <!-- Selector de los 6 Cursos + Buscador + Catálogo Modular -->
-      <section id="hubContent">
-        <div class="courses-nav-section">
-          <div id="coursesTabs" class="courses-grid" role="tablist" aria-label="Selector de cursos 1 al 6"></div>
-          <div id="activeCourseBanner" class="course-banner"></div>
-        </div>
-        <div id="catalog-section" class="catalog-grid"></div>
       </section>
     </main>
+
+    <footer class="landing-footer">
+      <div class="landing-footer-inner">
+        <div>
+          <strong>INFOTEC 2026 · Cisco Networking Academy</strong> · Ruta de Especialización en Ciberseguridad
+        </div>
+        <div class="landing-footer-links">
+          <a href="#descripcion">Descripción</a>
+          <a href="#objetivos">Objetivos</a>
+          <a href="#ruta">Ruta de 6 Cursos</a>
+          <a href="/tablero.html">Tablero en vivo</a>
+          <div id="theme-switcher-landing"></div>
+          <button type="button" id="btn-audio-landing" class="btn btn-ghost btn-sm"></button>
+        </div>
+      </div>
+    </footer>
 
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js"></script>
@@ -105,1081 +308,62 @@
         'use strict';
         const esc = ND.esc;
 
-        // =====================================================================
-        // 1. CONFIGURACIÓN DEL GRAN MARATÓN DE CIBERSEGURIDAD
-        //    Edita aquí título, ruta (url), tiempo o estado (enabled: true/false)
-        // =====================================================================
-        const MARATON_CONFIG = {
-          id: 'maraton_ciber',
-          title: '🏁 Gran Maratón de Ciberseguridad',
-          subtitle: 'Competencia Integradora en Vivo · Cursos 1 al 6',
-          desc: 'Pon a prueba tus reflejos y conocimientos de toda la ruta Cisco NetAcad en salas en tiempo real. Responde rápido, acumula rachas y cruza la meta antes que nadie.',
-          url: 'maraton/index.html', // Cambia a 'maraton.html' si usas archivo en raíz
-          time: '10–15 min',
-          enabled: true,
-        };
-
-        // =====================================================================
-        // 2. ARREGLO MAESTRO DECLARATIVO DE LOS 6 CURSOS (COURSES)
-        //    - Para activar un curso o módulo cambia status: 'soon' -> 'active'
-        //    - 'basePath' se antepone automáticamente a las URLs relativas de cada
-        //      actividad (ej. 'curso5/' + 'm1_act1.html' = 'curso5/m1_act1.html').
-        //      Si una URL ya empieza con '/' o 'http', se respeta tal cual.
-        //    - Para mini-apps independientes (ej. Curso 6 Módulo 1), puedes usar
-        //      appUrl: 'curso6/m1/index.html' y/o listar sus actividades en acts.
-        // =====================================================================
-        const COURSES = [
-          // -------------------------------------------------------------------
-          // CURSO 1 (Slot listo para activar)
-          // -------------------------------------------------------------------
-          {
-            id: 'c1',
-            num: 1,
-            title: 'Curso 1 · Introducción a la Ciberseguridad',
-            shortName: 'Intro Ciberseguridad',
-            desc: 'Módulos 1 al 5 completos (17 actividades): Cubo McCumber, malware, privacidad NIST, defensa organizacional y trayectoria CyberSeek.',
-            status: 'active',
-            basePath: '',
-            modules: [
-              {
-                id: 'c1_m1',
-                title: 'Módulo 1 · Introducción a la Ciberseguridad',
-                img: 'img/c1_m1.png',
-                emoji: '🧊',
-                sub: 'Cubo McCumber, valor de los datos, tipos de sombreros, brechas reales y Stuxnet',
-                status: 'active',
-                acts: [
-                  { id: 'c1_m1_mccumber', url: 'actividad.html?id=c1_m1_mccumber', tag: 'Cubo 3D', name: 'Arquitecto del Cubo McCumber', desc: 'Configura las 3 dimensiones del Cubo McCumber en 6 casos prácticos.', time: '5 min' },
-                  { id: 'c1_m1_datos', url: 'actividad.html?id=c1_m1_datos', tag: 'Radar', name: '¿Quién Quiere tus Datos?', desc: 'Evalúa el valor de datos personales, médicos, IoT y propiedad intelectual.', time: '4 min' },
-                  { id: 'c1_m1_sombreros', url: 'actividad.html?id=c1_m1_sombreros', tag: 'Perfiles', name: '¿De Qué Color es mi Sombrero?', desc: 'Distingue sombreros blanco, gris y negro, hacktivistas, APTs e insiders.', time: '4 min' },
-                  { id: 'c1_m1_stuxnet', url: 'actividad.html?id=c1_m1_stuxnet', tag: 'Misión', name: 'Brechas Reales y Guerra Cibernética', desc: 'Analiza Stuxnet, brechas IT/OT y ciberguerra en 5 expedientes.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c1_m2',
-                title: 'Módulo 2 · Ataques, Conceptos y Técnicas',
-                img: 'img/c1_m2.png',
-                emoji: '🦠',
-                sub: 'Síntomas de malware, craqueo de contraseñas, Spectre, SynFUL Knock, botnets y criptojacking',
-                status: 'active',
-                acts: [
-                  { id: 'c1_m2_clinica', url: 'actividad.html?id=c1_m2_clinica', tag: 'Diagnóstico', name: 'Clínica de Síntomas de Malware', desc: 'Diagnostica gusanos, troyanos, ransomware, rootkits, scareware y baiting.', time: '5 min' },
-                  { id: 'c1_m2_crack', url: 'actividad.html?id=c1_m2_crack', tag: 'Laboratorio', name: 'Ataques de Contraseña y Craqueo', desc: 'Diferencia password spraying, diccionario, rainbow tables y credential stuffing.', time: '5 min' },
-                  { id: 'c1_m2_hwsw', url: 'actividad.html?id=c1_m2_hwsw', tag: 'Radar', name: 'Vulnerabilidades HW vs SW (Spectre & SynFUL)', desc: 'Clasifica Spectre, Meltdown, Rowhammer, SynFUL Knock y buffer overflow.', time: '5 min' },
-                  { id: 'c1_m2_botnet', url: 'actividad.html?id=c1_m2_botnet', tag: 'Defensa', name: 'Botnet & Criptojacking Defense', desc: 'Relaciona bots, servidores C2, DDoS, SEO poisoning, DNS sinkhole y defensas.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c1_m3',
-                title: 'Módulo 3 · Protegiendo sus Datos y su Privacidad',
-                img: 'img/c1_m3.png',
-                emoji: '🔐',
-                sub: 'Validación NIST SP 800-63B, phishing, OAuth, términos de servicio, EFS, respaldos y borrado',
-                status: 'active',
-                acts: [
-                  { id: 'c1_m3_nist', url: 'actividad.html?id=c1_m3_nist', tag: 'Validador', name: 'Forja de Contraseñas NIST', desc: 'Forja frases robustas en el validador en vivo y resuelve criterios NIST.', time: '5 min' },
-                  { id: 'c1_m3_lupa', url: 'actividad.html?id=c1_m3_lupa', tag: 'Inspector', name: 'Lupa: Phishing, OAuth y Términos', desc: 'Detecta URLs engañosas, permisos OAuth abusivos, smishing y cláusulas ToS.', time: '5 min' },
-                  { id: 'c1_m3_custodia', url: 'actividad.html?id=c1_m3_custodia', tag: 'Flujo', name: 'EFS, Respaldos y Borrado Seguro', desc: 'Clasifica cifrado EFS/BitLocker, regla 3-2-1 y destrucción segura NIST.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c1_m4',
-                title: 'Módulo 4 · Protegiendo a la Organización',
-                img: 'img/c1_m4.png',
-                emoji: '🏢',
-                sub: 'Firewalls, IDS/IPS, honeypots, pentest de 5 pasos, NetFlow, DLP, Cisco CSIRT y riesgos',
-                status: 'active',
-                acts: [
-                  { id: 'c1_m4_topologia', url: 'actividad.html?id=c1_m4_topologia', tag: 'Topología', name: 'Mapa de Firewalls, IDS/IPS y Honeypot', desc: 'Ubica NGFW, DMZ, IDS pasivo, IPS en línea, honeypots y 802.1X en la red.', time: '5 min' },
-                  { id: 'c1_m4_pentest', url: 'actividad.html?id=c1_m4_pentest', tag: 'Secuencia', name: 'Pentest 5 Pasos, NetFlow y DLP', desc: 'Ordena las 5 fases del pentesting y clasifica NetFlow, DLP y SIEM.', time: '5 min' },
-                  { id: 'c1_m4_csirt', url: 'actividad.html?id=c1_m4_csirt', tag: 'Crisis', name: 'Sala de Crisis: Cisco CSIRT y Riesgos', desc: 'Distingue CSIRT vs PSIRT, estrategias de riesgo y respuesta ante ransomware.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c1_m5',
-                title: 'Módulo 5 · ¿Su Futuro Estará en la Ciberseguridad?',
-                img: 'img/c1_m5.png',
-                emoji: '🚀',
-                sub: 'Ética profesional, caso @Apollo, mapa CyberSeek, certificaciones y reto global M1–M5',
-                status: 'active',
-                acts: [
-                  { id: 'c1_m5_etica', url: 'actividad.html?id=c1_m5_etica', tag: 'Dilemas', name: 'Brújula Ética y Caso @Apollo', desc: 'Evalúa divulgación responsable, alcance contractual y confidencialidad.', time: '4 min' },
-                  { id: 'c1_m5_cyberseek', url: 'actividad.html?id=c1_m5_cyberseek', tag: 'Trayectoria', name: 'Mapa CyberSeek y Certificaciones', desc: 'Explora roles alimentadores, CCST/CyberOps, Security+, CISSP y marco NICE.', time: '4 min' },
-                  { id: 'c1_m5_reto', url: 'actividad.html?id=c1_m5_reto', tag: 'Reto Final', name: 'Escudo Global Curso 1 (M1–M5)', desc: 'Evaluación integradora final de los 5 módulos de Introducción a la Ciberseguridad.', time: '6 min' },
-                ],
-              },
-            ],
-          },
-
-          // -------------------------------------------------------------------
-          // CURSO 2 · CONCEPTOS BÁSICOS DE REDES (ACTIVO · 17 Módulos · 51 Actividades)
-          // -------------------------------------------------------------------
-          {
-            id: 'c2',
-            num: 2,
-            title: 'Curso 2 · Conceptos básicos de redes',
-            shortName: 'Básicos de Redes',
-            desc: 'Módulos 1 al 17 completos (51 actividades originales en 5 bloques): Bits/ASCII, Ethernet Switch Arcade, IPv4/IPv6, DHCP, NAT, ARP, Enrutamiento, TCP/UDP, URI y CLI.',
-            status: 'active',
-            basePath: '',
-            modules: [
-              {
-                id: 'c2_m1',
-                title: 'Módulo 1 · Comunicaciones en un Mundo Conectado',
-                img: 'img/c2_m1.png',
-                emoji: '💡',
-                sub: 'Bits, bytes ASCII, señales eléctricas/ópticas/inalámbricas, dispositivos IoT y ancho de banda vs rendimiento',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m1_bits', url: 'actividad.html?id=c2_m1_bits', tag: 'Conversor', name: 'Laboratorio del Bit y ASCII', desc: 'Convierte bits encendidos/apagados, bytes ASCII (A, 9, #) y clasifica señales.', time: '5 min' },
-                  { id: 'c2_m1_iot', url: 'actividad.html?id=c2_m1_iot', tag: 'Radar', name: 'Mapa del Mundo Conectado', desc: 'Clasifica tipos de red (SOHO, mediana, global) y dispositivos móviles, domésticos y externos.', time: '4 min' },
-                  { id: 'c2_m1_rendimiento', url: 'actividad.html?id=c2_m1_rendimiento', tag: 'Simulador', name: 'Ancho de Banda vs Rendimiento', desc: 'Ordena kbps a Tbps, compara ancho de banda teórico con rendimiento real y calcula transferencias.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m2',
-                title: 'Módulo 2 · Componentes, Tipos y Conexiones de Red',
-                img: 'img/c2_m2.png',
-                emoji: '🏢',
-                sub: 'Hosts multifunción, P2P puro e híbrido, símbolos de topología Cisco y conectividad al ISP',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m2_roles', url: 'actividad.html?id=c2_m2_roles', tag: 'Escenarios', name: 'Clientes, Servidores y P2P', desc: 'Distingue hosts multifunción, cliente/servidor dedicado y redes P2P.', time: '5 min' },
-                  { id: 'c2_m2_infra', url: 'actividad.html?id=c2_m2_infra', tag: 'Topología', name: 'Símbolos de Infraestructura de Red', desc: 'Clasifica dispositivos finales, dispositivos intermediarios y medios físicos.', time: '4 min' },
-                  { id: 'c2_m2_isp', url: 'actividad.html?id=c2_m2_isp', tag: 'Selector', name: 'Conectividad al ISP y Redes Troncales', desc: 'Asigna DSL, cable, fibra, red celular y satélite a hogares y empresas.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m3',
-                title: 'Módulo 3 · Redes Inalámbricas y Móviles',
-                img: 'img/c2_m3.png',
-                emoji: '📱',
-                sub: 'GSM, 4G/5G, GPS, Wi-Fi, Bluetooth, NFC, configuración Android/iOS y pasos de emparejamiento',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m3_radio', url: 'actividad.html?id=c2_m3_radio', tag: 'Comparador', name: 'GSM, 4G/5G, GPS, Wi-Fi, Bluetooth y NFC', desc: 'Diferencia tecnologías celulares, GPS pasivo, Wi-Fi, Bluetooth y NFC.', time: '5 min' },
-                  { id: 'c2_m3_movil', url: 'actividad.html?id=c2_m3_movil', tag: 'Configurador', name: 'Configuración Wi-Fi y Datos en Android/iOS', desc: 'Configura modo avión, Bluetooth, datos móviles y Wi-Fi en smartphones.', time: '5 min' },
-                  { id: 'c2_m3_bt', url: 'actividad.html?id=c2_m3_bt', tag: 'Secuencia', name: 'Pasos del Emparejamiento Bluetooth', desc: 'Ordena el enlace Bluetooth de 5 pasos y clasifica dispositivos por tecnología.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c2_m4',
-                title: 'Módulo 4 · Crear una Red Doméstica',
-                img: 'img/c2_m4.png',
-                emoji: '🏠',
-                sub: 'Puertos WAN/LAN del router doméstico, bandas 2.4/5 GHz, estándares 802.11, SSID, Cat 5e y red de invitados',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m4_router', url: 'actividad.html?id=c2_m4_router', tag: 'Inspector', name: 'Puertos del Enrutador Doméstico', desc: 'Inspecciona puertos WAN/Internet, switch LAN de 4 puertos y antenas inalámbricas.', time: '5 min' },
-                  { id: 'c2_m4_wlan', url: 'actividad.html?id=c2_m4_wlan', tag: 'Auditor', name: 'Estándares 802.11, Bandas y SSID', desc: 'Audita estándares Wi-Fi, bandas 2.4/5 GHz, SSID y modos AP.', time: '5 min' },
-                  { id: 'c2_m4_seg_hogar', url: 'actividad.html?id=c2_m4_seg_hogar', tag: 'Decisiones', name: 'Seguridad y Cableado en el Hogar', desc: 'Resuelve casos de Cat 5e, filtrado MAC, red de invitados y cifrado WPA2/WPA3.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m5',
-                title: 'Módulo 5 · Principios de Comunicación',
-                img: 'img/c2_m5.png',
-                emoji: '📦',
-                sub: 'Protocolos, conversación, organismos IEEE/IETF/ICANN/IANA/ITU/TIA y modelos OSI vs TCP/IP',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m5_proto', url: 'actividad.html?id=c2_m5_proto', tag: 'Lupa', name: 'Anatomía de un Protocolo y Estándares', desc: 'Domina las 6 características de protocolo y las 6 organizaciones de estándares.', time: '5 min' },
-                  { id: 'c2_m5_modelos', url: 'actividad.html?id=c2_m5_modelos', tag: 'Apilador', name: 'OSI (7 Capas) vs TCP/IP (4 Capas)', desc: 'Apila las 7 capas OSI alineadas a las 4 capas TCP/IP y distingue modelos.', time: '5 min' },
-                  { id: 'c2_m5_escenarios', url: 'actividad.html?id=c2_m5_escenarios', tag: 'Normal', name: 'Retos de Comunicación en Capas', desc: 'Aplica estándares abiertos, encapsulación e interacción entre capas en 6 retos.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m6',
-                title: 'Módulo 6 · Medios de Red',
-                img: 'img/c2_m6.png',
-                emoji: '🔌',
-                sub: 'Criterios de selección, anatomía UTP/STP, cable coaxial y fibra óptica monomodo/multimodo',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m6_criterios', url: 'actividad.html?id=c2_m6_criterios', tag: 'Selector', name: 'Eligiendo el Cable Correcto', desc: 'Selecciona el cable ideal evaluando distancia, entorno EMI, ancho de banda y costo.', time: '5 min' },
-                  { id: 'c2_m6_cables', url: 'actividad.html?id=c2_m6_cables', tag: 'Relaciona', name: 'Anatomía Física de los Medios', desc: 'Empareja torsión de pares, diafonía, EMI/RFI, malla coaxial y fibras SMF/MMF.', time: '4 min' },
-                  { id: 'c2_m6_diag', url: 'actividad.html?id=c2_m6_diag', tag: 'Casos', name: 'Consultor de Infraestructura Física', desc: 'Diagnostica ruido EMI industrial, límite de 100 m UTP y enlaces interedificio.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m7',
-                title: 'Módulo 7 · La Capa de Acceso',
-                img: 'img/c2_m7.png',
-                emoji: '🕹️',
-                sub: 'Encapsulación de trama Ethernet 802.3, tabla MAC del switch y Arcade Switch MAC Rush',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m7_encap', url: 'actividad.html?id=c2_m7_encap', tag: 'Secuencia', name: 'Encapsulación, Desencapsulación y Trama Ethernet', desc: 'Ordena las 5 PDUs y clasifica los campos Preámbulo, MAC, Tipo, Datos y FCS.', time: '5 min' },
-                  { id: 'c2_m7_switch', url: 'actividad.html?id=c2_m7_switch', tag: 'Simulador', name: 'Laboratorio de Tabla MAC del Switch', desc: 'Simula aprendizaje de MAC origen, inundación unicast desconocida y conmutación.', time: '5 min' },
-                  { id: 'c2_m7_arcade', url: 'actividad.html?id=c2_m7_arcade', tag: 'Arcade', name: 'Switch MAC Rush', desc: 'Arcade Canvas en tiempo real: aprende MACs, conmuta puertos, inunda o descarta FCS.', time: '4:30 min' },
-                ],
-              },
-              {
-                id: 'c2_m8',
-                title: 'Módulo 8 · El Protocolo de Internet',
-                img: 'img/c2_m8.png',
-                emoji: '📡',
-                sub: 'Octetos de 32 bits a decimal con puntos, porción de red vs host, redes lógicas y múltiples NICs',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m8_binario', url: 'actividad.html?id=c2_m8_binario', tag: 'Conversor', name: 'Octetos: De 32 Bits a Decimal con Puntos', desc: 'Agrupa cadenas binarias de 32 bits en 4 octetos y conviértelos a IPv4 decimal.', time: '5 min' },
-                  { id: 'c2_m8_redhost', url: 'actividad.html?id=c2_m8_redhost', tag: 'Inspector', name: 'Porción de Red vs Host', desc: 'Identifica octetos de red y host con la máscara e identifica redes lógicas distintas.', time: '5 min' },
-                  { id: 'c2_m8_nic', url: 'actividad.html?id=c2_m8_nic', tag: 'Normal', name: 'Propósito de IPv4 y Múltiples NICs', desc: 'Analiza unicidad local/global, servidores multi-NIC e interfaces de enrutador.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m9',
-                title: 'Módulo 9 · IPv4 y Segmentación de Redes',
-                img: 'img/c2_m9.png',
-                emoji: '🔢',
-                sub: 'Unidifusión, difusión y multidifusión, RFC 1918, APIPA, Loopback, 5 RIRs de IANA y subredes',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m9_tx', url: 'actividad.html?id=c2_m9_tx', tag: 'Clasificador', name: 'Unidifusión, Difusión y Multidifusión', desc: 'Clasifica tipos de envío IPv4 y analiza qué ocurre cuando un switch recibe broadcast.', time: '5 min' },
-                  { id: 'c2_m9_tipos', url: 'actividad.html?id=c2_m9_tipos', tag: 'Radar', name: 'Públicas, Privadas (RFC 1918), APIPA, Loopback y RIRs', desc: 'Identifica rangos especiales IPv4 y los 5 Registros Regionales de Internet (RIR).', time: '5 min' },
-                  { id: 'c2_m9_subredes', url: 'actividad.html?id=c2_m9_subredes', tag: 'Topología', name: 'Segmentación y Dominios de Difusión', desc: 'Calcula hosts útiles (/24) y divide topologías de gran difusión mediante routers.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m10',
-                title: 'Módulo 10 · Formatos y Reglas de IPv6',
-                img: 'img/c2_m10.png',
-                emoji: '✨',
-                sub: 'Coexistencia dual-stack/túnel/NAT64, compresor interactivo Reglas 1 y 2 y auditoría IPv6',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m10_transicion', url: 'actividad.html?id=c2_m10_transicion', tag: 'Escenarios', name: 'De IPv4 a IPv6 y Coexistencia', desc: 'Compara Dual-Stack, encapsulación por túnel y traducción NAT64.', time: '5 min' },
-                  { id: 'c2_m10_compresor', url: 'actividad.html?id=c2_m10_compresor', tag: 'Constructor', name: 'Compresor Interactivo IPv6 (Reglas 1 y 2)', desc: 'Aplica Regla 1 (ceros iniciales) y Regla 2 (doble dos puntos :: único).', time: '6 min' },
-                  { id: 'c2_m10_errores', url: 'actividad.html?id=c2_m10_errores', tag: 'Auditor', name: 'Cazador de IPv6 Inválidas', desc: 'Audita direcciones IPv6 detectando doble "::", exceso de dígitos y caracteres ilegales.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m11',
-                title: 'Módulo 11 · Direccionamiento Dinámico con DHCP',
-                img: 'img/c2_m11.png',
-                emoji: '📋',
-                sub: 'Asignación estática vs dinámica, baile de mensajes DHCPv4 (DORA) y ubicación del servidor DHCP',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m11_estatico', url: 'actividad.html?id=c2_m11_estatico', tag: 'Comparador', name: '¿Estático o Dinámico?', desc: 'Asigna IP estática a servidores/routers y DHCP dinámico a clientes móviles.', time: '4 min' },
-                  { id: 'c2_m11_dora', url: 'actividad.html?id=c2_m11_dora', tag: 'Secuencia', name: 'El Baile de Mensajes DHCPv4 (DORA)', desc: 'Ordena Discover → Offer → Request → Ack y distingue broadcast vs unicast.', time: '5 min' },
-                  { id: 'c2_m11_servidor', url: 'actividad.html?id=c2_m11_servidor', tag: 'Escenarios', name: '¿Dónde Vive el Servidor DHCP?', desc: 'Analiza el servidor DHCP en routers domésticos, redes medianas y grandes.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m12',
-                title: 'Módulo 12 · Puertas de Enlace a Otras Redes',
-                img: 'img/c2_m12.png',
-                emoji: '🌐',
-                sub: 'Doble rol DHCP servidor/cliente del router, laboratorio de traducción NAT y límites de red',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m12_limites', url: 'actividad.html?id=c2_m12_limites', tag: 'Inspector', name: 'Doble Rol del Router Inalámbrico', desc: 'Inspecciona el lado LAN (Servidor DHCP) y el lado WAN (Cliente DHCP del ISP).', time: '5 min' },
-                  { id: 'c2_m12_nat', url: 'actividad.html?id=c2_m12_nat', tag: 'Simulador', name: 'Laboratorio de Traducción NAT', desc: 'Simula paquetes salientes y entrantes traduciendo IP privada ↔ IP pública.', time: '5 min' },
-                  { id: 'c2_m12_casos', url: 'actividad.html?id=c2_m12_casos', tag: 'Normal', name: 'Límites de Red y Puertas de Enlace', desc: 'Evalúa fallas por gateway ausente/erróneo y alcance de redes privadas.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m13',
-                title: 'Módulo 13 · El Proceso de ARP',
-                img: 'img/c2_m13.png',
-                emoji: '🔎',
-                sub: 'Los 3 pasos de ARP, encapsulación salto a salto (misma red vs remota) y contención de difusiones',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m13_pasos', url: 'actividad.html?id=c2_m13_pasos', tag: 'Secuencia', name: 'Los 3 Pasos de ARP y Tablas', desc: 'Ordena ARP Request/Reply y distingue ARP en IPv4 frente a ICMPv6 ND en IPv6.', time: '5 min' },
-                  { id: 'c2_m13_salto', url: 'actividad.html?id=c2_m13_salto', tag: 'Simulador', name: 'Encapsulación Salto a Salto (Misma Red vs Red Remota)', desc: 'Arma MAC/IP de origen y destino salto a salto al salir por el router.', time: '6 min' },
-                  { id: 'c2_m13_difusion', url: 'actividad.html?id=c2_m13_difusion', tag: 'Escenarios', name: 'Contención de Difusiones', desc: 'Comprende por qué los routers detienen difusiones ARP y qué MAC usan para salir.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m14',
-                title: 'Módulo 14 · Enrutamiento Entre Redes',
-                img: 'img/c2_m14.png',
-                emoji: '🛣️',
-                sub: 'Tabla de enrutamiento (C y S*), configuración de gateway H1–H3 y diseño local vs intranet',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m14_tabla', url: 'actividad.html?id=c2_m14_tabla', tag: 'Simulador', name: 'Leyendo la Tabla de Enrutamiento', desc: 'Interpreta códigos C (conectada) y S* (ruta por defecto) para reenviar paquetes.', time: '5 min' },
-                  { id: 'c2_m14_gateway', url: 'actividad.html?id=c2_m14_gateway', tag: 'Configurador', name: 'Conecta tu LAN con Gateway', desc: 'Configura IP, máscara y gateway de H1, H2 y H3 respetando la interfaz del router.', time: '5 min' },
-                  { id: 'c2_m14_diseno', url: 'actividad.html?id=c2_m14_diseno', tag: 'Comparador', name: 'Un Segmento Local vs Segmentos Remotos (Intranet)', desc: 'Compara cuándo basta un switch y cuándo es necesario enrutar segmentos.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m15',
-                title: 'Módulo 15 · TCP y UDP',
-                img: 'img/c2_m15.png',
-                emoji: '🚚',
-                sub: 'TCP vs UDP, categorías de puertos ICANN, tabla maestra de 13 puertos y pares de sockets con netstat',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m15_tcpudp', url: 'actividad.html?id=c2_m15_tcpudp', tag: 'Comparador', name: 'TCP vs UDP y Categorías ICANN', desc: 'Compara TCP fiable vs UDP veloz y clasifica puertos conocidos, registrados y privados.', time: '5 min' },
-                  { id: 'c2_m15_puertos', url: 'actividad.html?id=c2_m15_puertos', tag: 'Relaciona', name: 'Tabla Maestra de Puertos y Protocolos', desc: 'Empareja los 13 puertos clave del módulo (20, 21, 22, 23, 25, 53, 67/68, 69, 80, 110, 143, 161, 443).', time: '5 min' },
-                  { id: 'c2_m15_sockets', url: 'actividad.html?id=c2_m15_sockets', tag: 'Constructor', name: 'Pares de Sockets y netstat', desc: 'Arma pares de sockets simultáneos e interpreta salidas reales de netstat.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c2_m16',
-                title: 'Módulo 16 · Servicios de la Capa de Aplicación',
-                img: 'img/c2_m16.png',
-                emoji: '🌍',
-                sub: 'Anatomía URI/URN/URL/fragmento, DNS, HTTP/HTTPS, FTP, Telnet vs SSH, correo SMTP/POP3/IMAP4 y VoIP',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m16_uri', url: 'actividad.html?id=c2_m16_uri', tag: 'Inspector', name: 'Desarmador de URI, URN, URL y Fragmento', desc: 'Separa esquema, autoridad, ruta y fragmento (#) distinguiendo URI, URN y URL.', time: '5 min' },
-                  { id: 'c2_m16_servicios', url: 'actividad.html?id=c2_m16_servicios', tag: 'Escenarios', name: 'DNS, HTTP/HTTPS, FTP y Telnet vs SSH', desc: 'Resuelve casos con jerarquía DNS, TLS en HTTPS, FTP y acceso cifrado SSH.', time: '5 min' },
-                  { id: 'c2_m16_correo', url: 'actividad.html?id=c2_m16_correo', tag: 'Flujo', name: 'Ruta del Correo Electrónico y VoIP', desc: 'Ordena MUA → SMTP → POP3/IMAP4 y clasifica protocolos de correo, telefonía IP y streaming.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c2_m17',
-                title: 'Módulo 17 · Utilidades de Prueba de Red',
-                img: 'img/c2_m17.png',
-                emoji: '🛠️',
-                sub: 'Consola CLI ipconfig (/all, /release, /renew), árbol de diagnóstico ping y tickets maestros CLI',
-                status: 'active',
-                acts: [
-                  { id: 'c2_m17_ipconfig', url: 'actividad.html?id=c2_m17_ipconfig', tag: 'Consola CLI', name: 'Laboratorio CLI: ipconfig (/all, /release, /renew)', desc: 'Ejecuta comandos ipconfig reales para rescatar un equipo con APIPA 169.254.x.x.', time: '5 min' },
-                  { id: 'c2_m17_ping', url: 'actividad.html?id=c2_m17_ping', tag: 'Árbol de Diagnóstico', name: 'Árbol de Diagnóstico con ping', desc: 'Diagnostica 127.0.0.1, IP propia, gateway y servidor web interpretando ping.', time: '5 min' },
-                  { id: 'c2_m17_cli_master', url: 'actividad.html?id=c2_m17_cli_master', tag: 'Reto Final', name: 'Suite de Resolución de Problemas CLI', desc: 'Resuelve tickets maestros integrando ipconfig, ping, tracert y nslookup.', time: '6 min' },
-                ],
-              },
-            ],
-          },
-
-          // -------------------------------------------------------------------
-          // CURSO 3 · DISPOSITIVOS DE RED Y CONFIGURACIÓN INICIAL (ACTIVO · 12 Módulos · 36 Actividades)
-          // -------------------------------------------------------------------
-          {
-            id: 'c3',
-            num: 3,
-            title: 'Curso 3 · Dispositivos de Red y Configuración Inicial',
-            shortName: 'Dispositivos y Config',
-            desc: 'Módulos 1 al 12 completos (36 actividades): diseño jerárquico, nube y virtualización, sistemas numéricos, Ethernet, IPv4/IPv6, ARP, DNS/DHCP, TCP/UDP, Cisco IOS CLI e ICMP.',
-            status: 'active',
-            basePath: '',
-            modules: [
-              {
-                id: 'c3_m1',
-                title: 'Módulo 1 · Diseño de Redes',
-                img: 'img/c3_m1.png',
-                emoji: '🏛️',
-                sub: 'Los 4 pilares de una red confiable, modelo jerárquico de 3 capas y analogía postal MAC vs IP',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m1_confiables', url: 'actividad.html?id=c3_m1_confiables', tag: 'Diagnóstico', name: 'Los 4 Pilares de una Red Confiable', desc: 'Tolerancia a fallas, escalabilidad, QoS prioritaria y seguridad CIA en 6 casos.', time: '5 min' },
-                  { id: 'c3_m1_jerarquia', url: 'actividad.html?id=c3_m1_jerarquia', tag: 'Constructor 3D', name: 'Modelo Jerárquico de 3 Capas', desc: 'Ubica dispositivos y funciones en Acceso, Distribución y Núcleo.', time: '5 min' },
-                  { id: 'c3_m1_mac_ip', url: 'actividad.html?id=c3_m1_mac_ip', tag: 'Lupa', name: 'Analogía Postal: Física (MAC) vs Lógica (IP)', desc: 'Distingue red vs host en 192.168.200.0 vs 192.168.1.0 y analogía nombre/dirección.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m2',
-                title: 'Módulo 2 · La Nube y Virtualización',
-                img: 'img/c3_m2.png',
-                emoji: '☁️',
-                sub: 'Nubes pública/privada/híbrida/comunitaria, SaaS/PaaS/IaaS, hipervisores Tipo 1 vs Tipo 2 y ventajas en centros de datos',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m2_nubes', url: 'actividad.html?id=c3_m2_nubes', tag: 'Clasificador', name: 'Modelos de Nube y Servicios (SaaS/PaaS/IaaS)', desc: 'Clasifica nubes pública, privada, híbrida, comunitaria y modelos SaaS/PaaS/IaaS.', time: '5 min' },
-                  { id: 'c3_m2_hipervisores', url: 'actividad.html?id=c3_m2_hipervisores', tag: 'Comparador', name: 'Hipervisor Tipo 1 (Bare Metal) vs Tipo 2 (Alojado)', desc: 'Arma pilas Tipo 1 vs Tipo 2 (VMware ESXi, Hyper-V, VirtualBox) e identifica hardware virtual.', time: '5 min' },
-                  { id: 'c3_m2_casos', url: 'actividad.html?id=c3_m2_casos', tag: 'Escenarios', name: 'Ventajas de la Virtualización en Centros de Datos', desc: '5 escenarios: prototipos, aprovisionamiento rápido, menor energía/espacio, DR y legado.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c3_m3',
-                title: 'Módulo 3 · Sistemas Numéricos',
-                img: 'img/c3_m3.png',
-                emoji: '🔢',
-                sub: 'Tabla posicional 128..1 (192.168.10.11), reto rápido binario a decimal punteado y hexadecimal 0x / H / hextetos IPv6',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m3_binario', url: 'actividad.html?id=c3_m3_binario', tag: 'Calculadora Interactiva', name: 'Tabla Posicional: 128 · 64 · 32 · 16 · 8 · 4 · 2 · 1', desc: 'Activa bits posicionales para formar 192.168.10.11 y 4 octetos aleatorios.', time: '6 min' },
-                  { id: 'c3_m3_octeto', url: 'actividad.html?id=c3_m3_octeto', tag: 'Reto Rápido', name: 'De Binario a Decimal Punteado', desc: 'Convierte octetos binarios y direcciones de 32 bits a decimal con puntos.', time: '5 min' },
-                  { id: 'c3_m3_hex', url: 'actividad.html?id=c3_m3_hex', tag: 'Conversor', name: 'Hexadecimal, 0x / H y Hextetos IPv6', desc: 'Tabla 0–15 ↔ 0–F, conversión 0A/0F/CA/FF, notaciones 0x/H y hextetos IPv6.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c3_m4',
-                title: 'Módulo 4 · Conmutación Ethernet',
-                img: 'img/c3_m4.png',
-                emoji: '🔀',
-                sub: 'Subcapas IEEE 802.2 LLC / 802.3 MAC, trama Ethernet 64–1518B, MAC unicast/broadcast/multicast y tabla CAM con timer de 5 min',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m4_trama', url: 'actividad.html?id=c3_m4_trama', tag: 'Inspector de Trama', name: 'Subcapas LLC/MAC y Campos de Trama Ethernet', desc: 'Distingue 802.2 LLC vs 802.3 MAC, CSMA/CD vs Full Duplex, 6 campos y tramas 64–1518B.', time: '6 min' },
-                  { id: 'c3_m4_mac_tipos', url: 'actividad.html?id=c3_m4_mac_tipos', tag: 'Radar', name: 'MAC Unidifusión, Difusión y Multidifusión', desc: 'Clasifica FF-FF-FF-FF-FF-FF, 01-00-5E, 33-33, 01-80-C2 y regla de MAC origen.', time: '5 min' },
-                  { id: 'c3_m4_cam_switch', url: 'actividad.html?id=c3_m4_cam_switch', tag: 'Simulador CAM', name: 'Tabla CAM del Switch (4 Puertos + Timer 5 min)', desc: 'Simula inundación desconocida, aprendizaje por respuesta, múltiples MAC y timer 5 min.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m5',
-                title: 'Módulo 5 · Capa de Red',
-                img: 'img/c3_m5.png',
-                emoji: '🧭',
-                sub: 'IP sin conexión, mejor esfuerzo e independiente del medio (MTU), constructor IPv4 (20B) y comparador IPv4 vs IPv6 (40B fijos)',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m5_caracteristicas', url: 'actividad.html?id=c3_m5_caracteristicas', tag: 'Escenarios', name: 'IP: Sin Conexión, Mejor Esfuerzo e Independiente del Medio', desc: 'Resuelve 6 casos de MTU y por qué los routers fragmentan IPv4 pero NO fragmentan IPv6.', time: '5 min' },
-                  { id: 'c3_m5_ipv4_hdr', url: 'actividad.html?id=c3_m5_ipv4_hdr', tag: 'Constructor', name: 'Encabezado IPv4 (20 Bytes)', desc: 'Arma los 20 bytes oficiales: Versión 0100, IHL, DSCP/ECN, TTL, Protocolo (1/6/17), Checksum e IPs.', time: '6 min' },
-                  { id: 'c3_m5_ipv6_hdr', url: 'actividad.html?id=c3_m5_ipv6_hdr', tag: 'Comparador', name: 'IPv4 (20B) vs IPv6 (40B Fijos)', desc: 'Compara 40B fijos, Flow Label (20b), Encabezados de Extensión (EH) y eliminación de Checksum.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m6',
-                title: 'Módulo 6 · Estructura de la Dirección IPv4',
-                img: 'img/c3_m6.png',
-                emoji: '🧩',
-                sub: 'Tabla /8 a /30, simulador AND bit a bit (tabla de verdad + 192.168.10.10/24) y calculador de red, hosts útiles y broadcast',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m6_prefijos', url: 'actividad.html?id=c3_m6_prefijos', tag: 'Tabla Interactiva', name: 'Prefijos /8 a /30 y Máscaras', desc: 'Asocia /8 a /30 con 255.0.0.0 .. 255.255.255.252 y verifica bits de subred.', time: '6 min' },
-                  { id: 'c3_m6_anding', url: 'actividad.html?id=c3_m6_anding', tag: 'Simulador', name: 'Operación Lógica AND Bit a Bit', desc: 'Domina 1 AND 1 = 1, simula 192.168.10.10/24 y resuelve 4 ejercicios binarios.', time: '6 min' },
-                  { id: 'c3_m6_rangos', url: 'actividad.html?id=c3_m6_rangos', tag: 'Calculador', name: 'Red, Primera IP, Última IP y Broadcast', desc: 'Calcula e ingresa las 4 direcciones clave en subredes /24, /25, /26, /27 y /28.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m7',
-                title: 'Módulo 7 · Resolución de Direcciones',
-                img: 'img/c3_m7.png',
-                emoji: '🔍',
-                sub: 'Flujo ARP Request/Reply (0x0806 sin IPv4, local vs gateway), show ip arp / arp -a (15–45s) y crisis ARP Spoofing / DAI',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m7_arp_flujo', url: 'actividad.html?id=c3_m7_arp_flujo', tag: 'Secuencia', name: 'Solicitud y Respuesta ARP (Local vs Remoto)', desc: 'Ordena ARP 0x0806 (FF-FF-FF-FF-FF-FF, sin IPv4) y distingue destino local vs gateway.', time: '6 min' },
-                  { id: 'c3_m7_tablas_arp', url: 'actividad.html?id=c3_m7_tablas_arp', tag: 'Inspector', name: 'Comandos show ip arp y arp -a + Caché (15–45s)', desc: 'Inspecciona R1# show ip arp, Windows arp -a (dynamic/static) y expiración 15–45s.', time: '5 min' },
-                  { id: 'c3_m7_arp_dai', url: 'actividad.html?id=c3_m7_arp_dai', tag: 'Crisis', name: 'Tormentas ARP, Spoofing y Mitigación DAI', desc: 'Detecta a Host C (00-0C) suplantando 192.168.1.1 y mitiga con DHCP Snooping + DAI.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m8',
-                title: 'Módulo 8 · Servicios de Direccionamiento IP',
-                img: 'img/c3_m8.png',
-                emoji: '🏷️',
-                sub: 'Los 5 pasos DNS (www.cisco.com → 198.133.219.25) y CLI, registros A/AAAA/NS/MX + secciones DNS, y secuencia DHCPv4 / DHCPv6',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m8_dns', url: 'actividad.html?id=c3_m8_dns', tag: 'Flujo', name: 'Los 5 Pasos de DNS y Jerarquía', desc: 'Ordena los 5 pasos hacia 198.133.219.25, Raíz/TLD/2.º nivel, ipconfig /displaydns y nslookup.', time: '6 min' },
-                  { id: 'c3_m8_registros', url: 'actividad.html?id=c3_m8_registros', tag: 'Relaciona', name: 'Registros DNS (A, AAAA, NS, MX) y Secciones del Mensaje', desc: 'Empareja A, AAAA, NS, MX con Pregunta, Respuesta, Autoridad y Adicional.', time: '5 min' },
-                  { id: 'c3_m8_dhcp', url: 'actividad.html?id=c3_m8_dhcp', tag: 'Secuencia', name: 'DHCPv4 (DISCOVER/OFFER/REQUEST/ACK/NAK/RELEASE) y DHCPv6', desc: 'Ordena DORA + NAK/RELEASE, mensajes DHCPv6 y verifica que DHCPv6 NO da gateway.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m9',
-                title: 'Módulo 9 · Capa de Transporte',
-                img: 'img/c3_m9.png',
-                emoji: '🤝',
-                sub: 'Enlace de 3 vías TCP, terminación FIN, los 6 bits de control, TCP 20B vs UDP 8B, SACK, MSS (1460B), sockets, IANA y netstat',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m9_handshake', url: 'actividad.html?id=c3_m9_handshake', tag: 'Simulador', name: 'Enlace de 3 Vías y Terminación de 2 Vías (TCP)', desc: 'Simula SYN SEQ=100 → SYN,ACK SEQ=300 ACK=101 → ACK=301, cierre FIN/ACK y 6 bits de control.', time: '6 min' },
-                  { id: 'c3_m9_tcp_udp', url: 'actividad.html?id=c3_m9_tcp_udp', tag: 'Comparador', name: 'TCP (20B) vs UDP (8B), SACK y Prevención de Congestión', desc: 'Compara encabezados 20B vs 8B, SACK, tamaño de ventana y puertos UDP como RADIUS 1812.', time: '5 min' },
-                  { id: 'c3_m9_puertos_mss', url: 'actividad.html?id=c3_m9_puertos_mss', tag: 'Calculador', name: 'Cálculo de MSS (1460B), Sockets y Puertos IANA', desc: 'Calcula MSS = 1500 - 20 - 20 = 1460B, pares de sockets, rangos IANA y netstat.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m10',
-                title: 'Módulo 10 · La Línea de Comandos del IOS de Cisco',
-                img: 'img/c3_m10.png',
-                emoji: '⌨️',
-                sub: 'Navegación IOS (>, #, config, config-if), abreviaturas ambiguas, sintaxis/atajos CLI y los 7 comandos show oficiales',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m10_modos_ios', url: 'actividad.html?id=c3_m10_modos_ios', tag: 'Consola CLI', name: 'Navegación IOS (>, #, (config)#, (config-if)#)', desc: 'Practica enable, configure terminal, exit, end, Ctrl+Z y detecta comandos ambiguos (con vs conf).', time: '6 min' },
-                  { id: 'c3_m10_atajos', url: 'actividad.html?id=c3_m10_atajos', tag: 'Relaciona', name: 'Convenciones de Sintaxis y Atajos de Teclado IOS', desc: 'Empareja negrita, cursiva, [x], {x}, Tab, Ctrl+Shift+6, Ctrl+C, Ctrl+W/U y --More--.', time: '5 min' },
-                  { id: 'c3_m10_show', url: 'actividad.html?id=c3_m10_show', tag: 'Inspector', name: 'Dominando los Comandos show de Cisco IOS', desc: 'Analiza las 7 salidas reales: show run, interfaces, ip interface, arp, ip route (C), protocols y version.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c3_m11',
-                title: 'Módulo 11 · Crear una Pequeña Red de Cisco',
-                img: 'img/c3_m11.png',
-                emoji: '🖧',
-                sub: 'Configuración inicial IOS, contraseñas con espacios, los 6 pasos de SSH v2 + PuTTY, SVI (interface vlan 1) e ip default-gateway',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m11_switch_router', url: 'actividad.html?id=c3_m11_switch_router', tag: 'Consola CLI', name: 'Configuración Inicial de Switch y Router', desc: 'Aplica hostname, enable secret, line console/vty, cifrado, banner motd, copy run start y contraseñas.', time: '6 min' },
-                  { id: 'c3_m11_ssh', url: 'actividad.html?id=c3_m11_ssh', tag: 'Constructor', name: 'Los 6 Pasos para Habilitar SSH v2 + PuTTY', desc: 'Ordena de show ip ssh a ip ssh version 2, valida llaves RSA (>=768), show ssh y PuTTY puerto 22.', time: '6 min' },
-                  { id: 'c3_m11_gateway_svi', url: 'actividad.html?id=c3_m11_gateway_svi', tag: 'Simulador', name: 'SVI (interface vlan 1) e ip default-gateway en Switch', desc: 'Activa SVI en S1, asigna ip default-gateway, diagnostica up/down y habilita ipv6 unicast-routing.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c3_m12',
-                title: 'Módulo 12 · ICMP',
-                img: 'img/c3_m12.png',
-                emoji: '📡',
-                sub: 'Códigos ICMPv4/v6 (0-4 y TTL/Hop Limit), Neighbor Discovery (RS/RA, DAD, NS/NA) y Arcade Canvas ICMP Traceroute Quest',
-                status: 'active',
-                acts: [
-                  { id: 'c3_m12_icmp_codigos', url: 'actividad.html?id=c3_m12_icmp_codigos', tag: 'Diagnóstico', name: 'Códigos ICMPv4 e ICMPv6 (Inalcanzable y Tiempo Excedido)', desc: 'Clasifica códigos 0-3 IPv4 vs 0-4 IPv6 (firewall Código 1) y TTL vs Límite de saltos.', time: '6 min' },
-                  { id: 'c3_m12_nd_slaac', url: 'actividad.html?id=c3_m12_nd_slaac', tag: 'Flujo', name: 'ICMPv6 Neighbor Discovery: RS, RA, NS (DAD) y NA', desc: 'Simula RS→RA cada 200 s (gateway fe80::1), DAD con origen :: y resolución IPv6↔MAC (NS/NA).', time: '6 min' },
-                  { id: 'c3_m12_traceroute_arcade', url: 'actividad.html?id=c3_m12_traceroute_arcade', tag: 'Arcade', name: 'ICMP Traceroute Quest', desc: 'Canvas Arcade: resuelve ARP/ND, lanza sondas TTL 1,2,3, esquiva firewall * * * y activa SLAAC/Loopback.', time: '4:30 min' },
-                ],
-              },
-            ],
-          },
-
-          // -------------------------------------------------------------------
-          // CURSO 4 · SEGURIDAD DE TERMINALES (ACTIVO · Módulos 1 al 10 · 37 Actividades)
-          // -------------------------------------------------------------------
-          {
-            id: 'c4',
-            num: 4,
-            title: 'Curso 4 · Seguridad de Terminales',
-            shortName: 'Seguridad Terminales',
-            desc: 'Módulos 1 al 10 completos (37 actividades): amenazas y riesgo, IP/ICMP/TCP/UDP, ARP/DHCP/DNS/HTTP, WLAN 802.11, firewalls/ZPF/IDS/IPS/ACLs, arquitectura/CLI Windows y Linux, hardening/antimalware/sandboxing y Cubo de Ciberseguridad/estados de datos/gobernanza.',
-            status: 'active',
-            basePath: '',
-            modules: [
-              {
-                id: 'c4_m1',
-                title: 'Módulo 1 · Amenazas, vulnerabilidades y ataques a la ciberseguridad',
-                img: 'img/c4_m1.png',
-                emoji: '🛡️',
-                sub: 'Dominios y amenazas, ingeniería social (@Apollo), malware/ataques web y radar móvil e inalámbrico',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m1_dominios', url: 'actividad.html?id=c4_m1_dominios', tag: 'Clasificador', name: 'Clasificador de Dominios y Amenazas', desc: 'Asigna 8 escenarios (acceso físico, nube, USB, error de firewall, sabotaje, disco, luz, desastre) a su dominio.', time: '5 min' },
-                  { id: 'c4_m1_ingenieria', url: 'actividad.html?id=c4_m1_ingenieria', tag: 'Simulador', name: 'Simulador de Ingeniería Social (@Apollo)', desc: 'Inspecciona 6 casos (@Apollo), detecta la táctica psicológica y elige la defensa física o de proceso.', time: '6 min' },
-                  { id: 'c4_m1_malware_web', url: 'actividad.html?id=c4_m1_malware_web', tag: 'Arquitecto', name: 'Arquitecto de Malware y Ataques Web', desc: 'Enlaza virus, gusano, troyano, bomba lógica, ransomware, keylogger, XSS, inyección y buffer overflow.', time: '6 min' },
-                  { id: 'c4_m1_movil_wifi', url: 'actividad.html?id=c4_m1_movil_wifi', tag: 'Radar', name: 'Radar Móvil e Inalámbrico', desc: 'Diagnostica 5 incidentes (grayware, smishing, bluejacking/bluesnarfing, Evil Twin y WEP vs. WPA2).', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c4_m2',
-                title: 'Módulo 2 · Protección de Redes',
-                img: 'img/c4_m2.png',
-                emoji: '🔐',
-                sub: 'Matriz de riesgo corporativo, perfilador de actores/fuga de datos e inteligencia IOC vs. IOA',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m2_riesgo', url: 'actividad.html?id=c4_m2_riesgo', tag: 'Matriz', name: 'Matriz de Riesgo Corporativo', desc: 'Empareja conceptos de riesgo y asigna Aceptación, Evasión, Reducción o Transferencia a 4 casos.', time: '5 min' },
-                  { id: 'c4_m2_actores_fuga', url: 'actividad.html?id=c4_m2_actores_fuga', tag: 'Perfilador', name: 'Perfilador de Actores y Fuga de Datos', desc: 'Clasifica 6 perfiles/sombreros y conecta 5 vectores de pérdida de datos con su control DLP.', time: '6 min' },
-                  { id: 'c4_m2_ioc_ioa', url: 'actividad.html?id=c4_m2_ioc_ioa', tag: 'Consola SOC', name: 'Consola de Inteligencia (IOC vs. IOA)', desc: 'Distingue 8 indicadores reactivos vs. proactivos e identifica el rol de CISA AIS, Cisco Talos y PSIRT.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c4_m3',
-                title: 'Módulo 3 · Atacar la Fundación',
-                img: 'img/c4_m3.png',
-                emoji: '🧱',
-                sub: 'Encabezados IPv4 e IPv6, ataques IP/ICMP, secuenciador TCP y comparador TCP vs. UDP y saturación',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m3_headers', url: 'actividad.html?id=c4_m3_headers', tag: 'Diagrama IP', name: 'Inspector de Encabezados IPv4 e IPv6', desc: 'Ubica campos IPv4 (0100, DiffServ, Flags, TTL, Protocolo, Checksum) y emparéjalos con IPv6.', time: '6 min' },
-                  { id: 'c4_m3_ataques_ip_icmp', url: 'actividad.html?id=c4_m3_ataques_ip_icmp', tag: 'Simulador', name: 'Simulador de Ataques IP e ICMP', desc: 'Diagnostica 6 escenarios: ICMP Echo/Unreachable/Redirect, Smurf, Spoofing IP y suplantación MAC/CAM.', time: '7 min' },
-                  { id: 'c4_m3_tcp_anomalias', url: 'actividad.html?id=c4_m3_tcp_anomalias', tag: 'Secuenciador', name: 'Secuenciador TCP y Anomalías', desc: 'Ordena enlace de 3 vías y cierre de 4 vías, y detecta saturación SYN, TCP Reset y secuestro de sesión.', time: '6 min' },
-                  { id: 'c4_m3_tcp_udp_flood', url: 'actividad.html?id=c4_m3_tcp_udp_flood', tag: 'Comparador', name: 'Comparador TCP vs. UDP y Saturación', desc: 'Clasifica DNS, DHCP, TFTP, NFS, SNMP y VoIP vs. HTTP/HTTPS/SSH y analiza inundaciones UDP.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c4_m4',
-                title: 'Módulo 4 · Atacando lo que Hacemos',
-                img: 'img/c4_m4.png',
-                emoji: '🕸️',
-                sub: 'Topología ARP/DHCP/DNS, auditor HTTP y cadena web, defensa de servicios y respuesta a gusanos',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m4_servicios_ip', url: 'actividad.html?id=c4_m4_servicios_ip', tag: 'Topología', name: 'Topología de Servicios IP (ARP, DHCP y DNS)', desc: 'Simula ARP gratuito, carrera DORA de Rogue DHCP y 6 técnicas DNS (Fast/Double Flux, DGA, Shadowing, TXT).', time: '7 min' },
-                  { id: 'c4_m4_http_cadena', url: 'actividad.html?id=c4_m4_http_cadena', tag: 'Auditor HTTP', name: 'Auditor de Registros HTTP y Cadena Web', desc: 'Clasifica códigos 1xx–5xx en logs y ordena las 5 etapas de redirección maliciosa (iFrame → 302 → Payload).', time: '6 min' },
-                  { id: 'c4_m4_defensa_servicios', url: 'actividad.html?id=c4_m4_defensa_servicios', tag: 'Consola', name: 'Defensa de Servicios Empresariales', desc: 'Diagnostica correo, Open Relay, homógrafos, SQLi/código y XSS con Cisco ESA, Umbrella, IPS y proxy web.', time: '7 min' },
-                  { id: 'c4_m4_gusanos_mitigacion', url: 'actividad.html?id=c4_m4_gusanos_mitigacion', tag: 'Respuesta', name: 'Centro de Respuesta a Gusanos y Mitigación (4 Fases)', desc: 'Aplica Contención, Inoculación, Cuarentena y Tratamiento, más MFA, DAI, DHCP Snooping e IP Source Guard.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c4_m5',
-                title: 'Módulo 5 · Comunicación de Red Inalámbrica',
-                img: 'img/c4_m5.png',
-                emoji: '📡',
-                sub: 'Trama 802.11 y CSMA/CA, detector de amenazas WLAN en oficina y configurador de seguridad Wi-Fi',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m5_trama_80211', url: 'actividad.html?id=c4_m5_trama_80211', tag: 'Constructor', name: 'Constructor de Trama 802.11 y CSMA/CA', desc: 'Ordena CSMA/CA (RTS/CTS/ACK), arma trama 802.11 y distingue Beacon vs. Probe y LWAP + WLC.', time: '6 min' },
-                  { id: 'c4_m5_amenazas_wlan', url: 'actividad.html?id=c4_m5_amenazas_wlan', tag: 'Mapa WLAN', name: 'Detector de Amenazas WLAN', desc: 'Diagnostica 5 incidentes en mapa de oficina: intercepción, 2.4 vs. 5 GHz, DoS, Rogue AP y Evil Twin.', time: '6 min' },
-                  { id: 'c4_m5_seguridad_wifi', url: 'actividad.html?id=c4_m5_seguridad_wifi', tag: 'Panel WLC', name: 'Configurador de Seguridad Wi-Fi', desc: 'Configura WEP/TKIP/AES/WPA3 (PMF), PSK vs. 802.1X/RADIUS (UDP 1812/1813) y evalúa SSID/MAC.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c4_m6',
-                title: 'Módulo 6 · Infraestructura de Seguridad de Red',
-                img: 'img/c4_m6.png',
-                emoji: '🔥',
-                sub: 'Firewalls y zonas (DMZ/ZPF), matriz IDS/IPS y soluciones Cisco, ACLs IPv4 y servicios de seguridad',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m6_firewalls_zonas', url: 'actividad.html?id=c4_m6_firewalls_zonas', tag: 'Arquitecto', name: 'Arquitecto de Firewalls y Zonas', desc: 'Configura flujos Privado/Público, DMZ (3 interfaces) y ZPF (self-zone) y empareja 7 tipos de firewall.', time: '7 min' },
-                  { id: 'c4_m6_ids_ips_cisco', url: 'actividad.html?id=c4_m6_ids_ips_cisco', tag: 'Matriz', name: 'Matriz IDS vs. IPS y Dispositivos Cisco', desc: 'Clasifica IDS vs. IPS, HIPS, firmas atómicas/compuestas y soluciones Cisco AMP, WSA, ESA y Talos.', time: '6 min' },
-                  { id: 'c4_m6_acl_ipv4', url: 'actividad.html?id=c4_m6_acl_ipv4', tag: 'Simulador ACL', name: 'Constructor de ACLs IPv4', desc: 'Evalúa 6 paquetes entrantes eligiendo ACL estándar o extendida, puertos TCP/UDP y ACK/RST (established).', time: '7 min' },
-                  { id: 'c4_m6_servicios_seguridad', url: 'actividad.html?id=c4_m6_servicios_seguridad', tag: 'Consola', name: 'Consola de Servicios de Seguridad', desc: 'Empareja SNMP, NetFlow, SPAN, Syslog, NTP, AAA (TACACS+ TCP vs. RADIUS UDP) y VPN (GRE/MPLS/IPsec).', time: '7 min' },
-                ],
-              },
-              {
-                id: 'c4_m7',
-                title: 'Módulo 7 · El Sistema Operativo Windows',
-                img: 'img/c4_m7.png',
-                emoji: '🪟',
-                sub: 'Arquitectura, arranque y NTFS (ADS), Registro y msconfig, consola cmd/PowerShell/netstat y panel SOC',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m7_arquitectura_ntfs', url: 'actividad.html?id=c4_m7_arquitectura_ntfs', tag: 'Explorador', name: 'Explorador de Arquitectura, Arranque y NTFS', desc: 'Distingue HAL, Modo Usuario/Kernel, estructuras NTFS (:ADS) y ordena el arranque hasta Winlogon.', time: '7 min' },
-                  { id: 'c4_m7_registro_msconfig', url: 'actividad.html?id=c4_m7_registro_msconfig', tag: 'Inspector', name: 'Inspector del Registro y msconfig', desc: 'Ubica 5 colmenas (HKCU–HKCC), tipos REG_*, persistencia Run/RunOnce/Userinit y modos msconfig.', time: '6 min' },
-                  { id: 'c4_m7_consola_windows', url: 'actividad.html?id=c4_m7_consola_windows', tag: 'Consola CLI', name: 'Consola Windows (cmd, net, PowerShell y netstat)', desc: 'Resuelve 6 tareas CLI con net accounts/share/use/start, nslookup, netstat -abno y PowerShell.', time: '7 min' },
-                  { id: 'c4_m7_panel_seguridad', url: 'actividad.html?id=c4_m7_panel_seguridad', tag: 'Panel SOC', name: 'Panel de Monitoreo y Seguridad Windows', desc: 'Diagnostica 7 casos con Task Manager, Monitor de Recursos, Visor de Eventos, GPO, Defender y UNC.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c4_m8',
-                title: 'Módulo 8 · Descripción General de Linux',
-                img: 'img/c4_m8.png',
-                emoji: '🐧',
-                sub: 'Terminal Bash y piping, permisos octales/enlaces, puertos/logs (/var/log) y hardening/SOC Linux',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m8_cli_piping', url: 'actividad.html?id=c4_m8_cli_piping', tag: 'Terminal CLI', name: 'Terminal CLI de Linux y Piping', desc: 'Ejecuta 6 retos en Bash (mv, chmod, ps/kill, grep, sudo nano /etc/hosts, apt-get, chkrootkit, piping).', time: '7 min' },
-                  { id: 'c4_m8_permisos_enlaces', url: 'actividad.html?id=c4_m8_permisos_enlaces', tag: 'Calculadora', name: 'Calculadora de Permisos Octales y Enlaces', desc: 'Calcula bits rwx/octales (750, 644, 700), anatomía de ls -l y distingue ln vs. enlace simbólico ln -s.', time: '7 min' },
-                  { id: 'c4_m8_puertos_logs_fs', url: 'actividad.html?id=c4_m8_puertos_logs_fs', tag: 'Inspector SOC', name: 'Inspector de Puertos, Logs (/var/log) y Sistemas de Archivos', desc: 'Conecta 10 puertos clásicos, sistemas ext2/3/4/NFS/swap y bitácoras /var/log (auth.log, dmesg, cron).', time: '7 min' },
-                  { id: 'c4_m8_hardening_soc', url: 'actividad.html?id=c4_m8_hardening_soc', tag: 'Checklist', name: 'Checklist de Hardening y SOC Linux', desc: 'Audita 5 controles de endurecimiento (SSH root, UFW Telnet, chkrootkit) y 6 herramientas SOC/Kali.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c4_m9',
-                title: 'Módulo 9 · Protección de Sistemas y Dispositivos Finales',
-                img: 'img/c4_m9.png',
-                emoji: '🔏',
-                sub: 'Hardening/cifrado/arranque UEFI, ecosistema Apple/controles de host, antimalware/Cisco y sandboxing/superficie SANS',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m9_hardening_cifrado', url: 'actividad.html?id=c4_m9_hardening_cifrado', tag: 'Auditoría', name: 'Auditoría de Hardening, Cifrado y Arranque', desc: 'Evalúa línea base, parches piloto y terceros, EFS vs. BitLocker TPM/To Go, Arranque Seguro/Medido y controles físicos.', time: '7 min' },
-                  { id: 'c4_m9_apple_endpoint', url: 'actividad.html?id=c4_m9_apple_endpoint', tag: 'Matriz Host', name: 'Ecosistema Apple y Controles de Host', desc: 'Clasifica FileVault, XProtect, MRT, Gatekeeper y Secure Enclave; HIDS/HIPS/EDR/DLP/NGFW y firewalls de host.', time: '7 min' },
-                  { id: 'c4_m9_antimalware_red', url: 'actividad.html?id=c4_m9_antimalware_red', tag: 'Diagnóstico', name: 'Analizador Antimalware y Defensa de Red', desc: 'Distingue detección por firmas, heurística y comportamiento (PowerShell sin archivos), Cisco AMP, ESA, WSA y NAC.', time: '6 min' },
-                  { id: 'c4_m9_sandbox_superficie', url: 'actividad.html?id=c4_m9_sandbox_superficie', tag: 'Sandbox Lab', name: 'Laboratorio de Sandboxing y Superficie de Ataque', desc: 'Asigna amenazas a superficie SANS (Red, Software, Humano), elige blocklist/allowlist y ordena análisis en sandbox.', time: '7 min' },
-                ],
-              },
-              {
-                id: 'c4_m10',
-                title: 'Módulo 10 · Principios, prácticas y procesos de ciberseguridad',
-                img: 'img/c4_m10.png',
-                emoji: '🧊',
-                sub: 'Cubo de Ciberseguridad (CIA, estados, medidas), protector de datos (reposo/tránsito/proceso) y gobernanza/contramedidas',
-                status: 'active',
-                acts: [
-                  { id: 'c4_m10_cubo_ciber', url: 'actividad.html?id=c4_m10_cubo_ciber', tag: 'Cubo 3D', name: 'Constructor del Cubo de Ciberseguridad', desc: 'Clasifica prácticas en Tecnología, Políticas y Educación, y enlaza Tokenización, DRM/IRM, SHA-256 y AES con CIA.', time: '6 min' },
-                  { id: 'c4_m10_estados_datos', url: 'actividad.html?id=c4_m10_estados_datos', tag: 'Simulador', name: 'Protector de Estados de los Datos', desc: 'Empareja DAS, RAID, NAS, SAN y Nube, y protege datos En reposo, En tránsito y En proceso frente a incidentes.', time: '7 min' },
-                  { id: 'c4_m10_gobernanza_contramedidas', url: 'actividad.html?id=c4_m10_gobernanza_contramedidas', tag: 'Arquitecto', name: 'Arquitecto de Gobernanza y Contramedidas', desc: 'Distingue contramedidas de Software vs. Hardware y clasifica Políticas (AUP), Estándares y Pautas (NIST/NSA).', time: '6 min' },
-                ],
-              },
-            ],
-          },
-
-          // -------------------------------------------------------------------
-          // CURSO 5 · DEFENSA DE LA RED (ACTIVO · 11 Módulos · 36 Actividades)
-          // Ajusta basePath (ej. '' o 'curso5/') según la carpeta donde vivan
-          // tus archivos HTML actuales de Defensa de la Red.
-          // -------------------------------------------------------------------
-          {
-            id: 'c5',
-            num: 5,
-            title: 'Curso 5 · Defensa de la Red',
-            shortName: 'Defensa de la Red',
-            desc: 'Módulos 1 al 11 completos (36 actividades): ACLs, firewalls, IPS, nube, PKI, VPN, NAC, SIEM y respuesta.',
-            status: 'active',
-            basePath: 'curso5/',
-            modules: [
-              {
-                id: 'c5_m1',
-                title: 'Módulo 1 · Comprender la Defensa',
-                img: 'img/c5_m1.png',
-                emoji: '🛡️',
-                sub: 'Defensa en profundidad, perímetro y superficies de ataque',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m1_vocab', url: 'm1_vocab.html', tag: 'Relaciona', name: 'Capas de Defensa en Profundidad', desc: 'Relaciona controles perimetrales, internos y de datos.', time: '4 min' },
-                  { id: 'c5_m1_esc', url: 'm1_escenarios.html', tag: 'Normal', name: 'Arquitectura Defensiva Empresarial', desc: 'Evalúa decisiones de segmentación DMZ y zonas de confianza.', time: '5 min' },
-                  { id: 'c5_m1_quiz', url: 'm1_quiz.html', tag: 'Flashcards', name: 'Vectores y Políticas de Defensa', desc: 'Repaso rápido de términos clave del Módulo 1.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c5_m2',
-                title: 'Módulo 2 · Seguridad de Sistemas y Redes',
-                img: 'img/c5_m2.png',
-                emoji: '🖥️',
-                sub: 'Endurecimiento de hosts, puertos, servicios y parches',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m2_ports', url: 'm2_puertos.html', tag: 'Relaciona', name: 'Puertos, Servicios y Protocolos', desc: 'Identifica servicios seguros vs inseguros (SSH, HTTPS, Telnet, FTP).', time: '4 min' },
-                  { id: 'c5_m2_hardening', url: 'm2_hardening.html', tag: 'Normal', name: 'Hardening de Servidores', desc: 'Aplica principio de mínimo privilegio y reducción de superficie.', time: '5 min' },
-                  { id: 'c5_m2_caso', url: 'm2_caso.html', tag: 'Difícil', name: 'Auditoría de Host Expuesto', desc: 'Detecta servicios innecesarios y corrige configuraciones.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c5_m3',
-                title: 'Módulo 3 · Protección de Terminales y Firewalls de Host',
-                img: 'img/c5_m3.png',
-                emoji: '💻',
-                sub: 'HIDS, EDR, firewall personal y control de aplicaciones',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m3_edr', url: 'm3_edr.html', tag: 'Relaciona', name: 'Antimalware, HIDS y EDR', desc: 'Distingue detección por firmas, heurística y comportamiento.', time: '4 min' },
-                  { id: 'c5_m3_fw', url: 'm3_hostfw.html', tag: 'Armar', name: 'Reglas de Firewall en el Host', desc: 'Configura reglas entrantes y salientes para estaciones.', time: '5 min' },
-                  { id: 'c5_m3_esc', url: 'm3_escenarios.html', tag: 'Normal', name: 'Contención en Endpoint', desc: 'Responde ante procesos anómalos detectados por HIDS.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c5_m4',
-                title: 'Módulo 4 · Listas de Control de Acceso (ACL)',
-                img: 'img/c5_m4.png',
-                emoji: '🚦',
-                sub: 'ACLs estándar, extendidas, wildcards y ubicación óptima',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m4_wild', url: 'm4_wildcards.html', tag: 'Armar', name: 'Constructor de Máscaras Wildcard', desc: 'Calcula wildcards exactas para subredes y hosts.', time: '5 min' },
-                  { id: 'c5_m4_acl', url: 'm4_acl.html', tag: 'Difícil', name: 'Diseño de ACL Extendida Cisco', desc: 'Ordena sentencias permit/deny sin bloquear tráfico legítimo.', time: '6 min' },
-                  { id: 'c5_m4_loc', url: 'm4_ubicacion.html', tag: 'Normal', name: 'Ubicación de ACLs en Routers', desc: 'Decide entre interfaz cercana al origen o al destino.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c5_m5',
-                title: 'Módulo 5 · Firewalls Perimetrales y Sistemas IPS',
-                img: 'img/c5_m5.png',
-                emoji: '🧱',
-                sub: 'Inspección con estado, NGFW, zonas, IDS vs IPS y firmas',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m5_tipos', url: 'm5_tipos.html', tag: 'Relaciona', name: 'Tipos de Firewall y Modos IPS', desc: 'Stateless, Stateful, Proxy, NGFW, IDS pasivo e IPS en línea.', time: '4 min' },
-                  { id: 'c5_m5_zpf', url: 'm5_zonas.html', tag: 'Armar', name: 'Zonas Inside, Outside y DMZ', desc: 'Ubica servidores web, bases de datos y tráfico permitido.', time: '5 min' },
-                  { id: 'c5_m5_ips', url: 'm5_ips.html', tag: 'Normal', name: 'Afinación de Firmas IPS', desc: 'Reduce falsos positivos sin introducir falsos negativos.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c5_m6',
-                title: 'Módulo 6 · Seguridad de Nube y Virtualización',
-                img: 'img/c5_m6.png',
-                emoji: '☁️',
-                sub: 'IaaS/PaaS/SaaS, responsabilidad compartida, contenedores e hipervisores',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m6_resp', url: 'm6_responsabilidad.html', tag: 'Armar', name: 'Matriz de Responsabilidad Compartida', desc: 'Asigna controles entre cliente y proveedor en IaaS, PaaS y SaaS.', time: '5 min' },
-                  { id: 'c5_m6_virt', url: 'm6_virtual.html', tag: 'Relaciona', name: 'Hipervisores, VMs y Contenedores', desc: 'Riesgos de VM escape, aislamiento y seguridad de imágenes.', time: '4 min' },
-                  { id: 'c5_m6_cloud', url: 'm6_escenarios.html', tag: 'Normal', name: 'Seguridad IAM y Buckets Cloud', desc: 'Corrige exposiciones frecuentes en entornos nube.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c5_m7',
-                title: 'Módulo 7 · Criptografía e Infraestructura PKI',
-                img: 'img/c5_m7.png',
-                emoji: '🔐',
-                sub: 'AES, RSA, ECC, SHA-256, firmas digitales, CA y certificados X.509',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m7_algos', url: 'm7_algoritmos.html', tag: 'Relaciona', name: 'Cifrado Simétrico, Asimétrico y Hashing', desc: 'Compara AES, RSA, Diffie-Hellman, SHA-256 y HMAC.', time: '4 min' },
-                  { id: 'c5_m7_pki', url: 'm7_pki.html', tag: 'Normal', name: 'Flujo de Certificados y Revocación', desc: 'Autoridades CA, RA, CRL, OCSP y cadenas de confianza.', time: '5 min' },
-                  { id: 'c5_m7_firma', url: 'm7_firma.html', tag: 'Difícil', name: 'Integridad, Autenticidad y No Repudio', desc: 'Verifica el uso combinado de hash y clave privada.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c5_m8',
-                title: 'Módulo 8 · Tecnologías VPN y Acceso Remoto',
-                img: 'img/c5_m8.png',
-                emoji: '🚇',
-                sub: 'IPsec (AH/ESP, IKE), SSL/TLS VPN, Site-to-Site y acceso remoto',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m8_ipsec', url: 'm8_ipsec.html', tag: 'Relaciona', name: 'Arquitectura IPsec y Protocolos', desc: 'Diferencia AH, ESP, modo transporte, modo túnel e IKE.', time: '4 min' },
-                  { id: 'c5_m8_vpn', url: 'm8_vpn.html', tag: 'Normal', name: 'Site-to-Site vs Remote Access VPN', desc: 'Elige la topología VPN óptima según sucursales y usuarios.', time: '5 min' },
-                  { id: 'c5_m8_zero', url: 'm8_ztna.html', tag: 'Flashcards', name: 'De VPN Tradicional a Zero Trust', desc: 'Principios de verificación continua y microsegmentación.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c5_m9',
-                title: 'Módulo 9 · Seguridad Inalámbrica y Control NAC',
-                img: 'img/c5_m9.png',
-                emoji: '📶',
-                sub: 'WPA2/WPA3, 802.1X, RADIUS, TACACS+, AAA y postura de acceso',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m9_wifi', url: 'm9_wifi.html', tag: 'Relaciona', name: 'Estándares WPA2, WPA3 y Ataques Wi-Fi', desc: 'Identifica Evil Twin, Rogue AP, deautenticación y SAE.', time: '4 min' },
-                  { id: 'c5_m9_aaa', url: 'm9_aaa.html', tag: 'Normal', name: 'AAA: RADIUS vs TACACS+', desc: 'Compara puertos, cifrado y separación de comandos.', time: '5 min' },
-                  { id: 'c5_m9_8021x', url: 'm9_8021x.html', tag: 'Armar', name: 'Flujo 802.1X (Suplicante, Autenticador, AS)', desc: 'Ordena los mensajes EAP durante la autenticación.', time: '5 min' },
-                  { id: 'c5_m9_nac', url: 'm9_nac.html', tag: 'Normal', name: 'Control de Acceso a la Red (NAC)', desc: 'Evalúa postura del endpoint y VLAN de cuarentena.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c5_m10',
-                title: 'Módulo 10 · Datos de Seguridad, Logs y SIEM',
-                img: 'img/c5_m10.png',
-                emoji: '📊',
-                sub: 'Syslog, NTP, NetFlow, PCAP, SNMP y correlación SIEM',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m10_tele', url: 'm10_telemetria.html', tag: 'Relaciona', name: 'Fuentes de Telemetría de Seguridad', desc: 'Syslog, NetFlow, SNMP traps, capturas PCAP y logs Windows.', time: '4 min' },
-                  { id: 'c5_m10_ntp', url: 'm10_ntp.html', tag: 'Normal', name: 'Sincronización NTP y Severidades Syslog', desc: 'Interpreta niveles 0–7 de Syslog y correlación temporal.', time: '5 min' },
-                  { id: 'c5_m10_siem', url: 'm10_siem.html', tag: 'Difícil', name: 'Normalización y Correlación en SIEM', desc: 'Detecta ataques multietapa cruzando proxy, AD y firewall.', time: '6 min' },
-                  { id: 'c5_m10_pcap', url: 'm10_pcap.html', tag: 'Arcade', name: 'Inspector de Flujos y Paquetes', desc: 'Clasifica anomalías de red en tiempo real.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c5_m11',
-                title: 'Módulo 11 · Evaluación de Alertas y Respuesta Inicial',
-                img: 'img/c5_m11.png',
-                emoji: '🚨',
-                sub: 'Triaje SOC, falsos positivos/negativos, playbooks y escalamiento',
-                status: 'active',
-                acts: [
-                  { id: 'c5_m11_triaje', url: 'm11_triaje.html', tag: 'Normal', name: 'Matriz de Clasificación de Alertas', desc: 'Distingue Verdadero/Falso Positivo y Verdadero/Falso Negativo.', time: '5 min' },
-                  { id: 'c5_m11_soc', url: 'm11_soc.html', tag: 'Difícil', name: 'Escalamiento Tier 1 a Tier 2', desc: 'Documenta incidentes con evidencia verificada en el SOC.', time: '6 min' },
-                  { id: 'c5_m11_play', url: 'm11_playbook.html', tag: 'Armar', name: 'Secuencia de Playbook Inicial', desc: 'Ordena pasos de verificación, contención y notificación.', time: '5 min' },
-                  { id: 'c5_m11_repaso', url: 'm11_final.html', tag: 'Súper', name: 'Simulador Integrador Defensa de la Red', desc: 'Reto final de los Módulos 1 al 11 de Defensa de la Red.', time: '7 min' },
-                ],
-              },
-            ],
-          },
-
-          // -------------------------------------------------------------------
-          // CURSO 6 · ADMINISTRACIÓN DE AMENAZAS CIBERNÉTICAS (ACTIVO · 6 Módulos · 21 Actividades)
-          // -------------------------------------------------------------------
-          {
-            id: 'c6',
-            num: 6,
-            title: 'Curso 6 · Administración de Amenazas Cibernéticas',
-            shortName: 'Amenazas Cibernéticas',
-            desc: 'Módulos 1 al 6 completos (21 actividades): gobernanza, CLI/pentest, CTI, CVSS v3.1, riesgos ALE y forense digital.',
-            status: 'active',
-            basePath: '',
-            modules: [
-              {
-                id: 'c6_m1',
-                title: 'Módulo 1 · Gobernanza y Cumplimiento',
-                img: 'img/c6_m1.png',
-                emoji: '⚖️',
-                sub: 'Roles de datos, políticas, ética, leyes regulatorias y marcos ISO/CIS/SOC 2',
-                status: 'active',
-                acts: [
-                  { id: 'm1_vocab', url: 'actividad.html?id=m1_vocab', tag: 'Relaciona', name: 'Roles, Políticas y Ética de Datos', desc: 'Propietario, Controlador, Procesador, Custodio, DPO, políticas y ética.', time: '4 min' },
-                  { id: 'm1_leyes', url: 'actividad.html?id=m1_leyes', tag: 'Normal', name: 'Leyes y Estándares de Cumplimiento', desc: 'FISMA, GLBA, SOX, PCI-DSS, HIPAA, FERPA, COPPA, ECPA, CFAA y PIA.', time: '5 min' },
-                  { id: 'm1_marcos', url: 'actividad.html?id=m1_marcos', tag: 'Difícil', name: 'Auditoría Cloud: ISO 27000, CIS y SOC 2', desc: 'Dominios ISO, tríada CIA, estados de datos, CIS, CSA CCM, SOC 2 y CMMC.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c6_m2',
-                title: 'Módulo 2 · Pruebas de Seguridad de la Red',
-                img: 'img/c6_m2.png',
-                emoji: '🔎',
-                sub: 'Utilidades CLI, OSINT, cajas, Red/Blue/White/Purple Team, SIEM/SOAR y Arcade',
-                status: 'active',
-                acts: [
-                  { id: 'm2_cli', url: 'actividad.html?id=m2_cli', tag: 'Relaciona', name: 'Utilidades CLI de Red y Escaneo', desc: 'ipconfig/ifconfig, ping, arp, tracert, nslookup/dig, netstat, nbtstat, nmap, netcat, hping, SuperScan y Tripwire.', time: '5 min' },
-                  { id: 'm2_pentest', url: 'actividad.html?id=m2_pentest', tag: 'Normal', name: 'Escaneos, OSINT, Cajas y Herramientas', desc: '8 escenarios: credenciales, escaneo intrusivo, ST&E, OSINT, Cajas y Nessus/Wireshark/Metasploit.', time: '5 min' },
-                  { id: 'm2_equipos', url: 'actividad.html?id=m2_equipos', tag: 'Armar', name: 'Equipos, Fases Pentest y SIEM/SOAR', desc: '3 etapas: SIEM vs SOAR, 4 Fases de Penetración y Equipos + Analizadores de paquetes.', time: '5 min' },
-                  { id: 'm2_arcade', url: 'm2_arcade.html', tag: 'Arcade', name: 'SOC Network Defender 2.0', desc: 'Arcade Canvas 5:00 con 10 vidas, oleadas, combos x1–x4, tips en vivo y 3 Power-Ups.', time: '5 min' },
-                ],
-              },
-              {
-                id: 'c6_m3',
-                title: 'Módulo 3 · Inteligencia contra las Amenazas',
-                img: 'img/c6_m3.png',
-                emoji: '🧠',
-                sub: 'SANS ISC, MITRE, FIRST, Talos, STIX, TAXII, CybOX, MISP y AIS',
-                status: 'active',
-                acts: [
-                  { id: 'm3_vocab', url: 'actividad.html?id=m3_vocab', tag: 'Flashcards', name: 'Organizaciones y Conceptos CTI', desc: 'SANS ISC, MITRE, FIRST, (ISC)², CIS, Cisco Talos, CVE, IOC, TTP, TIP.', time: '5 min' },
-                  { id: 'm3_estandares', url: 'actividad.html?id=m3_estandares', tag: 'Normal', name: 'Estándares STIX, TAXII, CybOX y MISP', desc: 'Formatos y protocolos automatizados de intercambio de inteligencia.', time: '5 min' },
-                  { id: 'm3_investigacion', url: 'actividad.html?id=m3_investigacion', tag: 'Difícil', name: 'Investigación CTI de Alerta Emergente', desc: 'Correlación de CVE, feeds de Talos y distribución STIX/TAXII.', time: '6 min' },
-                ],
-              },
-              {
-                id: 'c6_m4',
-                title: 'Módulo 4 · Evaluación de Vulnerabilidades de Terminales',
-                img: 'img/c6_m4.png',
-                emoji: '🩺',
-                sub: 'Líneas base, NBA, constructor CVSS v3.1, MDM y gestión de parches',
-                status: 'active',
-                acts: [
-                  { id: 'm4_perfiles', url: 'actividad.html?id=m4_perfiles', tag: 'Normal', name: 'Líneas Base, Perfilado y Detección NBA', desc: 'Rendimiento, duración de sesión, anomalías NBA y reglas.', time: '5 min' },
-                  { id: 'm4_cvss', url: 'actividad.html?id=m4_cvss', tag: 'Súper', name: 'Constructor de Vector CVSS v3.1', desc: 'Construye vectores CVSS:3.1 en vivo y distingue Base, Temporal y Ambiental.', time: '6 min' },
-                  { id: 'm4_parches', url: 'actividad.html?id=m4_parches', tag: 'Relaciona', name: 'Ciclo de Vulnerabilidades, MDM y Parches', desc: '6 fases del ciclo, MDM, Puppet/Chef/Ansible y técnicas de parches.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c6_m5',
-                title: 'Módulo 5 · Administración de Riesgos y Controles de Seguridad',
-                img: 'img/c6_m5.png',
-                emoji: '📐',
-                sub: 'Cálculo EF/SLE/ARO/ALE, mapa de calor, tratamiento y controles funcionales',
-                status: 'active',
-                acts: [
-                  { id: 'm5_formulas', url: 'actividad.html?id=m5_formulas', tag: 'Difícil', name: 'Calculadora de Riesgo: EF, SLE, ARO y ALE', desc: '4 casos cuantitativos paso a paso y mapa de calor cualitativo.', time: '6 min' },
-                  { id: 'm5_estrategias', url: 'actividad.html?id=m5_estrategias', tag: 'Normal', name: 'Estrategias y Niveles de Riesgo', desc: 'Evitar, reducir, transferir, aceptar; negligencia vs debido cuidado.', time: '5 min' },
-                  { id: 'm5_controles', url: 'actividad.html?id=m5_controles', tag: 'Relaciona', name: 'Controles Funcionales y Fuentes de Amenaza', desc: 'Controles administrativos, técnicos, físicos y 6 funcionales.', time: '4 min' },
-                ],
-              },
-              {
-                id: 'c6_m6',
-                title: 'Módulo 6 · Análisis, Respuesta a Incidentes y Forense Digital',
-                img: 'img/c6_m6.png',
-                emoji: '🔬',
-                sub: 'NIST 800-86, RFC 3227, Kill Chain, Modelo Diamante, NIST 800-61r2 y Viborita',
-                status: 'active',
-                acts: [
-                  { id: 'm6_forense', url: 'actividad.html?id=m6_forense', tag: 'Armar', name: 'Orden de Volatilidad RFC 3227 y Evidencia', desc: 'Flujo NIST 800-86, jerarquía RFC 3227 y Cadena de Custodia.', time: '5 min' },
-                  { id: 'm6_kill_diamante', url: 'actividad.html?id=m6_kill_diamante', tag: 'Normal', name: 'Kill Chain, Modelo Diamante y ATT&CK', desc: '7 fases Kill Chain, 4 vértices del Diamante y tácticas ATT&CK.', time: '5 min' },
-                  { id: 'm6_nist_drp', url: 'actividad.html?id=m6_nist_drp', tag: 'Relaciona', name: 'NIST 800-61r2, CSIRC, BCP/DRP y Métricas', desc: 'Precursor/indicador, BIA, RTO, RPO, MTTR, MTBF y ejercicios.', time: '4 min' },
-                  { id: 'm6_viborita', url: 'm6_viborita.html', tag: 'Viborita', name: 'Viborita 2.0 · Kill Chain & Respuesta CSIRT', desc: 'Viborita con 3 velocidades, D-pad/swipe y 5 Power-Ups CSIRT.', time: '4 min' },
-                  { id: 'm6_reto', url: 'actividad.html?id=m6_reto', tag: 'Reto Final', name: 'Escudo Global Curso 6 (M1–M6)', desc: 'Evaluación integradora final de los 6 módulos de Administración de Amenazas Cibernéticas.', time: '6 min' },
-                ],
-              },
-            ],
-          },
-        ];
-
-        // =====================================================================
-        // 3. ESTADO DEL HUB Y SINCRONIZACIÓN CON ND + save_score.php
-        // =====================================================================
-        const COURSE_PREF_KEY = 'nd_hub_selected_course_v1';
-
-        const authSec = document.getElementById('auth-section');
-        const userBar = document.getElementById('userBar');
-        const maratonHero = document.getElementById('maratonHero');
-        const hubContent = document.getElementById('hubContent');
-        const coursesTabs = document.getElementById('coursesTabs');
-        const activeCourseBanner = document.getElementById('activeCourseBanner');
-        const catalogSec = document.getElementById('catalog-section');
-        const authMsg = document.getElementById('auth-msg');
-        const tabReg = document.getElementById('tab-register');
+        const guestView = document.getElementById('auth-guest-view');
+        const activeView = document.getElementById('auth-active-view');
+        const activeAliasEl = document.getElementById('active-alias');
+        const activeSummaryEl = document.getElementById('active-local-summary');
         const tabLog = document.getElementById('tab-login');
-        const authSubmit = document.getElementById('btn-auth-submit');
+        const tabReg = document.getElementById('tab-register');
+        const authMsg = document.getElementById('auth-msg');
         const authForm = document.getElementById('auth-form');
+        const authSubmit = document.getElementById('btn-auth-submit');
         const inpAlias = document.getElementById('inp-alias');
         const inpEmail = document.getElementById('inp-email');
+        const btnCoverLogout = document.getElementById('btn-cover-logout');
 
-        let authMode = 'register';
-        let bestMap = {};
-        let liveStats = { active_now: 0, today: 0 };
-        let searchQuery = '';
+        let authMode = 'login';
 
-        function resolveDefaultCourseId() {
-          const saved = sessionStorage.getItem(COURSE_PREF_KEY) || localStorage.getItem(COURSE_PREF_KEY);
-          if (saved && COURSES.some((c) => c.id === saved)) return saved;
-          const activeList = COURSES.filter((c) => c.status === 'active' || c.status === 'partial');
-          return activeList.length ? activeList[activeList.length - 1].id : COURSES[0].id;
-        }
-        let selectedCourseId = resolveDefaultCourseId();
-
-        function saveSelectedCourse(id) {
-          selectedCourseId = id;
-          try {
-            sessionStorage.setItem(COURSE_PREF_KEY, id);
-            localStorage.setItem(COURSE_PREF_KEY, id);
-          } catch {}
-        }
-
-        function resolveActUrl(basePath, rawUrl) {
-          if (!rawUrl) return '#';
-          if (/^(https?:\/\/|\/)/i.test(rawUrl)) return rawUrl;
-          const base = basePath ? (basePath.endsWith('/') ? basePath : `${basePath}/`) : '';
-          return `${base}${rawUrl}`;
-        }
-
-        function getActiveActsOfCourse(course) {
-          if (!course || course.status === 'soon') return [];
-          const list = [];
-          (course.modules || []).forEach((m) => {
-            if (m.status === 'active') {
-              if (Array.isArray(m.acts)) {
-                m.acts.forEach((a) => list.push(a));
-              }
-              if (m.appUrl && m.appScoreId) {
-                list.push({ id: m.appScoreId, name: m.title });
-              }
-            }
-          });
-          return list;
-        }
-
-        function computeCourseProgress(course) {
-          const acts = getActiveActsOfCourse(course);
-          let completed = 0;
-          let pts = 0;
-          acts.forEach((a) => {
-            const b = bestMap[a.id];
-            if (b && typeof b.points === 'number') {
-              completed++;
-              pts += b.points;
-            }
-          });
-          return { completed, total: acts.length, pts };
-        }
-
-        function computeGlobalProgress() {
-          let totalActiveActs = 0;
-          let completed = 0;
-          let totalPts = 0;
-
-          COURSES.forEach((c) => {
-            const p = computeCourseProgress(c);
-            totalActiveActs += p.total;
-            completed += p.completed;
-            totalPts += p.pts;
-          });
-
-          if (MARATON_CONFIG.enabled) {
-            totalActiveActs += 1;
-            const mb = bestMap[MARATON_CONFIG.id];
-            if (mb && typeof mb.points === 'number') {
-              completed += 1;
-              totalPts += mb.points;
-            }
-          }
-
-          return { completed, totalActiveActs, totalPts };
-        }
-
-        function scoreClass(pts) {
-          if (pts === null || pts === undefined) return 'none';
-          if (pts >= 80) return 'high';
-          if (pts >= 60) return 'mid';
-          return 'low';
-        }
-
-        function tagStyleClass(tag) {
-          const t = String(tag || '').toLowerCase();
-          if (t.includes('difícil') || t.includes('dificil') || t.includes('crisis') || t.includes('misión') || t.includes('mision')) return 'tag-hard';
-          if (t.includes('súper') || t.includes('super') || t.includes('reto final')) return 'tag-super';
-          if (t.includes('arcade') || t.includes('viborita')) return 'tag-game';
-          return '';
-        }
-
-        function statusLabel(st) {
-          if (st === 'active') return 'Activo';
-          if (st === 'partial') return 'En progreso';
-          return 'Próximamente';
-        }
-
-        // Selector de tema institucional y botones de audio
-        ND.renderThemeSelector('#theme-switcher-top');
-        ND.renderSoundToggle('#btn-audio-top');
-        ND.renderSoundToggle('#btn-audio-bar');
+        ND.renderThemeSelector('#theme-switcher-landing');
+        ND.renderSoundToggle('#btn-audio-landing');
 
         function setAuthMode(mode) {
           authMode = mode;
-          tabReg.classList.toggle('active', mode === 'register');
           tabLog.classList.toggle('active', mode === 'login');
-          tabReg.setAttribute('aria-selected', mode === 'register' ? 'true' : 'false');
+          tabReg.classList.toggle('active', mode === 'register');
           tabLog.setAttribute('aria-selected', mode === 'login' ? 'true' : 'false');
-          authSubmit.textContent = mode === 'register' ? 'Crear cuenta y comenzar' : 'Iniciar sesión';
+          tabReg.setAttribute('aria-selected', mode === 'register' ? 'true' : 'false');
+          authSubmit.textContent = mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta y comenzar';
           authMsg.innerHTML = '';
         }
 
-        tabReg.addEventListener('click', () => {
-          ND.SFX.click();
-          setAuthMode('register');
-        });
         tabLog.addEventListener('click', () => {
           ND.SFX.click();
           setAuthMode('login');
         });
+        tabReg.addEventListener('click', () => {
+          ND.SFX.click();
+          setAuthMode('register');
+        });
+
+        function renderAuthCard() {
+          const user = ND.getUser();
+          if (user) {
+            guestView.hidden = true;
+            activeView.hidden = false;
+            activeAliasEl.textContent = user.alias;
+            const localScores = ND.getLocalScores();
+            const entries = Object.values(localScores || {}).filter((x) => x && typeof x.points === 'number');
+            const totalPts = entries.reduce((sum, x) => sum + x.points, 0);
+            activeSummaryEl.textContent = `${entries.length} actividad${entries.length === 1 ? '' : 'es'} · ${totalPts} pts`;
+          } else {
+            activeView.hidden = true;
+            guestView.hidden = false;
+          }
+        }
 
         const params = new URLSearchParams(window.location.search);
-        if (params.get('auth') === 'required') {
-          authMsg.innerHTML = '<div class="alert alert-info">Regístrate o inicia sesión para guardar tus puntajes y aparecer en el tablero en vivo.</div>';
+        if (params.get('auth') === 'required' && !ND.getUser()) {
+          authMsg.innerHTML = '<div class="alert alert-info">Inicia sesión o regístrate para acceder a las actividades y guardar tus puntajes en el tablero.</div>';
         }
 
         authForm.addEventListener('submit', async (e) => {
@@ -1199,357 +383,37 @@
 
           authSubmit.disabled = true;
           authSubmit.textContent = 'Validando...';
+          let succeeded = false;
           try {
             if (authMode === 'register') {
               await ND.register(alias, email);
             } else {
               await ND.login(alias, email);
             }
+            succeeded = true;
             ND.SFX.powerup();
-            await syncScoresAndStats();
-            renderHub();
+            window.location.href = '/actividades.html';
           } catch (err) {
             ND.SFX.wrong();
             authMsg.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
           } finally {
-            authSubmit.disabled = false;
-            authSubmit.textContent = authMode === 'register' ? 'Crear cuenta y comenzar' : 'Iniciar sesión';
+            if (!succeeded) {
+              authSubmit.disabled = false;
+              authSubmit.textContent = authMode === 'login' ? 'Iniciar sesión' : 'Crear cuenta y comenzar';
+            }
           }
         });
 
-        document.getElementById('btn-logout').addEventListener('click', () => {
+        btnCoverLogout.addEventListener('click', () => {
           ND.SFX.click();
-          ND.logout();
+          try {
+            localStorage.removeItem(ND.STORAGE_KEY);
+          } catch {}
+          setAuthMode('login');
+          renderAuthCard();
         });
 
-        async function syncScoresAndStats() {
-          const user = ND.getUser();
-          bestMap = Object.assign({}, ND.getLocalScores());
-          try {
-            const data = await ND.fetchBoard();
-            if (data && data.stats) {
-              liveStats = {
-                active_now: Number(data.stats.active_now || 0),
-                today: Number(data.stats.today || 0),
-              };
-            }
-            if (user && data && data.scores) {
-              const lower = user.alias.toLowerCase();
-              Object.entries(data.scores).forEach(([actId, list]) => {
-                const mine = (list || []).find((row) => String(row.alias || '').toLowerCase() === lower);
-                if (mine) {
-                  ND.setLocalScore(actId, mine);
-                  const prev = bestMap[actId];
-                  if (!prev || mine.points >= prev.points) {
-                    bestMap[actId] = mine;
-                  }
-                }
-              });
-            }
-          } catch {
-            // Conserva puntajes locales si el tablero no responde
-          }
-        }
-
-        function renderMaratonHero() {
-          const best = bestMap[MARATON_CONFIG.id];
-          const hasBest = best && typeof best.points === 'number';
-          const enabled = Boolean(MARATON_CONFIG.enabled);
-          const user = ND.getUser();
-
-          const actionHtml = enabled
-            ? `<a href="${esc(MARATON_CONFIG.url)}" id="btn-play-maraton" class="btn btn-gold" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
-                ${hasBest ? '🏁 Mejorar puntaje' : '🏁 Jugar Maratón'}
-              </a>`
-            : `<button type="button" class="btn btn-ghost" disabled>🔒 Próximamente</button>`;
-
-          maratonHero.innerHTML = `
-            <article class="maraton-hero">
-              <div class="maraton-hero-left">
-                <div class="maraton-eyebrow">
-                  <span class="status-badge ${enabled ? 'status-active' : 'status-soon'}">
-                    ${enabled ? 'DISPONIBLE' : 'PRÓXIMAMENTE'}
-                  </span>
-                  <span style="font-size:0.84rem;color:#E8D595;font-weight:700;">⏱ ${esc(MARATON_CONFIG.time)}</span>
-                  ${!user ? '<span style="font-size:0.8rem;color:rgba(246,242,234,0.75);">· Comparte tu sesión al iniciar</span>' : ''}
-                </div>
-                <h2 class="maraton-title">${esc(MARATON_CONFIG.title)}</h2>
-                <p class="maraton-subtitle">${esc(MARATON_CONFIG.subtitle)}</p>
-                <p class="maraton-desc">${esc(MARATON_CONFIG.desc)}</p>
-              </div>
-              <div class="maraton-hero-right">
-                <div class="maraton-best-box tabular-nums">
-                  ${hasBest ? `Mejor puntaje: ${best.points}/100 pts` : 'Sin puntaje registrado aún'}
-                </div>
-                ${actionHtml}
-              </div>
-            </article>
-          `;
-        }
-
-        function renderCourseTabs() {
-          coursesTabs.innerHTML = COURSES.map((course) => {
-            const isSelected = course.id === selectedCourseId;
-            const prog = computeCourseProgress(course);
-            const progText = prog.total > 0
-              ? `${prog.completed}/${prog.total} completadas · ${prog.pts} pts`
-              : 'Módulos en preparación';
-
-            return `
-              <button
-                type="button"
-                role="tab"
-                aria-selected="${isSelected ? 'true' : 'false'}"
-                class="course-tab ${isSelected ? 'active' : ''}"
-                data-course-id="${esc(course.id)}"
-              >
-                <div class="course-tab-top">
-                  <span class="course-tab-num">Curso ${course.num}</span>
-                  <span class="course-tab-pill ${esc(course.status)}">${esc(statusLabel(course.status))}</span>
-                </div>
-                <div class="course-tab-name">${esc(course.shortName)}</div>
-                <div class="course-tab-stats tabular-nums">${esc(progText)}</div>
-              </button>
-            `;
-          }).join('');
-
-          coursesTabs.querySelectorAll('.course-tab').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              ND.SFX.click();
-              searchQuery = '';
-              saveSelectedCourse(btn.getAttribute('data-course-id'));
-              renderCoursesArea();
-            });
-          });
-        }
-
-        function renderCoursesArea() {
-          renderCourseTabs();
-          const course = COURSES.find((c) => c.id === selectedCourseId) || COURSES[0];
-          const prog = computeCourseProgress(course);
-
-          activeCourseBanner.innerHTML = `
-            <div style="flex:1;min-width:240px;">
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
-                <span class="status-badge status-${esc(course.status)}">${esc(statusLabel(course.status))}</span>
-                <span style="font-size:0.84rem;color:#E8D595;font-weight:700;" class="tabular-nums">
-                  ${prog.total > 0 ? `${prog.completed}/${prog.total} actividades · ${prog.pts} pts` : '0 actividades activas'}
-                </span>
-              </div>
-              <h2 style="margin:0;font-size:1.28rem;color:#FFFFFF;">${esc(course.title)}</h2>
-              <p style="margin:4px 0 0;font-size:0.88rem;color:rgba(246,242,234,0.82);">${esc(course.desc)}</p>
-            </div>
-            <div class="course-search-wrap">
-              <label for="courseSearch" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Buscar módulo o actividad</label>
-              <input
-                type="search"
-                id="courseSearch"
-                class="course-search-input"
-                placeholder="🔍 Buscar módulo o actividad..."
-                value="${esc(searchQuery)}"
-              />
-            </div>
-          `;
-
-          const searchEl = document.getElementById('courseSearch');
-          searchEl.addEventListener('input', (e) => {
-            searchQuery = e.target.value;
-            renderModulesGrid(course);
-          });
-
-          renderModulesGrid(course);
-        }
-
-        function renderModulesGrid(course) {
-          const q = searchQuery.trim().toLowerCase();
-          const modules = course.modules || [];
-
-          if (course.status === 'soon' && modules.length === 0) {
-            catalogSec.innerHTML = `
-              <article class="card module-card module-locked" style="grid-column:1 / -1;">
-                <div class="module-header">
-                  <div class="module-head-media">
-                    <div class="mod-thumb-fallback" aria-hidden="true">🔒</div>
-                    <div>
-                      <div class="module-kicker">Curso ${course.num} · Ruta Cisco NetAcad</div>
-                      <h3 class="module-title">${esc(course.title)}</h3>
-                      <p class="module-desc">${esc(course.desc)}</p>
-                    </div>
-                  </div>
-                  <span class="status-badge status-soon">🔒 Próximamente</span>
-                </div>
-                <div class="module-locked-box">
-                  <span>Este curso está reservado en tu ruta de especialización y se habilitará conforme avancemos en el calendario.</span>
-                  <button type="button" class="btn btn-outline btn-sm" disabled>🔒 Próximamente</button>
-                </div>
-              </article>
-            `;
-            return;
-          }
-
-          const filtered = modules.filter((m) => {
-            if (!q) return true;
-            const modMatch = `${m.title} ${m.sub}`.toLowerCase().includes(q);
-            const actMatch = (m.acts || []).some((a) => `${a.name} ${a.desc} ${a.tag}`.toLowerCase().includes(q));
-            return modMatch || actMatch;
-          });
-
-          if (!filtered.length) {
-            catalogSec.innerHTML = `
-              <div class="card module-card" style="grid-column:1 / -1;text-align:center;color:var(--muted);">
-                No se encontraron módulos o actividades que coincidan con "<strong>${esc(searchQuery)}</strong>".
-              </div>
-            `;
-            return;
-          }
-
-          catalogSec.innerHTML = filtered
-            .map((mod) => {
-              const isLocked = mod.status !== 'active';
-              const acts = mod.acts || [];
-              let modDone = 0;
-              let modPts = 0;
-
-              acts.forEach((a) => {
-                const b = bestMap[a.id];
-                if (b && typeof b.points === 'number') {
-                  modDone++;
-                  modPts += b.points;
-                }
-              });
-
-              const thumbHtml = mod.img
-                ? `<img src="${esc(mod.img)}" alt="" class="mod-thumb" data-fallback-emoji="${esc(mod.emoji || '🛡️')}" />`
-                : `<div class="mod-thumb-fallback" aria-hidden="true">${esc(mod.emoji || '🛡️')}</div>`;
-
-              if (isLocked) {
-                return `
-                  <article class="card module-card module-locked">
-                    <div class="module-header">
-                      <div class="module-head-media">
-                        ${thumbHtml}
-                        <div>
-                          <div class="module-kicker">Curso ${course.num} · En preparación</div>
-                          <h3 class="module-title">${esc(mod.title)}</h3>
-                          <p class="module-desc">${esc(mod.sub)}</p>
-                        </div>
-                      </div>
-                      <span class="status-badge status-soon">🔒 Próximamente</span>
-                    </div>
-                    <div class="module-locked-box">
-                      <span>${acts.length ? `${acts.length} actividades diseñadas en espera de activación.` : 'Módulo en preparación para el siguiente corte.'}</span>
-                      <button type="button" class="btn btn-outline btn-sm" disabled>🔒 Próximamente</button>
-                    </div>
-                  </article>
-                `;
-              }
-
-              const miniAppHtml = mod.appUrl
-                ? `<div class="miniapp-banner">
-                    <div>
-                      <strong style="font-size:0.9rem;color:var(--dg2);">Aplicación interactiva integrada</strong>
-                      <div style="font-size:0.8rem;color:var(--muted);">Acceso directo a la mini-aplicación del módulo</div>
-                    </div>
-                    <a href="${esc(resolveActUrl(course.basePath, mod.appUrl))}" class="btn btn-primary btn-sm" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
-                      ${esc(mod.appLabel || 'Abrir módulo')}
-                    </a>
-                  </div>`
-                : '';
-
-              const visibleActs = q
-                ? acts.filter((a) => `${a.name} ${a.desc} ${a.tag}`.toLowerCase().includes(q) || `${mod.title} ${mod.sub}`.toLowerCase().includes(q))
-                : acts;
-
-              const actsHtml = visibleActs
-                .map((act) => {
-                  const best = bestMap[act.id];
-                  const hasScore = best && typeof best.points === 'number';
-                  const ptsLabel = hasScore ? `${best.points}/100 pts` : 'Sin puntaje';
-                  const cls = scoreClass(hasScore ? best.points : null);
-                  const fullUrl = resolveActUrl(course.basePath, act.url);
-                  return `
-                    <div class="activity-row">
-                      <div class="activity-info">
-                        <div class="activity-title-line">
-                          <span class="activity-title">${esc(act.name)}</span>
-                          <span class="activity-tag ${esc(tagStyleClass(act.tag))}">${esc(act.tag)}</span>
-                        </div>
-                        <div style="font-size:0.82rem;color:var(--muted);margin-top:2px;">${esc(act.desc)}</div>
-                        <div class="activity-meta">
-                          <span>⏱ ${esc(act.time)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span class="score-pill ${cls} tabular-nums">${esc(ptsLabel)}</span>
-                        </div>
-                      </div>
-                      <a href="${esc(fullUrl)}" class="btn ${hasScore ? 'btn-outline' : 'btn-primary'} btn-sm" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
-                        ${hasScore ? 'Mejorar' : 'Jugar'}
-                      </a>
-                    </div>
-                  `;
-                })
-                .join('');
-
-              return `
-                <article class="card module-card">
-                  <div class="module-header">
-                    <div class="module-head-media">
-                      ${thumbHtml}
-                      <div>
-                        <div class="module-kicker">Curso ${course.num} · ${esc(course.shortName)}</div>
-                        <h3 class="module-title">${esc(mod.title)}</h3>
-                        <p class="module-desc">${esc(mod.sub)}</p>
-                      </div>
-                    </div>
-                    <div class="module-score-summary tabular-nums">${modDone}/${acts.length} · ${modPts} pts</div>
-                  </div>
-                  ${miniAppHtml}
-                  <div class="activity-list">${actsHtml}</div>
-                </article>
-              `;
-            })
-            .join('');
-
-          // Enlaza fallback automático de imágenes con ND.imgFallback
-          catalogSec.querySelectorAll('img.mod-thumb').forEach((img) => {
-            const emoji = img.getAttribute('data-fallback-emoji') || '🛡️';
-            img.addEventListener('error', () => ND.imgFallback(img, emoji));
-            if (img.complete && img.naturalWidth === 0) {
-              ND.imgFallback(img, emoji);
-            }
-          });
-        }
-
-        function renderUserBar() {
-          const user = ND.getUser();
-          if (!user) {
-            authSec.hidden = false;
-            userBar.hidden = true;
-            return;
-          }
-          authSec.hidden = true;
-          userBar.hidden = false;
-          document.getElementById('ub-alias').textContent = user.alias;
-          document.getElementById('ub-live-text').textContent = `En vivo · ${liveStats.active_now} activos · ${liveStats.today} hoy`;
-
-          const globalProg = computeGlobalProgress();
-          document.getElementById('ub-progress').textContent =
-            `${globalProg.completed}/${globalProg.totalActiveActs} completadas · ${globalProg.totalPts} pts`;
-          const pct = globalProg.totalActiveActs > 0
-            ? Math.round((globalProg.completed / globalProg.totalActiveActs) * 100)
-            : 0;
-          document.getElementById('ub-bar').style.width = `${pct}%`;
-        }
-
-        function renderHub() {
-          renderUserBar();
-          renderMaratonHero();
-          renderCoursesArea();
-        }
-
-        // Inicialización inmediata + sincronización en vivo con save_score.php
-        bestMap = Object.assign({}, ND.getLocalScores());
-        renderHub();
-        syncScoresAndStats().then(renderHub);
+        renderAuthCard();
       })();
     </script>
   </body>

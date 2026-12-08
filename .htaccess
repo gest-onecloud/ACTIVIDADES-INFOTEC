@@ -27,6 +27,7 @@ Options -Indexes
   RewriteEngine On
   RewriteRule (^|/)(_private_data|nd_private_data|maraton/rooms)(/|$) - [F,L,NC]
   RewriteRule (^|/)\.(?!well-known) - [F,L]
+  RewriteRule ^actividades/?$ actividades.html [L,NC]
 </IfModule>
 
 <IfModule mod_alias.c>

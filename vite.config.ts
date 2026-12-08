@@ -47,6 +47,7 @@ export default defineConfig(() => {
       rollupOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
+          actividades: path.resolve(import.meta.dirname, 'actividades.html'),
           tablero: path.resolve(import.meta.dirname, 'tablero.html'),
           actividad: path.resolve(import.meta.dirname, 'actividad.html'),
           m2_arcade: path.resolve(import.meta.dirname, 'm2_arcade.html'),
