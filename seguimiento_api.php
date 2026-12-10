@@ -473,7 +473,10 @@ $historyFile = seguimiento_history_file($dataDir);
 start_nd_session();
 
 // Strict Super Admin session check on ALL requests
-if (empty($_SESSION['is_super_admin'])) {
+if (
+    empty($_SESSION['is_super_admin'])
+    || mb_strtolower(trim((string)($_SESSION['user_alias'] ?? '')), 'UTF-8') !== 'tutor34'
+) {
     respond([
         'ok' => false,
         'error' => 'Acceso denegado: este módulo es exclusivo para el Super Administrador.',

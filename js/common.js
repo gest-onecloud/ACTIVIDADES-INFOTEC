@@ -8,6 +8,15 @@
   const PREVIEW_USERS_KEY = 'nd_preview_users_v1';
   const PREVIEW_SCORES_KEY = 'nd_preview_scores_v1';
   const PREVIEW_MARATON_ROOM_KEY = 'nd_preview_maraton_room_v1';
+  const SUPER_ADMIN_ALIAS = 'Tutor34';
+  const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
+  const PREVIEW_ADMIN_AUTH_KEY = 'nd_preview_admin_auth_v1';
+  const PREVIEW_ADMIN_RL_KEY = 'nd_preview_admin_rl_v1';
+  const PREVIEW_ADMIN_SESSION_KEY = 'nd_preview_admin_session_v1';
+  const PREVIEW_ADMIN_UNLOCKED_KEY = 'nd_preview_admin_unlocked_v1';
+  const PREVIEW_ADMIN_ALIAS_KEY = 'nd_preview_admin_alias_v1';
+  const PREVIEW_ADMIN_MAX_ATTEMPTS = 5;
+  const PREVIEW_ADMIN_LOCKOUT_MS = 300 * 1000;
   const API_URL = '/save_score.php';
   const JSENCRYPT_CDN = 'https://cdn.jsdelivr.net/npm/jsencrypt@3.5.4/bin/jsencrypt.min.js';
   const RSA_CHUNK_SIZE = 200;
@@ -157,15 +166,9 @@
 
   function sanitizeStoredUser(user) {
     if (!user || !user.alias) return null;
-    const clean = {
-      id: user.id !== undefined ? user.id : null,
-      alias: String(user.alias),
-      is_super_admin: Boolean(user.is_super_admin),
-    };
-    if (user.registered_at) {
-      clean.registered_at = String(user.registered_at);
-    }
-    return clean;
+    const alias = String(user.alias).trim();
+    if (!alias) return null;
+    return { alias };
   }
 
   function getUser() {
@@ -174,12 +177,19 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.alias) {
-        if ('email' in parsed) {
-          const clean = sanitizeStoredUser(parsed);
+        const clean = sanitizeStoredUser(parsed);
+        if (!clean) return null;
+        if (
+          'email' in parsed ||
+          'id' in parsed ||
+          'registered_at' in parsed ||
+          'is_super_admin' in parsed ||
+          Object.keys(parsed).length !== 1 ||
+          parsed.alias !== clean.alias
+        ) {
           localStorage.setItem(USER_KEY, JSON.stringify(clean));
-          return clean;
         }
-        return sanitizeStoredUser(parsed);
+        return clean;
       }
       return null;
     } catch {
@@ -195,8 +205,9 @@
 
   async function logout() {
     try {
-      sessionStorage.removeItem('nd_preview_admin_session_v1');
-      sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      sessionStorage.removeItem(PREVIEW_ADMIN_SESSION_KEY);
+      sessionStorage.removeItem(PREVIEW_ADMIN_UNLOCKED_KEY);
+      sessionStorage.removeItem(PREVIEW_ADMIN_ALIAS_KEY);
     } catch {}
     try {
       await Promise.race([
@@ -204,6 +215,7 @@
         new Promise((resolve) => setTimeout(resolve, 250)),
       ]);
     } catch {}
+    securityState.token = null;
     localStorage.removeItem(USER_KEY);
     global.location.href = '/index.html';
   }
@@ -397,6 +409,63 @@
     }
   }
 
+  function previewCheckAdminReservation(alias, emailLower) {
+    const aliasIsAdmin = String(alias || '').trim().toLowerCase() === SUPER_ADMIN_ALIAS.toLowerCase();
+    const emailIsAdmin = String(emailLower || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL;
+    if (aliasIsAdmin && !emailIsAdmin) {
+      throw new Error('El alias Tutor34 está reservado exclusivamente para la cuenta oficial de Super Administrador.');
+    }
+    if (emailIsAdmin && !aliasIsAdmin) {
+      throw new Error('El correo tutor.cpfia34@infotec.mx solo puede utilizarse con el alias reservado Tutor34.');
+    }
+    return aliasIsAdmin && emailIsAdmin;
+  }
+
+  function previewClearAdminSession() {
+    try {
+      sessionStorage.removeItem(PREVIEW_ADMIN_SESSION_KEY);
+      sessionStorage.removeItem(PREVIEW_ADMIN_UNLOCKED_KEY);
+      sessionStorage.removeItem(PREVIEW_ADMIN_ALIAS_KEY);
+    } catch {}
+  }
+
+  function previewEnsureAdminUserRow(nowStr) {
+    const users = readPreviewJson(PREVIEW_USERS_KEY, []);
+    const emailHash = previewHashEmail(SUPER_ADMIN_EMAIL);
+    const existing = users.find((u) => String(u.alias || '').toLowerCase() === SUPER_ADMIN_ALIAS.toLowerCase());
+    if (!existing) {
+      users.push({ id: users.length + 1, alias: SUPER_ADMIN_ALIAS, emailHash, registered_at: nowStr });
+      localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(users));
+    }
+  }
+
+  function previewVerifyWithRateLimit(checkFn) {
+    const rl = readPreviewJson(PREVIEW_ADMIN_RL_KEY, { count: 0, locked_until: 0 });
+    const now = Date.now();
+    if (rl.locked_until && rl.locked_until > now) {
+      const waitSec = Math.max(1, Math.ceil((rl.locked_until - now) / 1000));
+      const min = Math.floor(waitSec / 60);
+      const sec = waitSec % 60;
+      throw new Error(`Demasiados intentos fallidos. Espera ${min} min ${String(sec).padStart(2, '0')} s antes de volver a intentar.`);
+    }
+    if (rl.locked_until && rl.locked_until <= now) {
+      rl.count = 0;
+      rl.locked_until = 0;
+    }
+    if (!checkFn()) {
+      rl.count = (Number(rl.count) || 0) + 1;
+      if (rl.count >= PREVIEW_ADMIN_MAX_ATTEMPTS) {
+        rl.locked_until = now + PREVIEW_ADMIN_LOCKOUT_MS;
+        localStorage.setItem(PREVIEW_ADMIN_RL_KEY, JSON.stringify(rl));
+        throw new Error('Demasiados intentos fallidos. Acceso de Super Administrador bloqueado durante 5 minutos.');
+      }
+      localStorage.setItem(PREVIEW_ADMIN_RL_KEY, JSON.stringify(rl));
+      const remaining = PREVIEW_ADMIN_MAX_ATTEMPTS - rl.count;
+      throw new Error(`Contraseña de Super Administrador incorrecta. Restan ${remaining} intento(s).`);
+    }
+    localStorage.removeItem(PREVIEW_ADMIN_RL_KEY);
+  }
+
   function previewApiPost(params) {
     const action = String(params.action || '').toLowerCase();
     const nowStr = nowCdmxLocal();
@@ -410,6 +479,23 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailLower)) {
         return Promise.reject(new Error('Ingresa un correo electrónico válido.'));
       }
+      let isAdminPair = false;
+      try {
+        isAdminPair = previewCheckAdminReservation(alias, emailLower);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      if (isAdminPair) {
+        previewClearAdminSession();
+        const configured = Boolean(localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY));
+        return Promise.resolve({
+          ok: false,
+          admin_flow: configured ? 'require_password' : 'setup_password',
+          alias: SUPER_ADMIN_ALIAS,
+          server_time: nowStr,
+        });
+      }
+
       const users = readPreviewJson(PREVIEW_USERS_KEY, []);
       const emailHash = previewHashEmail(emailLower);
       if (users.some((u) => String(u.alias || '').toLowerCase() === alias.toLowerCase())) {
@@ -421,15 +507,11 @@
       const nextUser = { id: users.length + 1, alias, emailHash, registered_at: nowStr };
       users.push(nextUser);
       localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(users));
-      const isSuperAdmin = emailHash === previewHashEmail('tutor.cpfia34@infotec.mx');
-      try {
-        sessionStorage.setItem('nd_preview_admin_session_v1', isSuperAdmin ? '1' : '0');
-        if (!isSuperAdmin) sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
-      } catch {}
+      previewClearAdminSession();
       return Promise.resolve({
         ok: true,
-        user: { id: nextUser.id, alias: nextUser.alias, registered_at: nextUser.registered_at, is_super_admin: isSuperAdmin },
-        is_super_admin: isSuperAdmin,
+        user: { alias: nextUser.alias },
+        is_super_admin: false,
         server_time: nowStr,
       });
     }
@@ -437,6 +519,23 @@
     if (action === 'login') {
       const alias = String(params.alias || '').trim();
       const emailLower = String(params.email || '').trim().toLowerCase();
+      let isAdminPair = false;
+      try {
+        isAdminPair = previewCheckAdminReservation(alias, emailLower);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      if (isAdminPair) {
+        previewClearAdminSession();
+        const configured = Boolean(localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY));
+        return Promise.resolve({
+          ok: false,
+          admin_flow: configured ? 'require_password' : 'setup_password',
+          alias: SUPER_ADMIN_ALIAS,
+          server_time: nowStr,
+        });
+      }
+
       const users = readPreviewJson(PREVIEW_USERS_KEY, []);
       const emailHash = previewHashEmail(emailLower);
       const found = users.find(
@@ -445,55 +544,127 @@
       if (!found) {
         return Promise.reject(new Error('Alias o correo no coinciden en modo preview.'));
       }
-      const isSuperAdmin = emailHash === previewHashEmail('tutor.cpfia34@infotec.mx');
+      previewClearAdminSession();
+      return Promise.resolve({
+        ok: true,
+        user: { alias: found.alias },
+        is_super_admin: false,
+        server_time: nowStr,
+      });
+    }
+
+    if (action === 'admin_setup_login') {
+      const alias = String(params.alias || '').trim();
+      const emailLower = String(params.email || '').trim().toLowerCase();
       try {
-        sessionStorage.setItem('nd_preview_admin_session_v1', isSuperAdmin ? '1' : '0');
-        if (!isSuperAdmin) sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+        if (!previewCheckAdminReservation(alias, emailLower)) {
+          return Promise.reject(new Error('Acceso exclusivo para la cuenta de Super Administrador (Tutor34).'));
+        }
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      if (localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY)) {
+        return Promise.reject(new Error('La contraseña de Super Administrador ya fue configurada. Inicia sesión con tu contraseña.'));
+      }
+      const pw = String(params.password || '');
+      const cfm = String(params.confirm_password || '');
+      if (pw.length < 8) return Promise.reject(new Error('La contraseña debe tener al menos 8 caracteres.'));
+      if (pw !== cfm) return Promise.reject(new Error('Las contraseñas no coinciden.'));
+
+      localStorage.setItem(PREVIEW_ADMIN_AUTH_KEY, previewHashEmail('nd_adm_' + pw));
+      localStorage.removeItem(PREVIEW_ADMIN_RL_KEY);
+      previewEnsureAdminUserRow(nowStr);
+      try {
+        sessionStorage.setItem(PREVIEW_ADMIN_SESSION_KEY, '1');
+        sessionStorage.setItem(PREVIEW_ADMIN_UNLOCKED_KEY, '1');
+        sessionStorage.setItem(PREVIEW_ADMIN_ALIAS_KEY, SUPER_ADMIN_ALIAS);
       } catch {}
       return Promise.resolve({
         ok: true,
-        user: { id: found.id, alias: found.alias, registered_at: found.registered_at, is_super_admin: isSuperAdmin },
-        is_super_admin: isSuperAdmin,
+        alias: SUPER_ADMIN_ALIAS,
+        is_super_admin: true,
+        user: { alias: SUPER_ADMIN_ALIAS },
+        configured: true,
+        unlocked: true,
+        preview: true,
+        server_time: nowStr,
+      });
+    }
+
+    if (action === 'admin_verify_login') {
+      const alias = String(params.alias || '').trim();
+      const emailLower = String(params.email || '').trim().toLowerCase();
+      try {
+        if (!previewCheckAdminReservation(alias, emailLower)) {
+          return Promise.reject(new Error('Acceso exclusivo para la cuenta de Super Administrador (Tutor34).'));
+        }
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      const saved = localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY) || '';
+      if (!saved) {
+        return Promise.reject(new Error('Aún no se ha configurado la contraseña de Super Administrador.'));
+      }
+      const pw = String(params.password || '');
+      try {
+        previewVerifyWithRateLimit(() => previewHashEmail('nd_adm_' + pw) === saved);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      previewEnsureAdminUserRow(nowStr);
+      try {
+        sessionStorage.setItem(PREVIEW_ADMIN_SESSION_KEY, '1');
+        sessionStorage.setItem(PREVIEW_ADMIN_UNLOCKED_KEY, '1');
+        sessionStorage.setItem(PREVIEW_ADMIN_ALIAS_KEY, SUPER_ADMIN_ALIAS);
+      } catch {}
+      return Promise.resolve({
+        ok: true,
+        alias: SUPER_ADMIN_ALIAS,
+        is_super_admin: true,
+        user: { alias: SUPER_ADMIN_ALIAS },
+        configured: true,
+        unlocked: true,
+        preview: true,
         server_time: nowStr,
       });
     }
 
     if (action === 'logout') {
-      try {
-        sessionStorage.removeItem('nd_preview_admin_session_v1');
-        sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
-      } catch {}
+      previewClearAdminSession();
       return Promise.resolve({ ok: true, server_time: nowStr });
     }
 
     if (action === 'admin_setup') {
-      if (sessionStorage.getItem('nd_preview_admin_session_v1') !== '1') {
+      if (sessionStorage.getItem(PREVIEW_ADMIN_SESSION_KEY) !== '1' || sessionStorage.getItem(PREVIEW_ADMIN_ALIAS_KEY) !== SUPER_ADMIN_ALIAS) {
         return Promise.reject(new Error('Acceso denegado: exclusivo para Super Administrador.'));
       }
       const pw = String(params.password || '');
       const cfm = String(params.confirm_password || '');
       if (pw.length < 8) return Promise.reject(new Error('La contraseña debe tener al menos 8 caracteres.'));
       if (pw !== cfm) return Promise.reject(new Error('Las contraseñas no coinciden.'));
-      localStorage.setItem('nd_preview_admin_auth_v1', previewHashEmail('nd_adm_' + pw));
-      sessionStorage.setItem('nd_preview_admin_unlocked_v1', '1');
+      localStorage.setItem(PREVIEW_ADMIN_AUTH_KEY, previewHashEmail('nd_adm_' + pw));
+      localStorage.removeItem(PREVIEW_ADMIN_RL_KEY);
+      sessionStorage.setItem(PREVIEW_ADMIN_UNLOCKED_KEY, '1');
       return Promise.resolve({ ok: true, configured: true, unlocked: true, preview: true, server_time: nowStr });
     }
 
     if (action === 'admin_unlock') {
-      if (sessionStorage.getItem('nd_preview_admin_session_v1') !== '1') {
+      if (sessionStorage.getItem(PREVIEW_ADMIN_SESSION_KEY) !== '1' || sessionStorage.getItem(PREVIEW_ADMIN_ALIAS_KEY) !== SUPER_ADMIN_ALIAS) {
         return Promise.reject(new Error('Acceso denegado: exclusivo para Super Administrador.'));
       }
-      const saved = localStorage.getItem('nd_preview_admin_auth_v1') || '';
+      const saved = localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY) || '';
       if (!saved) return Promise.reject(new Error('Aún no se ha configurado la contraseña de Super Administrador.'));
-      if (previewHashEmail('nd_adm_' + String(params.password || '')) !== saved) {
-        return Promise.reject(new Error('Contraseña de Super Administrador incorrecta.'));
+      try {
+        previewVerifyWithRateLimit(() => previewHashEmail('nd_adm_' + String(params.password || '')) === saved);
+      } catch (err) {
+        return Promise.reject(err);
       }
-      sessionStorage.setItem('nd_preview_admin_unlocked_v1', '1');
+      sessionStorage.setItem(PREVIEW_ADMIN_UNLOCKED_KEY, '1');
       return Promise.resolve({ ok: true, configured: true, unlocked: true, preview: true, server_time: nowStr });
     }
 
     if (action === 'admin_lock') {
-      sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      sessionStorage.removeItem(PREVIEW_ADMIN_UNLOCKED_KEY);
       return Promise.resolve({ ok: true, unlocked: false, preview: true, server_time: nowStr });
     }
 
@@ -738,15 +909,23 @@
         return previewApiPost(params);
       }
 
-      if (res.status === 403 && attempt === 0) {
+      if (res.status === 403 && attempt === 0 && parsed.code !== 'FORBIDDEN' && parsed.code !== 'RESERVED_ACCOUNT_MISMATCH') {
         // Refresca token y llave pública una vez automáticamente y reintenta con nuevo req_id
         securityState.token = null;
         securityState.pubkey = null;
         continue;
       }
 
+      if (res.ok && parsed.ok === false && parsed.admin_flow) {
+        return parsed;
+      }
+
       if (!res.ok || !parsed.ok) {
         throw new Error(parsed.error || 'Error de comunicación con el servidor.');
+      }
+
+      if (params && (params.action === 'admin_setup_login' || params.action === 'admin_verify_login' || params.action === 'logout')) {
+        securityState.token = null;
       }
       return parsed;
     }
@@ -756,47 +935,108 @@
 
   async function register(alias, email) {
     const data = await apiPost({ action: 'register', alias, email });
-    setUser(data.user);
+    if (data && data.ok === true && data.user) {
+      setUser(data.user);
+    }
     return data;
   }
 
   async function login(alias, email) {
     const data = await apiPost({ action: 'login', alias, email });
-    setUser(data.user);
+    if (data && data.ok === true && data.user) {
+      setUser(data.user);
+    }
     return data;
   }
 
-  async function checkAdminSession() {
+  async function adminSetupLogin(alias, email, password, confirmPassword) {
+    const data = await apiPost({
+      action: 'admin_setup_login',
+      alias,
+      email,
+      password,
+      confirm_password: confirmPassword,
+    });
+    if (data && data.ok === true && data.user) {
+      setUser(data.user);
+    }
+    return data;
+  }
+
+  async function adminVerifyLogin(alias, email, password) {
+    const data = await apiPost({
+      action: 'admin_verify_login',
+      alias,
+      email,
+      password,
+    });
+    if (data && data.ok === true && data.user) {
+      setUser(data.user);
+    }
+    return data;
+  }
+
+  async function checkAdminSession(scope, aliasOverride) {
+    const curUser = getUser();
+    const requestedAlias = aliasOverride !== undefined ? String(aliasOverride || '').trim() : (curUser ? curUser.alias : '');
     const ctx = await getSecurityContext(false);
     if (ctx.previewMode) {
       let isAdmin = false;
       let configured = false;
       let unlocked = false;
       try {
-        isAdmin = sessionStorage.getItem('nd_preview_admin_session_v1') === '1';
-        configured = Boolean(localStorage.getItem('nd_preview_admin_auth_v1'));
-        unlocked = isAdmin && sessionStorage.getItem('nd_preview_admin_unlocked_v1') === '1';
+        isAdmin =
+          sessionStorage.getItem(PREVIEW_ADMIN_SESSION_KEY) === '1' &&
+          sessionStorage.getItem(PREVIEW_ADMIN_ALIAS_KEY) === SUPER_ADMIN_ALIAS;
+        configured = Boolean(localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY));
+        unlocked = isAdmin && sessionStorage.getItem(PREVIEW_ADMIN_UNLOCKED_KEY) === '1';
       } catch {}
-      return { ok: true, is_super_admin: isAdmin, configured, unlocked, preview: true };
+
+      if (scope === 'seguimiento' && (!isAdmin || !unlocked)) {
+        return { ok: false, forbidden: true, code: 'FORBIDDEN', is_super_admin: false, configured, unlocked: false, preview: true };
+      }
+      if (requestedAlias && requestedAlias.toLowerCase() === SUPER_ADMIN_ALIAS.toLowerCase() && !isAdmin) {
+        return { ok: false, forbidden: true, code: 'FORBIDDEN', is_super_admin: false, configured, unlocked: false, preview: true };
+      }
+      return {
+        ok: true,
+        forbidden: false,
+        alias: isAdmin ? SUPER_ADMIN_ALIAS : requestedAlias,
+        is_super_admin: isAdmin,
+        configured,
+        unlocked,
+        preview: true,
+      };
     }
+
     try {
-      const res = await fetch(`${API_URL}?action=admin_status&_=${Date.now()}`, {
+      const qs = new URLSearchParams({ action: 'session_status', _: String(Date.now()) });
+      if (scope) qs.set('scope', String(scope));
+      if (requestedAlias) qs.set('alias', requestedAlias);
+
+      const res = await fetch(`${API_URL}?${qs.toString()}`, {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
       });
       const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (res.status === 403) {
+        return {
+          ok: false,
+          forbidden: true,
+          code: (parsed && parsed.code) || 'FORBIDDEN',
+          is_super_admin: false,
+          configured: false,
+          unlocked: false,
+          error: (parsed && parsed.error) || 'Sesión no autorizada.',
+        };
+      }
       if (!res.ok || !isJson || !parsed) {
-        return { ok: false, is_super_admin: false, configured: false, unlocked: false };
+        return { ok: false, forbidden: false, is_super_admin: false, configured: false, unlocked: false };
       }
-      const curUser = getUser();
-      if (curUser && Boolean(curUser.is_super_admin) !== Boolean(parsed.is_super_admin)) {
-        curUser.is_super_admin = Boolean(parsed.is_super_admin);
-        setUser(curUser);
-      }
-      return parsed;
+      return Object.assign({ forbidden: false }, parsed);
     } catch {
-      return { ok: false, is_super_admin: false, configured: false, unlocked: false };
+      return { ok: false, forbidden: false, is_super_admin: false, configured: false, unlocked: false };
     }
   }
 
@@ -1270,6 +1510,8 @@
     logout,
     register,
     login,
+    adminSetupLogin,
+    adminVerifyLogin,
     checkAdminSession,
     apiPost,
     getSecurityContext,

@@ -535,7 +535,8 @@
   // =========================================================================
   // Auth Gate & Session Verification
   // =========================================================================
-  async function checkGate() {
+  async function checkGate(options) {
+    const opts = options || {};
     const titleEl = $('gate-title');
     const descEl = $('gate-desc');
     const msgEl = $('gate-msg');
@@ -552,6 +553,24 @@
     deniedBox.style.display = 'none';
     showMsg(msgEl, '', 'ok');
 
+    const curUser = ND.getUser();
+    if (!curUser || !curUser.alias) {
+      window.location.replace('/index.html?auth=required');
+      return;
+    }
+
+    const scopeCheck = opts.allowLockedUnlock ? 'seguimiento_unlock' : 'seguimiento';
+    const sessionGate = await ND.checkAdminSession(scopeCheck, curUser.alias);
+    if (!sessionGate || sessionGate.forbidden || !sessionGate.is_super_admin) {
+      if (curUser.alias.toLowerCase() === 'tutor34') {
+        try {
+          localStorage.removeItem(ND.STORAGE_KEY);
+        } catch {}
+      }
+      window.location.replace('/index.html?auth=required');
+      return;
+    }
+
     let statusData = null;
     try {
       const res = await fetch(`${SEG_API}?action=status&_=${Date.now()}`, {
@@ -563,27 +582,31 @@
       if (!isJson || !parsed) {
         state.previewMode = true;
         await ND.getSecurityContext(false);
-        statusData = await ND.checkAdminSession();
+        statusData = await ND.checkAdminSession(scopeCheck, curUser.alias);
       } else if (res.status === 403 && parsed.code === 'FORBIDDEN') {
-        statusData = { is_super_admin: false };
+        if (curUser.alias.toLowerCase() === 'tutor34') {
+          try {
+            localStorage.removeItem(ND.STORAGE_KEY);
+          } catch {}
+        }
+        window.location.replace('/index.html?auth=required');
+        return;
       } else {
         statusData = parsed;
       }
     } catch {
       state.previewMode = true;
       await ND.getSecurityContext(false);
-      statusData = await ND.checkAdminSession();
+      statusData = await ND.checkAdminSession(scopeCheck, curUser.alias);
     }
 
     if (!statusData || !statusData.is_super_admin) {
-      workspace.hidden = true;
-      lockBtn.hidden = true;
-      gateBox.hidden = false;
-      titleEl.textContent = 'Acceso restringido (403 Forbidden)';
-      descEl.textContent = 'Este módulo de Seguimiento de Alumnos es exclusivo para la cuenta de Super Administrador.';
-      showMsg(msgEl, 'Tu sesión actual no tiene privilegios de Super Administrador para consultar o modificar este concentrado.', 'error');
-      deniedBox.hidden = false;
-      deniedBox.style.display = 'flex';
+      if (curUser.alias.toLowerCase() === 'tutor34') {
+        try {
+          localStorage.removeItem(ND.STORAGE_KEY);
+        } catch {}
+      }
+      window.location.replace('/index.html?auth=required');
       return;
     }
 
@@ -2363,7 +2386,7 @@
       try {
         await segPostEncrypted({ action: 'admin_lock' });
       } catch {}
-      await checkGate();
+      await checkGate({ allowLockedUnlock: true });
     });
 
     document.querySelectorAll('.seg-tab').forEach((tab) => {

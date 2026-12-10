@@ -91,7 +91,7 @@
     </main>
 
     <script src="/js/jsencrypt.min.js"></script>
-    <script src="/js/common.js?v=20261208"></script>
+    <script src="/js/common.js?v=20261209"></script>
     <script>
       (function () {
         'use strict';
@@ -1451,13 +1451,24 @@
         }
 
         bestMap = Object.assign({}, ND.getLocalScores());
-        syncSuperAdminNav(Boolean(activeUser && activeUser.is_super_admin));
+        syncSuperAdminNav(false);
         renderHub();
         syncScoresAndStats().then(renderHub);
         if (ND.checkAdminSession) {
-          ND.checkAdminSession().then((st) => {
-            syncSuperAdminNav(Boolean(st && st.is_super_admin));
-          }).catch(() => {});
+          ND.checkAdminSession('actividades', activeUser.alias)
+            .then((st) => {
+              if (st && st.forbidden) {
+                try {
+                  localStorage.removeItem(ND.STORAGE_KEY);
+                } catch {}
+                window.location.replace('/index.html?auth=required');
+                return;
+              }
+              syncSuperAdminNav(Boolean(st && st.is_super_admin && st.unlocked));
+            })
+            .catch(() => {
+              syncSuperAdminNav(false);
+            });
         }
       })();
     </script>

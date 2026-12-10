@@ -10,7 +10,10 @@ const REQUIRE_ENCRYPTION = true;
 const ACTIVE_TTL = 90;
 const NONCE_TTL = 600;
 const MAX_ENC_CHUNKS = 64;
+const SUPER_ADMIN_ALIAS = 'Tutor34';
 const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
+const ADMIN_MAX_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_SEC = 300;
 
 const USERS_HEADER = ['id', 'alias', 'email_hmac', 'email_enc', 'registered_at'];
 const SCORES_HEADER = ['alias', 'activity', 'points', 'attempts', 'recorded_at', 'duration_sec'];
@@ -175,6 +178,23 @@ function is_super_admin_email_hmac(string $emailHmac, string $appSecret): bool {
     return $emailHmac !== '' && hash_equals($adminHmac, $emailHmac);
 }
 
+function is_super_admin_alias(string $alias): bool {
+    return mb_strtolower(trim($alias), 'UTF-8') === mb_strtolower(SUPER_ADMIN_ALIAS, 'UTF-8');
+}
+
+function assert_super_admin_reservation(string $alias, string $emailHmac, string $appSecret): bool {
+    $aliasIsAdmin = is_super_admin_alias($alias);
+    $emailIsAdmin = is_super_admin_email_hmac($emailHmac, $appSecret);
+    if ($aliasIsAdmin !== $emailIsAdmin) {
+        respond([
+            'ok' => false,
+            'error' => 'Cuenta reservada: el alias Tutor34 y el correo tutor.cpfia34@infotec.mx solo pueden utilizarse juntos.',
+            'code' => 'RESERVED_ACCOUNT_MISMATCH',
+        ], 403);
+    }
+    return $aliasIsAdmin && $emailIsAdmin;
+}
+
 function admin_auth_file(string $dataDir): string {
     return $dataDir . '/admin_auth.json';
 }
@@ -190,6 +210,94 @@ function read_admin_auth(string $dataDir): ?array {
         return null;
     }
     return $parsed;
+}
+
+function admin_rate_limit_file(string $dataDir): string {
+    return $dataDir . '/admin_rate_limit.json';
+}
+
+function with_admin_rate_limit(string $dataDir, callable $fn) {
+    $file = admin_rate_limit_file($dataDir);
+    $fp = fopen($file, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'Error al verificar intentos de autenticación.'], 500);
+    }
+    flock($fp, LOCK_EX);
+    try {
+        $raw = stream_get_contents($fp);
+        $state = $raw ? json_decode($raw, true) : null;
+        if (!is_array($state)) {
+            $state = ['attempts' => 0, 'locked_until' => 0];
+        }
+        $now = time();
+        if ((int)($state['locked_until'] ?? 0) > 0 && (int)$state['locked_until'] <= $now) {
+            $state['attempts'] = 0;
+            $state['locked_until'] = 0;
+        }
+        $result = $fn($state, $now);
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE));
+        fflush($fp);
+        @chmod($file, 0600);
+        return $result;
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+}
+
+function ensure_super_admin_user_row(string $usersFile, string $appSecret): array {
+    $fp = fopen($usersFile, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'No se pudo abrir la base de usuarios.'], 500);
+    }
+    flock($fp, LOCK_EX);
+    try {
+        $users = [];
+        $first = fgetcsv($fp);
+        if ($first === false) {
+            rewind($fp);
+            fputcsv($fp, USERS_HEADER);
+        } else {
+            while (($data = fgetcsv($fp)) !== false) {
+                if (count($data) >= 5) {
+                    $users[] = [
+                        'id' => (int)$data[0],
+                        'alias' => unsanitize_csv_display((string)$data[1]),
+                        'email_hmac' => (string)$data[2],
+                        'email_enc' => (string)$data[3],
+                        'registered_at' => (string)$data[4],
+                    ];
+                }
+            }
+        }
+
+        $emailLower = mb_strtolower(SUPER_ADMIN_EMAIL, 'UTF-8');
+        $emailHmac = compute_email_hmac($emailLower, $appSecret);
+        foreach ($users as $u) {
+            if ($u['email_hmac'] !== '' && hash_equals($u['email_hmac'], $emailHmac)) {
+                return ['id' => $u['id'], 'alias' => SUPER_ADMIN_ALIAS, 'registered_at' => $u['registered_at']];
+            }
+        }
+
+        $nextId = count($users) + 1;
+        $registeredAt = now_cdmx();
+        $emailEnc = encrypt_email_gcm($emailLower, $appSecret);
+        fseek($fp, 0, SEEK_END);
+        fputcsv($fp, [
+            $nextId,
+            sanitize_csv_cell(SUPER_ADMIN_ALIAS),
+            $emailHmac,
+            $emailEnc,
+            $registeredAt,
+        ]);
+        fflush($fp);
+        return ['id' => $nextId, 'alias' => SUPER_ADMIN_ALIAS, 'registered_at' => $registeredAt];
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
 }
 
 function encrypt_email_gcm(string $emailLower, string $appSecret): string {
@@ -556,15 +664,42 @@ if ($method === 'GET') {
         ]);
     }
 
-    if ($action === 'admin_status') {
+    if ($action === 'admin_status' || $action === 'session_status') {
         start_nd_session();
-        $isSuperAdmin = !empty($_SESSION['is_super_admin']);
-        $configured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
+        $sessAlias = (string)($_SESSION['user_alias'] ?? '');
+        $isSuperAdmin = !empty($_SESSION['is_super_admin']) && is_super_admin_alias($sessAlias);
+        $configured = read_admin_auth($dataDir) !== null;
         $unlocked = $isSuperAdmin && !empty($_SESSION['admin_unlocked']);
+        $scope = strtolower(trim((string)($rawInput['scope'] ?? '')));
+        $requestedAlias = trim((string)($rawInput['alias'] ?? ''));
+
+        if ($scope === 'seguimiento' && (!$isSuperAdmin || !$unlocked)) {
+            respond([
+                'ok' => false,
+                'is_super_admin' => false,
+                'configured' => false,
+                'unlocked' => false,
+                'error' => 'Acceso denegado: sesión válida de Super Administrador requerida.',
+                'code' => 'FORBIDDEN',
+            ], 403);
+        }
+        if ($requestedAlias !== '' && is_super_admin_alias($requestedAlias) && !$isSuperAdmin) {
+            respond([
+                'ok' => false,
+                'is_super_admin' => false,
+                'configured' => false,
+                'unlocked' => false,
+                'error' => 'Sesión no autorizada para Tutor34.',
+                'code' => 'FORBIDDEN',
+            ], 403);
+        }
+
         respond([
             'ok' => true,
+            'authenticated' => $sessAlias !== '',
+            'alias' => $sessAlias,
             'is_super_admin' => $isSuperAdmin,
-            'configured' => $configured,
+            'configured' => $isSuperAdmin ? $configured : false,
             'unlocked' => $unlocked,
             'server_time' => now_cdmx(),
         ]);
@@ -836,6 +971,23 @@ if ($action === 'register') {
         respond(['ok' => false, 'error' => 'Ingresa un correo electrónico válido.'], 400);
     }
 
+    $aliasLower = mb_strtolower($alias, 'UTF-8');
+    $emailLower = mb_strtolower($email, 'UTF-8');
+    $emailHmac = compute_email_hmac($emailLower, $appSecret);
+
+    if (assert_super_admin_reservation($alias, $emailHmac, $appSecret)) {
+        $_SESSION['is_super_admin'] = false;
+        $_SESSION['admin_unlocked'] = false;
+        unset($_SESSION['user_alias']);
+        $configured = read_admin_auth($dataDir) !== null;
+        respond([
+            'ok' => false,
+            'admin_flow' => $configured ? 'require_password' : 'setup_password',
+            'alias' => SUPER_ADMIN_ALIAS,
+            'server_time' => now_cdmx(),
+        ]);
+    }
+
     $fp = fopen($usersFile, 'c+');
     if (!$fp) {
         respond(['ok' => false, 'error' => 'No se pudo abrir la base de usuarios.'], 500);
@@ -859,10 +1011,6 @@ if ($action === 'register') {
             }
         }
     }
-
-    $aliasLower = mb_strtolower($alias, 'UTF-8');
-    $emailLower = mb_strtolower($email, 'UTF-8');
-    $emailHmac = compute_email_hmac($emailLower, $appSecret);
 
     foreach ($users as $u) {
         if (mb_strtolower($u['alias'], 'UTF-8') === $aliasLower) {
@@ -893,13 +1041,9 @@ if ($action === 'register') {
     flock($fp, LOCK_UN);
     fclose($fp);
 
-    $isSuperAdmin = is_super_admin_email_hmac($emailHmac, $appSecret);
-    $_SESSION['is_super_admin'] = $isSuperAdmin;
+    $_SESSION['is_super_admin'] = false;
+    $_SESSION['admin_unlocked'] = false;
     $_SESSION['user_alias'] = $alias;
-    if (!$isSuperAdmin) {
-        $_SESSION['admin_unlocked'] = false;
-    }
-    $adminConfigured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
 
     respond([
         'ok' => true,
@@ -907,11 +1051,9 @@ if ($action === 'register') {
             'id' => $nextId,
             'alias' => $alias,
             'registered_at' => $registeredAt,
-            'is_super_admin' => $isSuperAdmin,
+            'is_super_admin' => false,
         ],
-        'is_super_admin' => $isSuperAdmin,
-        'admin_configured' => $adminConfigured,
-        'admin_unlocked' => $isSuperAdmin && !empty($_SESSION['admin_unlocked']),
+        'is_super_admin' => false,
         'server_time' => $registeredAt,
     ]);
 }
@@ -923,11 +1065,24 @@ if ($action === 'login') {
         respond(['ok' => false, 'error' => 'Ingresa tu alias y tu correo electrónico.'], 400);
     }
 
-    $users = read_csv_locked($usersFile, USERS_HEADER);
     $aliasLower = mb_strtolower($alias, 'UTF-8');
     $emailLower = mb_strtolower($email, 'UTF-8');
     $emailHmac = compute_email_hmac($emailLower, $appSecret);
 
+    if (assert_super_admin_reservation($alias, $emailHmac, $appSecret)) {
+        $_SESSION['is_super_admin'] = false;
+        $_SESSION['admin_unlocked'] = false;
+        unset($_SESSION['user_alias']);
+        $configured = read_admin_auth($dataDir) !== null;
+        respond([
+            'ok' => false,
+            'admin_flow' => $configured ? 'require_password' : 'setup_password',
+            'alias' => SUPER_ADMIN_ALIAS,
+            'server_time' => now_cdmx(),
+        ]);
+    }
+
+    $users = read_csv_locked($usersFile, USERS_HEADER);
     foreach ($users as $u) {
         $uAlias = unsanitize_csv_display($u['alias']);
         if (
@@ -935,13 +1090,9 @@ if ($action === 'login') {
             && $u['email_hmac'] !== ''
             && hash_equals($u['email_hmac'], $emailHmac)
         ) {
-            $isSuperAdmin = is_super_admin_email_hmac($emailHmac, $appSecret);
-            $_SESSION['is_super_admin'] = $isSuperAdmin;
+            $_SESSION['is_super_admin'] = false;
+            $_SESSION['admin_unlocked'] = false;
             $_SESSION['user_alias'] = $uAlias;
-            if (!$isSuperAdmin) {
-                $_SESSION['admin_unlocked'] = false;
-            }
-            $adminConfigured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
 
             respond([
                 'ok' => true,
@@ -949,16 +1100,152 @@ if ($action === 'login') {
                     'id' => (int)$u['id'],
                     'alias' => $uAlias,
                     'registered_at' => $u['registered_at'],
-                    'is_super_admin' => $isSuperAdmin,
+                    'is_super_admin' => false,
                 ],
-                'is_super_admin' => $isSuperAdmin,
-                'admin_configured' => $adminConfigured,
-                'admin_unlocked' => $isSuperAdmin && !empty($_SESSION['admin_unlocked']),
+                'is_super_admin' => false,
                 'server_time' => now_cdmx(),
             ]);
         }
     }
     respond(['ok' => false, 'error' => 'Alias o correo no coinciden con una cuenta registrada.'], 401);
+}
+
+if ($action === 'admin_setup_login') {
+    $alias = trim((string)($input['alias'] ?? ''));
+    $email = trim((string)($input['email'] ?? ''));
+    $emailLower = mb_strtolower($email, 'UTF-8');
+    $emailHmac = compute_email_hmac($emailLower, $appSecret);
+    if (!assert_super_admin_reservation($alias, $emailHmac, $appSecret)) {
+        respond(['ok' => false, 'error' => 'Solo la cuenta Super Administrador autorizada puede configurar esta clave.'], 403);
+    }
+
+    $password = (string)($input['password'] ?? '');
+    $confirm = (string)($input['confirm_password'] ?? '');
+    if (mb_strlen($password, 'UTF-8') < 8 || mb_strlen($password, 'UTF-8') > 128) {
+        respond(['ok' => false, 'error' => 'La contraseña debe tener entre 8 y 128 caracteres.'], 400);
+    }
+    if (!hash_equals($password, $confirm)) {
+        respond(['ok' => false, 'error' => 'Las contraseñas no coinciden.'], 400);
+    }
+
+    $authFile = admin_auth_file($dataDir);
+    $lockFp = fopen($dataDir . '/admin_auth.lock', 'c+');
+    if ($lockFp) {
+        flock($lockFp, LOCK_EX);
+    }
+    try {
+        if (read_admin_auth($dataDir) !== null) {
+            respond(['ok' => false, 'error' => 'La contraseña de Super Administrador ya fue configurada previamente.'], 409);
+        }
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        if (!$hash) {
+            respond(['ok' => false, 'error' => 'No se pudo generar el hash de la contraseña.'], 500);
+        }
+        $payload = [
+            'password_hash' => $hash,
+            'created_at' => now_cdmx(),
+            'updated_at' => now_cdmx(),
+        ];
+        if (file_put_contents($authFile, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX) === false) {
+            respond(['ok' => false, 'error' => 'No se pudo guardar admin_auth.json.'], 500);
+        }
+        @chmod($authFile, 0600);
+    } finally {
+        if ($lockFp) {
+            flock($lockFp, LOCK_UN);
+            fclose($lockFp);
+        }
+    }
+
+    $adminUser = ensure_super_admin_user_row($usersFile, $appSecret);
+    session_regenerate_id(true);
+    $_SESSION['nd_token'] = bin2hex(random_bytes(24));
+    $_SESSION['is_super_admin'] = true;
+    $_SESSION['admin_unlocked'] = true;
+    $_SESSION['user_alias'] = SUPER_ADMIN_ALIAS;
+
+    respond([
+        'ok' => true,
+        'alias' => SUPER_ADMIN_ALIAS,
+        'is_super_admin' => true,
+        'user' => ['alias' => SUPER_ADMIN_ALIAS],
+        'admin_configured' => true,
+        'admin_unlocked' => true,
+        'server_time' => $adminUser['registered_at'],
+    ]);
+}
+
+if ($action === 'admin_verify_login') {
+    $alias = trim((string)($input['alias'] ?? ''));
+    $email = trim((string)($input['email'] ?? ''));
+    $emailLower = mb_strtolower($email, 'UTF-8');
+    $emailHmac = compute_email_hmac($emailLower, $appSecret);
+    if (!assert_super_admin_reservation($alias, $emailHmac, $appSecret)) {
+        respond(['ok' => false, 'error' => 'Solo la cuenta Super Administrador autorizada puede acceder.'], 403);
+    }
+
+    $password = (string)($input['password'] ?? '');
+    if ($password === '') {
+        respond(['ok' => false, 'error' => 'Ingresa tu contraseña de Super Administrador.'], 400);
+    }
+    $auth = read_admin_auth($dataDir);
+    if ($auth === null) {
+        respond(['ok' => false, 'admin_flow' => 'setup_password', 'error' => 'Aún no se ha configurado la contraseña de Super Administrador.'], 200);
+    }
+
+    $rlResult = with_admin_rate_limit($dataDir, static function (array &$rlState, int $now) use ($password, $auth): array {
+        $lockedUntil = (int)($rlState['locked_until'] ?? 0);
+        if ($lockedUntil > $now) {
+            $remSec = $lockedUntil - $now;
+            $remMin = (int)ceil($remSec / 60);
+            return [
+                'ok' => false,
+                'status' => 429,
+                'error' => "Demasiados intentos fallidos. Espera {$remMin} minuto(s) ({$remSec}s) antes de volver a intentarlo.",
+            ];
+        }
+        if (!password_verify($password, (string)$auth['password_hash'])) {
+            $rlState['attempts'] = (int)($rlState['attempts'] ?? 0) + 1;
+            if ($rlState['attempts'] >= ADMIN_MAX_ATTEMPTS) {
+                $rlState['locked_until'] = $now + ADMIN_LOCKOUT_SEC;
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'error' => 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.',
+                ];
+            }
+            $left = ADMIN_MAX_ATTEMPTS - $rlState['attempts'];
+            return [
+                'ok' => false,
+                'status' => 401,
+                'error' => "Contraseña de Super Administrador incorrecta. Te quedan {$left} intento(s).",
+            ];
+        }
+        $rlState['attempts'] = 0;
+        $rlState['locked_until'] = 0;
+        return ['ok' => true, 'status' => 200];
+    });
+
+    if (!$rlResult['ok']) {
+        respond(['ok' => false, 'error' => $rlResult['error']], (int)$rlResult['status']);
+    }
+
+    ensure_super_admin_user_row($usersFile, $appSecret);
+    session_regenerate_id(true);
+    $_SESSION['nd_token'] = bin2hex(random_bytes(24));
+    $_SESSION['is_super_admin'] = true;
+    $_SESSION['admin_unlocked'] = true;
+    $_SESSION['user_alias'] = SUPER_ADMIN_ALIAS;
+
+    respond([
+        'ok' => true,
+        'alias' => SUPER_ADMIN_ALIAS,
+        'is_super_admin' => true,
+        'user' => ['alias' => SUPER_ADMIN_ALIAS],
+        'admin_configured' => true,
+        'admin_unlocked' => true,
+        'server_time' => now_cdmx(),
+    ]);
 }
 
 if ($action === 'logout') {
@@ -972,7 +1259,7 @@ if ($action === 'logout') {
 }
 
 if ($action === 'admin_setup') {
-    if (empty($_SESSION['is_super_admin'])) {
+    if (empty($_SESSION['is_super_admin']) || !is_super_admin_alias((string)($_SESSION['user_alias'] ?? ''))) {
         respond(['ok' => false, 'error' => 'Acceso denegado: exclusivo para Super Administrador.', 'code' => 'FORBIDDEN'], 403);
     }
     $password = (string)($input['password'] ?? '');
@@ -1021,7 +1308,7 @@ if ($action === 'admin_setup') {
 }
 
 if ($action === 'admin_unlock') {
-    if (empty($_SESSION['is_super_admin'])) {
+    if (empty($_SESSION['is_super_admin']) || !is_super_admin_alias((string)($_SESSION['user_alias'] ?? ''))) {
         respond(['ok' => false, 'error' => 'Acceso denegado: exclusivo para Super Administrador.', 'code' => 'FORBIDDEN'], 403);
     }
     $password = (string)($input['password'] ?? '');
@@ -1032,8 +1319,40 @@ if ($action === 'admin_unlock') {
     if ($auth === null) {
         respond(['ok' => false, 'error' => 'Aún no se ha configurado la contraseña de Super Administrador.', 'code' => 'ADMIN_NOT_CONFIGURED'], 400);
     }
-    if (!password_verify($password, (string)$auth['password_hash'])) {
-        respond(['ok' => false, 'error' => 'Contraseña de Super Administrador incorrecta.'], 401);
+    $rlResult = with_admin_rate_limit($dataDir, static function (array &$rlState, int $now) use ($password, $auth): array {
+        $lockedUntil = (int)($rlState['locked_until'] ?? 0);
+        if ($lockedUntil > $now) {
+            $remSec = $lockedUntil - $now;
+            $remMin = (int)ceil($remSec / 60);
+            return [
+                'ok' => false,
+                'status' => 429,
+                'error' => "Demasiados intentos fallidos. Espera {$remMin} minuto(s) ({$remSec}s) antes de volver a intentarlo.",
+            ];
+        }
+        if (!password_verify($password, (string)$auth['password_hash'])) {
+            $rlState['attempts'] = (int)($rlState['attempts'] ?? 0) + 1;
+            if ($rlState['attempts'] >= ADMIN_MAX_ATTEMPTS) {
+                $rlState['locked_until'] = $now + ADMIN_LOCKOUT_SEC;
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'error' => 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.',
+                ];
+            }
+            $left = ADMIN_MAX_ATTEMPTS - $rlState['attempts'];
+            return [
+                'ok' => false,
+                'status' => 401,
+                'error' => "Contraseña de Super Administrador incorrecta. Te quedan {$left} intento(s).",
+            ];
+        }
+        $rlState['attempts'] = 0;
+        $rlState['locked_until'] = 0;
+        return ['ok' => true, 'status' => 200];
+    });
+    if (!$rlResult['ok']) {
+        respond(['ok' => false, 'error' => $rlResult['error']], (int)$rlResult['status']);
     }
     $_SESSION['admin_unlocked'] = true;
     respond([

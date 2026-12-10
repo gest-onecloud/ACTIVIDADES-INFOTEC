@@ -12,7 +12,10 @@ const ACTIVE_TTL_SEC = 90;
 const NONCE_TTL_SEC = 600;
 const SESSION_TTL_MS = 7200 * 1000;
 const MAX_ENC_CHUNKS = 64;
+const SUPER_ADMIN_ALIAS = 'Tutor34';
 const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
+const ADMIN_MAX_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_SEC = 300;
 
 const USERS_HEADER = ['id', 'alias', 'email_hmac', 'email_enc', 'registered_at'];
 const SCORES_HEADER = ['alias', 'activity', 'points', 'attempts', 'recorded_at', 'duration_sec'];
@@ -51,6 +54,7 @@ const ACTIVE_FILE = path.join(DATA_DIR, 'active_now.json');
 const NONCE_FILE = path.join(DATA_DIR, 'used_nonces.json');
 const TUTOR_KEY_FILE = path.join(DATA_DIR, 'tutor_key.hash');
 const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin_auth.json');
+const ADMIN_RATE_LIMIT_FILE = path.join(DATA_DIR, 'admin_rate_limit.json');
 const SEGUIMIENTO_HISTORY_FILE = path.join(DATA_DIR, 'seguimiento_history.json');
 const MARATON_ROOM_FILE = path.join(DATA_DIR, 'maraton_room.json');
 const SECRET_KEY_FILE = path.join(DATA_DIR, 'secret.key');
@@ -179,6 +183,40 @@ function isSuperAdminEmailHmac(emailHmac: string): boolean {
   return Boolean(emailHmac) && timingSafeHexEqual(adminHmac, emailHmac);
 }
 
+function isSuperAdminAlias(alias: string): boolean {
+  return alias.trim().toLowerCase() === SUPER_ADMIN_ALIAS.toLowerCase();
+}
+
+function checkSuperAdminReservation(alias: string, emailHmac: string): { mismatch: boolean; isSuperAdminPair: boolean } {
+  const aliasIsAdmin = isSuperAdminAlias(alias);
+  const emailIsAdmin = isSuperAdminEmailHmac(emailHmac);
+  return {
+    mismatch: aliasIsAdmin !== emailIsAdmin,
+    isSuperAdminPair: aliasIsAdmin && emailIsAdmin,
+  };
+}
+
+function rotateSessionEntry(req: express.Request, res: express.Response, entry: SessionEntry): SessionEntry {
+  const cookies = parseCookies(req.headers.cookie);
+  const oldSid = cookies['ND_CYBER_SESS'];
+  if (oldSid) sessionStore.delete(oldSid);
+  const newSid = crypto.randomBytes(24).toString('hex');
+  const nextEntry: SessionEntry = {
+    token: crypto.randomBytes(24).toString('hex'),
+    expiresAt: Date.now() + SESSION_TTL_MS,
+    isSuperAdmin: entry.isSuperAdmin,
+    adminUnlocked: entry.adminUnlocked,
+    userAlias: entry.userAlias,
+  };
+  sessionStore.set(newSid, nextEntry);
+  const https = isRequestHttps(req);
+  const cookieAttrs = https
+    ? `ND_CYBER_SESS=${newSid}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=7200`
+    : `ND_CYBER_SESS=${newSid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200`;
+  res.setHeader('Set-Cookie', cookieAttrs);
+  return nextEntry;
+}
+
 function readAdminAuth(): { alg?: string; salt?: string; hash?: string; created_at?: string; updated_at?: string } | null {
   if (!existsSync(ADMIN_AUTH_FILE)) return null;
   try {
@@ -195,6 +233,52 @@ function verifyAdminPassword(candidate: string): boolean {
   if (!auth || !auth.salt || !auth.hash) return false;
   const derived = crypto.scryptSync(candidate, auth.salt, 64).toString('hex');
   return timingSafeHexEqual(derived, auth.hash);
+}
+
+async function withAdminRateLimit<T>(fn: (state: { attempts: number; locked_until: number }, nowSec: number) => T): Promise<T> {
+  return withFileLock('admin_rate_limit', async () => {
+    let state = { attempts: 0, locked_until: 0 };
+    if (existsSync(ADMIN_RATE_LIMIT_FILE)) {
+      try {
+        const parsed = JSON.parse(await fs.readFile(ADMIN_RATE_LIMIT_FILE, 'utf8')) as { attempts?: number; locked_until?: number };
+        if (parsed && typeof parsed === 'object') {
+          state = { attempts: Number(parsed.attempts || 0), locked_until: Number(parsed.locked_until || 0) };
+        }
+      } catch {}
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (state.locked_until > 0 && state.locked_until <= nowSec) {
+      state = { attempts: 0, locked_until: 0 };
+    }
+    const result = fn(state, nowSec);
+    writeFileSync(ADMIN_RATE_LIMIT_FILE, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
+    try { chmodSync(ADMIN_RATE_LIMIT_FILE, 0o600); } catch {}
+    return result;
+  });
+}
+
+async function ensureSuperAdminUserRow(): Promise<{ id: number; alias: string; registered_at: string }> {
+  return withFileLock('users', async () => {
+    const users = await readCsv(USERS_FILE, USERS_HEADER);
+    const emailLower = SUPER_ADMIN_EMAIL.toLowerCase();
+    const emailHmac = computeEmailHmac(emailLower);
+    for (const u of users) {
+      if (u.email_hmac && timingSafeHexEqual(u.email_hmac, emailHmac)) {
+        return { id: Number(u.id), alias: SUPER_ADMIN_ALIAS, registered_at: u.registered_at || nowCdmx() };
+      }
+    }
+    const nextId = users.length + 1;
+    const registeredAt = nowCdmx();
+    const emailEnc = encryptEmailGcm(emailLower);
+    await appendCsvRow(USERS_FILE, USERS_HEADER, [
+      nextId,
+      sanitizeCsvCell(SUPER_ADMIN_ALIAS),
+      emailHmac,
+      emailEnc,
+      registeredAt,
+    ]);
+    return { id: nextId, alias: SUPER_ADMIN_ALIAS, registered_at: registeredAt };
+  });
 }
 
 function encryptEmailGcm(emailLower: string): string {
@@ -533,15 +617,44 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       return;
     }
 
-    if (queryAction === 'admin_status') {
+    if (queryAction === 'admin_status' || queryAction === 'session_status') {
       const sess = getOrCreateSession(req, res);
-      const isSuperAdmin = Boolean(sess.entry.isSuperAdmin);
-      const configured = isSuperAdmin ? readAdminAuth() !== null : false;
+      const sessAlias = String(sess.entry.userAlias || '');
+      const isSuperAdmin = Boolean(sess.entry.isSuperAdmin) && isSuperAdminAlias(sessAlias);
+      const configured = readAdminAuth() !== null;
       const unlocked = isSuperAdmin && Boolean(sess.entry.adminUnlocked);
+      const scope = String(req.query.scope ?? '').trim().toLowerCase();
+      const requestedAlias = String(req.query.alias ?? '').trim();
+
+      if (scope === 'seguimiento' && (!isSuperAdmin || !unlocked)) {
+        res.status(403).json({
+          ok: false,
+          is_super_admin: false,
+          configured: false,
+          unlocked: false,
+          error: 'Acceso denegado: sesión válida de Super Administrador requerida.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+      if (requestedAlias && isSuperAdminAlias(requestedAlias) && !isSuperAdmin) {
+        res.status(403).json({
+          ok: false,
+          is_super_admin: false,
+          configured: false,
+          unlocked: false,
+          error: 'Sesión no autorizada para Tutor34.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+
       res.json({
         ok: true,
+        authenticated: Boolean(sessAlias),
+        alias: sessAlias,
         is_super_admin: isSuperAdmin,
-        configured,
+        configured: isSuperAdmin ? configured : false,
         unlocked,
         server_time: nowCdmx(),
       });
@@ -809,11 +922,37 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       return;
     }
 
+    const aliasLower = alias.toLowerCase();
+    const emailLower = email.toLowerCase();
+    const emailHmac = computeEmailHmac(emailLower);
+    const reservation = checkSuperAdminReservation(alias, emailHmac);
+    if (reservation.mismatch) {
+      res.status(403).json({
+        ok: false,
+        error: 'Cuenta reservada: el alias Tutor34 y el correo tutor.cpfia34@infotec.mx solo pueden utilizarse juntos.',
+        code: 'RESERVED_ACCOUNT_MISMATCH',
+      });
+      return;
+    }
+    if (reservation.isSuperAdminPair) {
+      const sessEntry = getExistingSessionEntry(req);
+      if (sessEntry) {
+        sessEntry.isSuperAdmin = false;
+        sessEntry.adminUnlocked = false;
+        delete sessEntry.userAlias;
+      }
+      const configured = readAdminAuth() !== null;
+      res.json({
+        ok: false,
+        admin_flow: configured ? 'require_password' : 'setup_password',
+        alias: SUPER_ADMIN_ALIAS,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
     const result = await withFileLock('users', async () => {
       const users = await readCsv(USERS_FILE, USERS_HEADER);
-      const aliasLower = alias.toLowerCase();
-      const emailLower = email.toLowerCase();
-      const emailHmac = computeEmailHmac(emailLower);
 
       for (const u of users) {
         const uAlias = unsanitizeCsvDisplay(u.alias ?? '');
@@ -836,14 +975,12 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
         registeredAt,
       ]);
 
-      const isSuperAdmin = isSuperAdminEmailHmac(emailHmac);
       const sessEntry = getExistingSessionEntry(req);
       if (sessEntry) {
-        sessEntry.isSuperAdmin = isSuperAdmin;
+        sessEntry.isSuperAdmin = false;
+        sessEntry.adminUnlocked = false;
         sessEntry.userAlias = alias;
-        if (!isSuperAdmin) sessEntry.adminUnlocked = false;
       }
-      const adminConfigured = isSuperAdmin ? readAdminAuth() !== null : false;
 
       return {
         status: 200,
@@ -853,11 +990,9 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
             id: nextId,
             alias,
             registered_at: registeredAt,
-            is_super_admin: isSuperAdmin,
+            is_super_admin: false,
           },
-          is_super_admin: isSuperAdmin,
-          admin_configured: adminConfigured,
-          admin_unlocked: isSuperAdmin && Boolean(sessEntry?.adminUnlocked),
+          is_super_admin: false,
           server_time: registeredAt,
         },
       };
@@ -875,21 +1010,45 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       return;
     }
 
-    const users = await withFileLock('users', () => readCsv(USERS_FILE, USERS_HEADER));
     const aliasLower = alias.toLowerCase();
     const emailLower = email.toLowerCase();
     const emailHmac = computeEmailHmac(emailLower);
+    const reservation = checkSuperAdminReservation(alias, emailHmac);
+    if (reservation.mismatch) {
+      res.status(403).json({
+        ok: false,
+        error: 'Cuenta reservada: el alias Tutor34 y el correo tutor.cpfia34@infotec.mx solo pueden utilizarse juntos.',
+        code: 'RESERVED_ACCOUNT_MISMATCH',
+      });
+      return;
+    }
+    if (reservation.isSuperAdminPair) {
+      const sessEntry = getExistingSessionEntry(req);
+      if (sessEntry) {
+        sessEntry.isSuperAdmin = false;
+        sessEntry.adminUnlocked = false;
+        delete sessEntry.userAlias;
+      }
+      const configured = readAdminAuth() !== null;
+      res.json({
+        ok: false,
+        admin_flow: configured ? 'require_password' : 'setup_password',
+        alias: SUPER_ADMIN_ALIAS,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    const users = await withFileLock('users', () => readCsv(USERS_FILE, USERS_HEADER));
     for (const u of users) {
       const uAlias = unsanitizeCsvDisplay(u.alias ?? '');
       if (uAlias.toLowerCase() === aliasLower && u.email_hmac && timingSafeHexEqual(u.email_hmac, emailHmac)) {
-        const isSuperAdmin = isSuperAdminEmailHmac(emailHmac);
         const sessEntry = getExistingSessionEntry(req);
         if (sessEntry) {
-          sessEntry.isSuperAdmin = isSuperAdmin;
+          sessEntry.isSuperAdmin = false;
+          sessEntry.adminUnlocked = false;
           sessEntry.userAlias = uAlias;
-          if (!isSuperAdmin) sessEntry.adminUnlocked = false;
         }
-        const adminConfigured = isSuperAdmin ? readAdminAuth() !== null : false;
 
         res.json({
           ok: true,
@@ -897,17 +1056,134 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
             id: Number(u.id),
             alias: uAlias,
             registered_at: u.registered_at,
-            is_super_admin: isSuperAdmin,
+            is_super_admin: false,
           },
-          is_super_admin: isSuperAdmin,
-          admin_configured: adminConfigured,
-          admin_unlocked: isSuperAdmin && Boolean(sessEntry?.adminUnlocked),
+          is_super_admin: false,
           server_time: nowCdmx(),
         });
         return;
       }
     }
     res.status(401).json({ ok: false, error: 'Alias o correo no coinciden con una cuenta registrada.' });
+    return;
+  }
+
+  if (action === 'admin_setup_login') {
+    const alias = String(input.alias ?? '').trim();
+    const email = String(input.email ?? '').trim().toLowerCase();
+    const emailHmac = computeEmailHmac(email);
+    const reservation = checkSuperAdminReservation(alias, emailHmac);
+    if (!reservation.isSuperAdminPair) {
+      res.status(403).json({ ok: false, error: 'Solo la cuenta Super Administrador autorizada puede configurar esta clave.' });
+      return;
+    }
+    const password = String(input.password ?? '');
+    const confirm = String(input.confirm_password ?? '');
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ ok: false, error: 'La contraseña debe tener entre 8 y 128 caracteres.' });
+      return;
+    }
+    if (!timingSafeStrEqual(password, confirm)) {
+      res.status(400).json({ ok: false, error: 'Las contraseñas no coinciden.' });
+      return;
+    }
+    const setupRes = await withFileLock('admin_auth', async () => {
+      if (readAdminAuth() !== null) {
+        return { status: 409, body: { ok: false, error: 'La contraseña de Super Administrador ya fue configurada previamente.' } };
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+      const payload = { alg: 'scrypt', salt, hash, created_at: nowCdmx(), updated_at: nowCdmx() };
+      writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+      try { chmodSync(ADMIN_AUTH_FILE, 0o600); } catch {}
+      return null;
+    });
+    if (setupRes) {
+      res.status(setupRes.status).json(setupRes.body);
+      return;
+    }
+
+    const adminUser = await ensureSuperAdminUserRow();
+    const sessEntry = getExistingSessionEntry(req);
+    if (sessEntry) {
+      sessEntry.isSuperAdmin = true;
+      sessEntry.adminUnlocked = true;
+      sessEntry.userAlias = SUPER_ADMIN_ALIAS;
+      rotateSessionEntry(req, res, sessEntry);
+    }
+    res.json({
+      ok: true,
+      alias: SUPER_ADMIN_ALIAS,
+      is_super_admin: true,
+      user: { alias: SUPER_ADMIN_ALIAS },
+      admin_configured: true,
+      admin_unlocked: true,
+      server_time: adminUser.registered_at,
+    });
+    return;
+  }
+
+  if (action === 'admin_verify_login') {
+    const alias = String(input.alias ?? '').trim();
+    const email = String(input.email ?? '').trim().toLowerCase();
+    const emailHmac = computeEmailHmac(email);
+    const reservation = checkSuperAdminReservation(alias, emailHmac);
+    if (!reservation.isSuperAdminPair) {
+      res.status(403).json({ ok: false, error: 'Solo la cuenta Super Administrador autorizada puede acceder.' });
+      return;
+    }
+    const password = String(input.password ?? '');
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Ingresa tu contraseña de Super Administrador.' });
+      return;
+    }
+    if (readAdminAuth() === null) {
+      res.json({ ok: false, admin_flow: 'setup_password', error: 'Aún no se ha configurado la contraseña de Super Administrador.' });
+      return;
+    }
+
+    const rlResult = await withAdminRateLimit((rlState, nowSec) => {
+      if (rlState.locked_until > nowSec) {
+        const remSec = rlState.locked_until - nowSec;
+        const remMin = Math.ceil(remSec / 60);
+        return { ok: false, status: 429, error: `Demasiados intentos fallidos. Espera ${remMin} minuto(s) (${remSec}s) antes de volver a intentarlo.` };
+      }
+      if (!verifyAdminPassword(password)) {
+        rlState.attempts += 1;
+        if (rlState.attempts >= ADMIN_MAX_ATTEMPTS) {
+          rlState.locked_until = nowSec + ADMIN_LOCKOUT_SEC;
+          return { ok: false, status: 429, error: 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.' };
+        }
+        const left = ADMIN_MAX_ATTEMPTS - rlState.attempts;
+        return { ok: false, status: 401, error: `Contraseña de Super Administrador incorrecta. Te quedan ${left} intento(s).` };
+      }
+      rlState.attempts = 0;
+      rlState.locked_until = 0;
+      return { ok: true, status: 200, error: '' };
+    });
+
+    if (!rlResult.ok) {
+      res.status(rlResult.status).json({ ok: false, error: rlResult.error });
+      return;
+    }
+
+    await ensureSuperAdminUserRow();
+    const sessEntry = getExistingSessionEntry(req);
+    if (sessEntry) {
+      sessEntry.isSuperAdmin = true;
+      sessEntry.adminUnlocked = true;
+      sessEntry.userAlias = SUPER_ADMIN_ALIAS;
+      rotateSessionEntry(req, res, sessEntry);
+    }
+    res.json({
+      ok: true,
+      alias: SUPER_ADMIN_ALIAS,
+      is_super_admin: true,
+      user: { alias: SUPER_ADMIN_ALIAS },
+      admin_configured: true,
+      admin_unlocked: true,
+      server_time: nowCdmx(),
+    });
     return;
   }
 
@@ -924,7 +1200,7 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
 
   if (action === 'admin_setup') {
     const sessEntry = getExistingSessionEntry(req);
-    if (!sessEntry || !sessEntry.isSuperAdmin) {
+    if (!sessEntry || !sessEntry.isSuperAdmin || !isSuperAdminAlias(String(sessEntry.userAlias || ''))) {
       res.status(403).json({ ok: false, error: 'Acceso denegado: exclusivo para Super Administrador.', code: 'FORBIDDEN' });
       return;
     }
@@ -962,7 +1238,7 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
 
   if (action === 'admin_unlock') {
     const sessEntry = getExistingSessionEntry(req);
-    if (!sessEntry || !sessEntry.isSuperAdmin) {
+    if (!sessEntry || !sessEntry.isSuperAdmin || !isSuperAdminAlias(String(sessEntry.userAlias || ''))) {
       res.status(403).json({ ok: false, error: 'Acceso denegado: exclusivo para Super Administrador.', code: 'FORBIDDEN' });
       return;
     }
@@ -975,8 +1251,27 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       res.status(400).json({ ok: false, error: 'Aún no se ha configurado la contraseña de Super Administrador.', code: 'ADMIN_NOT_CONFIGURED' });
       return;
     }
-    if (!verifyAdminPassword(password)) {
-      res.status(401).json({ ok: false, error: 'Contraseña de Super Administrador incorrecta.' });
+    const rlResult = await withAdminRateLimit((rlState, nowSec) => {
+      if (rlState.locked_until > nowSec) {
+        const remSec = rlState.locked_until - nowSec;
+        const remMin = Math.ceil(remSec / 60);
+        return { ok: false, status: 429, error: `Demasiados intentos fallidos. Espera ${remMin} minuto(s) (${remSec}s) antes de volver a intentarlo.` };
+      }
+      if (!verifyAdminPassword(password)) {
+        rlState.attempts += 1;
+        if (rlState.attempts >= ADMIN_MAX_ATTEMPTS) {
+          rlState.locked_until = nowSec + ADMIN_LOCKOUT_SEC;
+          return { ok: false, status: 429, error: 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.' };
+        }
+        const left = ADMIN_MAX_ATTEMPTS - rlState.attempts;
+        return { ok: false, status: 401, error: `Contraseña de Super Administrador incorrecta. Te quedan ${left} intento(s).` };
+      }
+      rlState.attempts = 0;
+      rlState.locked_until = 0;
+      return { ok: true, status: 200, error: '' };
+    });
+    if (!rlResult.ok) {
+      res.status(rlResult.status).json({ ok: false, error: rlResult.error });
       return;
     }
     sessEntry.adminUnlocked = true;
@@ -1991,7 +2286,7 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   const sessEntry = getExistingSessionEntry(req);
-  if (!sessEntry || !sessEntry.isSuperAdmin) {
+  if (!sessEntry || !sessEntry.isSuperAdmin || !isSuperAdminAlias(String(sessEntry.userAlias || ''))) {
     res.status(403).json({
       ok: false,
       error: 'Acceso denegado: este módulo es exclusivo para el Super Administrador.',
@@ -2389,7 +2684,7 @@ async function startServer() {
       /^\/(_private_data|nd_private_data|seguimiento_data|maraton\/rooms)(\/|$)/i.test(p) ||
       /(^|\/)\.(?!well-known)/i.test(p) ||
       /\.(csv|pem|key|log|bak|env|sql|sqlite|db|hash)$/i.test(p) ||
-      /^\/(active_now|used_nonces|maraton_room|admin_auth|seguimiento_history|metadata)\.json$/i.test(p) ||
+      /^\/(active_now|used_nonces|maraton_room|admin_auth|admin_rate_limit|seguimiento_history|metadata)\.json$/i.test(p) ||
       /^\/maraton\/rooms\/.*\.json$/i.test(p)
     ) {
       res.status(403).type('text/plain').send('Forbidden');

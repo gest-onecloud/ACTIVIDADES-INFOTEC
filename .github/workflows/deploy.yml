@@ -35,6 +35,7 @@ jobs:
             **/active_now.json
             **/maraton_room.json
             **/admin_auth.json
+            **/admin_rate_limit.json
             **/seguimiento_history.json
             **/used_nonces.json
             **/*.pem
