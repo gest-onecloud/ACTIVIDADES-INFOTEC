@@ -2093,7 +2093,8 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   let countDB = 0;
   let gradeSum = 0;
   let evaluatedCount = 0;
-  let hasPositiveGrade = false;
+  let hasClassGradeGt0 = false;
+  let hasPartialGt0 = false;
 
   const dueCourses: string[] = [];
   const endedCourses: string[] = [];
@@ -2105,12 +2106,10 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   if (dueCourses.length === 0) dueCourses.push('C1');
 
   let icOnlyInCurrentOrFuture = true;
-  let dueUncompletedPast = 0;
 
   for (const cKey of SEG_COURSE_KEYS) {
     const c = courses[cKey];
     if (!c) {
-      if (endedCourses.includes(cKey)) dueUncompletedPast++;
       continue;
     }
     const code = c.code || '-';
@@ -2119,45 +2118,55 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
     else if (code === 'IV') countIV++;
     else if (code === 'DB') countDB++;
 
-    const grade = c.class_grade ?? c.average ?? c.final_exam ?? null;
-    if (grade !== null && Number.isFinite(grade)) {
-      const g = Math.round(Math.max(0, Math.min(100, grade)) * 10) / 10;
-      gradeSum += g;
+    const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade))
+      ? Math.round(Math.max(0, Math.min(100, Number(c.class_grade))) * 10) / 10
+      : null;
+    const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average))
+      ? Math.round(Math.max(0, Math.min(100, Number(c.average))) * 10) / 10
+      : null;
+    const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam))
+      ? Math.round(Math.max(0, Math.min(100, Number(c.final_exam))) * 10) / 10
+      : null;
+
+    if (cg !== null && cg > 0) hasClassGradeGt0 = true;
+    if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
+    const modules = c.modules || {};
+    for (const mVal of Object.values(modules)) {
+      if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
+        hasPartialGt0 = true;
+        break;
+      }
+    }
+
+    const grade = cg ?? av ?? fe;
+    if (grade !== null) {
+      gradeSum += grade;
       evaluatedCount++;
-      if (g > 0) hasPositiveGrade = true;
     }
 
     if (code === 'IC' && endedCourses.includes(cKey)) {
       icOnlyInCurrentOrFuture = false;
     }
-    if (endedCourses.includes(cKey) && code !== 'CC') {
-      dueUncompletedPast++;
-    }
   }
 
+  const hasPositiveActivity = hasClassGradeGt0 || hasPartialGt0;
   const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
   const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
   let status = 'Ausente';
   if (countDB > 0 && countIC === 0 && countCC === 0) {
     status = 'Baja temporal o definitiva';
-  } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveGrade) {
+  } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveActivity) {
     status = 'Ausente';
-  } else if (countCC === 0 && countIC > 0 && !hasPositiveGrade) {
+  } else if (countCC === 0 && countIC > 0 && !hasPositiveActivity) {
     status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
   } else if (
     (cutoffDate > SEG_FINAL_CLOSE && countCC < SEG_COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
     (countCC >= 1 && countIC === 0 && endedCourses.length > 0 && countCC < endedCourses.length)
   ) {
     status = 'Inconcluso';
-  } else if (
-    countCC >= dueCourses.length ||
-    (endedCourses.length > 0 && countCC >= endedCourses.length && countIC === 0) ||
-    ((countIC > 0 || countCC > 0) && (avgGrade >= 70.0 || (countCC > 0 && dueUncompletedPast === 0 && evaluatedCount === 0)))
-  ) {
+  } else if (countCC >= 1 || hasPositiveActivity) {
     status = 'Activo';
-  } else if (countCC >= 1 || hasPositiveGrade) {
-    status = 'En riesgo / Rezagado';
   } else if (countIC > 0) {
     status = 'Inactivo';
   }
@@ -2213,11 +2222,26 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
   };
   const courseCounts: Record<string, Record<string, number | null>> = {};
   const gradeSums: Record<string, number> = {};
+  const evalSums: Record<string, number> = {};
   for (const cKey of SEG_COURSE_KEYS) {
-    courseCounts[cKey] = { CC: 0, IC: 0, IV: 0, DB: 0, assigned: 0, grade_cnt: 0, avg_grade: null };
+    courseCounts[cKey] = {
+      CC: 0,
+      IC: 0,
+      IV: 0,
+      DB: 0,
+      assigned: 0,
+      grade_cnt: 0,
+      eval_cnt: 0,
+      avg_global_grade: null,
+      avg_eval_grade: null,
+      avg_grade: null,
+    };
     gradeSums[cKey] = 0;
+    evalSums[cKey] = 0;
   }
 
+  let activosEnTiempo = 0;
+  let activosEnRiesgo = 0;
   const cutoffDate = weekData.cutoff_date || '2026-12-09';
   const students = weekData.students || {};
   for (const st of Object.values(students)) {
@@ -2227,6 +2251,10 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
     st.evaluated_count = metrics.evaluated_count;
     st.avg_grade = metrics.avg_grade;
     statusCounts[metrics.status_operativo] = (statusCounts[metrics.status_operativo] || 0) + 1;
+    if (metrics.status_operativo === 'Activo') {
+      if (metrics.alert === 'En tiempo') activosEnTiempo++;
+      else activosEnRiesgo++;
+    }
 
     for (const cKey of SEG_COURSE_KEYS) {
       const c = st.courses?.[cKey];
@@ -2236,16 +2264,27 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
         courseCounts[cKey][code] = Number(courseCounts[cKey][code] || 0) + 1;
         courseCounts[cKey].assigned = Number(courseCounts[cKey].assigned || 0) + 1;
       }
-      if (typeof c.class_grade === 'number' && Number.isFinite(c.class_grade)) {
-        gradeSums[cKey] += c.class_grade;
+      const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
+      if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
+        const gf = Number(g);
+        gradeSums[cKey] += gf;
         courseCounts[cKey].grade_cnt = Number(courseCounts[cKey].grade_cnt || 0) + 1;
+        if (gf > 0) {
+          evalSums[cKey] += gf;
+          courseCounts[cKey].eval_cnt = Number(courseCounts[cKey].eval_cnt || 0) + 1;
+        }
       }
     }
   }
 
   for (const cKey of SEG_COURSE_KEYS) {
     const cnt = Number(courseCounts[cKey].grade_cnt || 0);
-    courseCounts[cKey].avg_grade = cnt > 0 ? Math.round((gradeSums[cKey] / cnt) * 10) / 10 : null;
+    const evalCnt = Number(courseCounts[cKey].eval_cnt || 0);
+    const avgGlobal = cnt > 0 ? Math.round((gradeSums[cKey] / cnt) * 10) / 10 : null;
+    const avgEval = evalCnt > 0 ? Math.round((evalSums[cKey] / evalCnt) * 10) / 10 : null;
+    courseCounts[cKey].avg_global_grade = avgGlobal;
+    courseCounts[cKey].avg_eval_grade = avgEval;
+    courseCounts[cKey].avg_grade = avgEval !== null ? avgEval : avgGlobal;
   }
 
   weekData.status_counts = statusCounts;
@@ -2253,7 +2292,9 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
   weekData.summary = {
     total_assigned: Object.keys(students).length,
     activos: statusCounts.Activo,
-    en_riesgo: statusCounts['En riesgo / Rezagado'],
+    activos_en_tiempo: activosEnTiempo,
+    activos_en_riesgo: activosEnRiesgo,
+    en_riesgo: activosEnRiesgo,
     inactivos: statusCounts.Inactivo,
     inconclusos: statusCounts.Inconcluso,
     ausentes: statusCounts.Ausente,
@@ -2655,6 +2696,56 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
       await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
 
       return { status: 200, body: { ok: true, week: weekNum, history, server_time: nowCdmx() } };
+    });
+
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  if (action === 'recalculate_weeks') {
+    const result = await withFileLock('seguimiento_history', async () => {
+      const history = await readSegHistory();
+      const weekEntries = Object.entries(history.weeks || {});
+      if (weekEntries.length === 0) {
+        return { status: 400, body: { ok: false, error: 'Aún no hay semanas guardadas para recalcular.' } };
+      }
+      let recalculatedWeeks = 0;
+      for (const [, wkObj] of weekEntries) {
+        if (!wkObj || !wkObj.students) continue;
+        segRecomputeWeekAggregates(wkObj);
+        recalculatedWeeks++;
+      }
+
+      const sortedWeeks: Record<string, SegWeekData> = {};
+      for (const k of Object.keys(history.weeks).sort((a, b) => Number(a) - Number(b))) {
+        sortedWeeks[k] = history.weeks[k];
+      }
+      history.weeks = sortedWeeks;
+
+      for (const r of Object.values(history.roster || {})) {
+        r.completion_weeks = {};
+      }
+      for (const [wkKey, wkObj] of Object.entries(history.weeks)) {
+        const wkLabel = `Sem ${Number(wkKey)}`;
+        for (const [email, stObj] of Object.entries(wkObj.students || {})) {
+          if (!history.roster[email]) continue;
+          for (const cKey of SEG_COURSE_KEYS) {
+            if (stObj.courses?.[cKey]?.code === 'CC' && !history.roster[email].completion_weeks[cKey]) {
+              history.roster[email].completion_weeks[cKey] = wkLabel;
+            }
+          }
+        }
+      }
+
+      history.updated_at = nowCdmx();
+      const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(history), 'utf8');
+      await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
+
+      return {
+        status: 200,
+        body: { ok: true, recalculated_weeks: recalculatedWeeks, history, server_time: nowCdmx() },
+      };
     });
 
     res.status(result.status).json(result.body);

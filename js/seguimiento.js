@@ -59,11 +59,12 @@
     activeTab: 'ejecutivo',
     activeWeek: 1,
     uploadQueue: [],
-    // View-specific filters & pagination
-    maestro: { q: '', status: 'all', alert: 'all', verified: 'all', page: 1, pageSize: 50 },
-    matriz: { q: '', code: 'all', weekSlice: 'all', page: 1, pageSize: 50 },
-    gradebooks: { course: 'C1', traffic: 'all', q: '', page: 1, pageSize: 50 },
-    recuperados: { q: '', week: 'all', page: 1, pageSize: 50 },
+    // View-specific filters, column filters, sort & pagination
+    maestro: { q: '', status: 'all', alert: 'all', verified: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
+    matriz: { q: '', code: 'all', weekSlice: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
+    gradebooks: { course: 'C1', traffic: 'all', q: '', colFilters: {}, sort: null, page: 1, pageSize: 50 },
+    recuperados: { q: '', week: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
+    ranking: { scope: 'general', minFilter: 'all', q: '', projector: false, page: 1, pageSize: 50 },
   };
 
   // DOM helpers
@@ -175,12 +176,17 @@
   }
 
   async function segPostJson(payload) {
+    const runPreviewFallback = () =>
+      payload && payload.action === 'recalculate_weeks'
+        ? previewRecalculateWeeks()
+        : previewSaveWeek(payload);
+
     if (state.previewMode || ND.isPreviewMode()) {
-      return previewSaveWeek(payload);
+      return runPreviewFallback();
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       const ctx = await fetchSegSecurityContext(attempt > 0);
-      if (!ctx) return previewSaveWeek(payload);
+      if (!ctx) return runPreviewFallback();
 
       const body = Object.assign({}, payload, {
         token: ctx.token,
@@ -195,7 +201,7 @@
       const { parsed, isJson } = await parseJsonSafe(res);
       if (!isJson || !parsed) {
         state.previewMode = true;
-        return previewSaveWeek(payload);
+        return runPreviewFallback();
       }
       if (res.status === 403 && attempt === 0 && (parsed.code === 'TOKEN_INVALID' || parsed.code === 'NONCE_REPLAY')) {
         state.token = null;
@@ -295,7 +301,8 @@
     let countDB = 0;
     let gradeSum = 0;
     let evaluatedCount = 0;
-    let hasPositiveGrade = false;
+    let hasClassGradeGt0 = false;
+    let hasPartialGt0 = false;
 
     const dueCourses = [];
     const endedCourses = [];
@@ -307,12 +314,10 @@
     if (dueCourses.length === 0) dueCourses.push('C1');
 
     let icOnlyInCurrentOrFuture = true;
-    let dueUncompletedPast = 0;
 
     for (const cKey of COURSE_KEYS) {
       const c = courses[cKey];
       if (!c) {
-        if (endedCourses.includes(cKey)) dueUncompletedPast++;
         continue;
       }
       const code = c.code || '-';
@@ -321,44 +326,145 @@
       else if (code === 'IV') countIV++;
       else if (code === 'DB') countDB++;
 
-      const grade = c.class_grade ?? c.average ?? c.final_exam ?? null;
-      if (grade !== null && Number.isFinite(Number(grade))) {
-        const g = Math.round(Math.max(0, Math.min(100, Number(grade))) * 10) / 10;
-        gradeSum += g;
+      const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade))
+        ? Math.round(Math.max(0, Math.min(100, Number(c.class_grade))) * 10) / 10
+        : null;
+      const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average))
+        ? Math.round(Math.max(0, Math.min(100, Number(c.average))) * 10) / 10
+        : null;
+      const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam))
+        ? Math.round(Math.max(0, Math.min(100, Number(c.final_exam))) * 10) / 10
+        : null;
+
+      if (cg !== null && cg > 0) hasClassGradeGt0 = true;
+      if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
+      const modules = c.modules || {};
+      for (const mVal of Object.values(modules)) {
+        if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
+          hasPartialGt0 = true;
+          break;
+        }
+      }
+
+      const grade = cg ?? av ?? fe;
+      if (grade !== null) {
+        gradeSum += grade;
         evaluatedCount++;
-        if (g > 0) hasPositiveGrade = true;
       }
       if (code === 'IC' && endedCourses.includes(cKey)) icOnlyInCurrentOrFuture = false;
-      if (endedCourses.includes(cKey) && code !== 'CC') dueUncompletedPast++;
     }
 
+    const hasPositiveActivity = hasClassGradeGt0 || hasPartialGt0;
     const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
     const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
     let status = 'Ausente';
     if (countDB > 0 && countIC === 0 && countCC === 0) {
       status = 'Baja temporal o definitiva';
-    } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveGrade) {
+    } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveActivity) {
       status = 'Ausente';
-    } else if (countCC === 0 && countIC > 0 && !hasPositiveGrade) {
+    } else if (countCC === 0 && countIC > 0 && !hasPositiveActivity) {
       status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
     } else if (
       (cutoffDate > PROGRAM_FINAL_CLOSE && countCC < COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
       (countCC >= 1 && countIC === 0 && endedCourses.length > 0 && countCC < endedCourses.length)
     ) {
       status = 'Inconcluso';
-    } else if (
-      countCC >= dueCourses.length ||
-      (endedCourses.length > 0 && countCC >= endedCourses.length && countIC === 0) ||
-      ((countIC > 0 || countCC > 0) && (avgGrade >= 70.0 || (countCC > 0 && dueUncompletedPast === 0 && evaluatedCount === 0)))
-    ) {
+    } else if (countCC >= 1 || hasPositiveActivity) {
       status = 'Activo';
-    } else if (countCC >= 1 || hasPositiveGrade) {
-      status = 'En riesgo / Rezagado';
     } else if (countIC > 0) {
       status = 'Inactivo';
     }
-    return { status_operativo: status, alert, evaluated_count: evaluatedCount, avg_grade: avgGrade };
+    return {
+      status_operativo: status,
+      alert,
+      evaluated_count: evaluatedCount,
+      avg_grade: avgGrade,
+      has_cc: countCC > 0,
+      has_class_grade_gt0: hasClassGradeGt0,
+      has_partial_gt0: hasPartialGt0,
+    };
+  }
+
+  function recomputeWeekAggregatesClient(weekData) {
+    const cutoffDate = weekData.cutoff_date || '2026-12-09';
+    const statusCounts = {};
+    STATUS_LIST.forEach((s) => (statusCounts[s.key] = 0));
+    const courseCounts = {};
+    COURSE_KEYS.forEach((ck) => {
+      courseCounts[ck] = {
+        CC: 0,
+        IC: 0,
+        IV: 0,
+        DB: 0,
+        assigned: 0,
+        grade_sum: 0,
+        grade_cnt: 0,
+        eval_sum: 0,
+        eval_cnt: 0,
+        avg_global_grade: null,
+        avg_eval_grade: null,
+        avg_grade: null,
+      };
+    });
+
+    let activosEnTiempo = 0;
+    let activosEnRiesgo = 0;
+    const students = weekData.students || {};
+    for (const st of Object.values(students)) {
+      const m = classifyStudentWeekClient(st, cutoffDate);
+      st.status_operativo = m.status_operativo;
+      st.alert = m.alert;
+      st.evaluated_count = m.evaluated_count;
+      st.avg_grade = m.avg_grade;
+      statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
+      if (m.status_operativo === 'Activo') {
+        if (m.alert === 'En tiempo') activosEnTiempo++;
+        else activosEnRiesgo++;
+      }
+      for (const ck of COURSE_KEYS) {
+        const c = st.courses?.[ck];
+        if (!c) continue;
+        if (['CC', 'IC', 'IV', 'DB'].includes(c.code)) {
+          courseCounts[ck][c.code]++;
+          courseCounts[ck].assigned++;
+        }
+        const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
+        if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
+          const gf = Number(g);
+          courseCounts[ck].grade_sum += gf;
+          courseCounts[ck].grade_cnt++;
+          if (gf > 0) {
+            courseCounts[ck].eval_sum += gf;
+            courseCounts[ck].eval_cnt++;
+          }
+        }
+      }
+    }
+    for (const ck of COURSE_KEYS) {
+      const cc = courseCounts[ck];
+      const avgGlobal = cc.grade_cnt > 0 ? Math.round((cc.grade_sum / cc.grade_cnt) * 10) / 10 : null;
+      const avgEval = cc.eval_cnt > 0 ? Math.round((cc.eval_sum / cc.eval_cnt) * 10) / 10 : null;
+      cc.avg_global_grade = avgGlobal;
+      cc.avg_eval_grade = avgEval;
+      cc.avg_grade = avgEval !== null ? avgEval : avgGlobal;
+      delete cc.grade_sum;
+      delete cc.eval_sum;
+    }
+    weekData.status_counts = statusCounts;
+    weekData.course_counts = courseCounts;
+    weekData.summary = {
+      total_assigned: Object.keys(students).length,
+      activos: statusCounts['Activo'],
+      activos_en_tiempo: activosEnTiempo,
+      activos_en_riesgo: activosEnRiesgo,
+      en_riesgo: activosEnRiesgo,
+      inactivos: statusCounts['Inactivo'],
+      inconclusos: statusCounts['Inconcluso'],
+      ausentes: statusCounts['Ausente'],
+      con_baja: statusCounts['Baja temporal o definitiva'],
+      inscritos_pendientes: statusCounts['Inscrito pendiente'],
+    };
   }
 
   function previewSaveWeek(payload) {
@@ -465,48 +571,7 @@
       weekData.files_meta.push({ filename: f.filename, course, type, rows: cnt, uploaded_at: weekData.saved_at });
     }
 
-    const statusCounts = {};
-    STATUS_LIST.forEach((s) => (statusCounts[s.key] = 0));
-    const courseCounts = {};
-    COURSE_KEYS.forEach((ck) => (courseCounts[ck] = { CC: 0, IC: 0, IV: 0, DB: 0, assigned: 0, grade_sum: 0, grade_cnt: 0, avg_grade: null }));
-
-    for (const st of Object.values(weekData.students)) {
-      const m = classifyStudentWeekClient(st, cutoffDate);
-      st.status_operativo = m.status_operativo;
-      st.alert = m.alert;
-      st.evaluated_count = m.evaluated_count;
-      st.avg_grade = m.avg_grade;
-      statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
-      for (const ck of COURSE_KEYS) {
-        const c = st.courses[ck];
-        if (!c) continue;
-        if (['CC', 'IC', 'IV', 'DB'].includes(c.code)) {
-          courseCounts[ck][c.code]++;
-          courseCounts[ck].assigned++;
-        }
-        if (typeof c.class_grade === 'number') {
-          courseCounts[ck].grade_sum += c.class_grade;
-          courseCounts[ck].grade_cnt++;
-        }
-      }
-    }
-    for (const ck of COURSE_KEYS) {
-      const cc = courseCounts[ck];
-      cc.avg_grade = cc.grade_cnt > 0 ? Math.round((cc.grade_sum / cc.grade_cnt) * 10) / 10 : null;
-      delete cc.grade_sum;
-    }
-    weekData.status_counts = statusCounts;
-    weekData.course_counts = courseCounts;
-    weekData.summary = {
-      total_assigned: Object.keys(weekData.students).length,
-      activos: statusCounts['Activo'],
-      en_riesgo: statusCounts['En riesgo / Rezagado'],
-      inactivos: statusCounts['Inactivo'],
-      inconclusos: statusCounts['Inconcluso'],
-      ausentes: statusCounts['Ausente'],
-      con_baja: statusCounts['Baja temporal o definitiva'],
-      inscritos_pendientes: statusCounts['Inscrito pendiente'],
-    };
+    recomputeWeekAggregatesClient(weekData);
 
     history.weeks[wkKey] = weekData;
     const sorted = {};
@@ -530,6 +595,41 @@
     history.updated_at = weekData.saved_at;
     localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(history));
     return Promise.resolve({ ok: true, week: weekNum, history, preview: true });
+  }
+
+  function previewRecalculateWeeks() {
+    const history = readPreviewHistory();
+    const weekEntries = Object.entries(history.weeks || {});
+    if (weekEntries.length === 0) {
+      return Promise.reject(new Error('Aún no hay semanas guardadas para recalcular.'));
+    }
+    let recalculatedWeeks = 0;
+    for (const [, wkObj] of weekEntries) {
+      if (!wkObj || !wkObj.students) continue;
+      recomputeWeekAggregatesClient(wkObj);
+      recalculatedWeeks++;
+    }
+    const sorted = {};
+    Object.keys(history.weeks)
+      .sort((a, b) => Number(a) - Number(b))
+      .forEach((k) => (sorted[k] = history.weeks[k]));
+    history.weeks = sorted;
+
+    Object.values(history.roster || {}).forEach((r) => (r.completion_weeks = {}));
+    for (const [k, wkObj] of Object.entries(history.weeks)) {
+      const wkLabel = `Sem ${Number(k)}`;
+      for (const [em, st] of Object.entries(wkObj.students || {})) {
+        if (!history.roster[em]) continue;
+        for (const ck of COURSE_KEYS) {
+          if (st.courses?.[ck]?.code === 'CC' && !history.roster[em].completion_weeks[ck]) {
+            history.roster[em].completion_weeks[ck] = wkLabel;
+          }
+        }
+      }
+    }
+    history.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(history));
+    return Promise.resolve({ ok: true, recalculated_weeks: recalculatedWeeks, history, preview: true });
   }
 
   // =========================================================================
@@ -1231,9 +1331,9 @@
   }
 
   // =========================================================================
-  // SVG Donut Chart Builder
+  // SVG Donut Chart Builder & Audit Engine
   // =========================================================================
-  function buildDonutSvg(counts, total) {
+  function buildDonutSvg(segments, total) {
     const size = 210;
     const cx = size / 2;
     const cy = size / 2;
@@ -1250,19 +1350,19 @@
       `;
     }
 
+    const positiveSegs = (segments || []).filter((s) => Number(s.count || 0) > 0);
     let offset = 0;
     const arcs = [];
-    for (const st of STATUS_LIST) {
-      const val = Number(counts[st.key] || 0);
-      if (val <= 0) continue;
+    for (const seg of positiveSegs) {
+      const val = Number(seg.count || 0);
       const frac = val / total;
       const len = frac * circ;
-      const gap = STATUS_LIST.filter((x) => (counts[x.key] || 0) > 0).length > 1 ? 1.5 : 0;
+      const gap = positiveSegs.length > 1 ? 1.5 : 0;
       arcs.push(
-        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${st.color}" stroke-width="${strokeW}" ` +
+        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${strokeW}" ` +
           `stroke-dasharray="${Math.max(0.5, len - gap).toFixed(2)} ${circ.toFixed(2)}" ` +
           `stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})">` +
-          `<title>${ND.esc(st.label)}: ${val} (${(frac * 100).toFixed(1)}%)</title></circle>`
+          `<title>${ND.esc(seg.label)}: ${val} (${(frac * 100).toFixed(1)}%)</title></circle>`
       );
       offset += len;
     }
@@ -1277,6 +1377,111 @@
     `;
   }
 
+  function computeWeekAuditData(weekObj) {
+    const studentsMap = weekObj?.students || {};
+    const studentsList = Object.values(studentsMap);
+    const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
+    const statusCounts = {
+      Activo: 0,
+      Inactivo: 0,
+      'Inscrito pendiente': 0,
+      Ausente: 0,
+      Inconcluso: 0,
+      'Baja temporal o definitiva': 0,
+    };
+
+    let activosEnTiempo = 0;
+    let activosEnRiesgo = 0;
+    let originClassGrade = 0;
+    let originCCOnly = 0;
+    let originPartialOnly = 0;
+    let withCC = 0;
+    let withClassGradeGt0 = 0;
+    let withPartialGt0 = 0;
+
+    const courseStats = {};
+    for (const ck of COURSE_KEYS) {
+      courseStats[ck] = { CC: 0, IC: 0, IV: 0, DB: 0, evalCnt: 0, evalSum: 0, globalCnt: 0, globalSum: 0, evalAvg: null, globalAvg: null };
+    }
+
+    for (const st of studentsList) {
+      const m = classifyStudentWeekClient(st, cutoffDate);
+      statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
+      if (m.has_cc) withCC++;
+      if (m.has_class_grade_gt0) withClassGradeGt0++;
+      if (m.has_partial_gt0) withPartialGt0++;
+
+      if (m.status_operativo === 'Activo') {
+        if (m.alert === 'En tiempo') activosEnTiempo++;
+        else activosEnRiesgo++;
+
+        if (m.has_class_grade_gt0) originClassGrade++;
+        else if (m.has_cc) originCCOnly++;
+        else if (m.has_partial_gt0) originPartialOnly++;
+      }
+
+      for (const ck of COURSE_KEYS) {
+        const c = st.courses?.[ck];
+        if (!c) continue;
+        const code = c.code || '-';
+        if (code === 'CC' || code === 'IC' || code === 'IV' || code === 'DB') {
+          courseStats[ck][code]++;
+        }
+        const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
+        if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
+          const gf = Number(g);
+          courseStats[ck].globalSum += gf;
+          courseStats[ck].globalCnt++;
+          if (gf > 0) {
+            courseStats[ck].evalSum += gf;
+            courseStats[ck].evalCnt++;
+          }
+        }
+      }
+    }
+
+    for (const ck of COURSE_KEYS) {
+      const cs = courseStats[ck];
+      cs.evalAvg = cs.evalCnt > 0 ? Math.round((cs.evalSum / cs.evalCnt) * 10) / 10 : null;
+      cs.globalAvg = cs.globalCnt > 0 ? Math.round((cs.globalSum / cs.globalCnt) * 10) / 10 : null;
+    }
+
+    const total = studentsList.length;
+    const savedSummary = weekObj?.summary || {};
+    const savedCounts = weekObj?.status_counts || {};
+    const savedHasLegacy = Number(savedCounts['En riesgo / Rezagado'] || 0) > 0;
+    const needsRecalc =
+      total > 0 &&
+      (savedHasLegacy ||
+        savedSummary.activos_en_tiempo === undefined ||
+        Number(savedSummary.activos ?? -1) !== statusCounts.Activo ||
+        Number(savedSummary.inactivos ?? -1) !== statusCounts.Inactivo);
+
+    return {
+      total,
+      cutoffDate,
+      statusCounts,
+      activosTotal: statusCounts.Activo,
+      activosEnTiempo,
+      activosEnRiesgo,
+      inactivos: statusCounts.Inactivo,
+      inscritosPendientes: statusCounts['Inscrito pendiente'],
+      ausentes: statusCounts.Ausente,
+      inconclusos: statusCounts.Inconcluso,
+      conBaja: statusCounts['Baja temporal o definitiva'],
+      originClassGrade,
+      originCCOnly,
+      originPartialOnly,
+      withCC,
+      withClassGradeGt0,
+      withPartialGt0,
+      courseStats,
+      savedSummary,
+      savedCounts,
+      needsRecalc,
+    };
+  }
+
   // =========================================================================
   // VISTA 1: Tablero Ejecutivo (Resumen Semanal)
   // =========================================================================
@@ -1289,11 +1494,25 @@
       return;
     }
 
-    const sum = weekObj.summary || {};
-    const counts = weekObj.status_counts || {};
-    const total = Number(sum.total_assigned || Object.keys(weekObj.students || {}).length || 0);
-    const cutoffDate = weekObj.cutoff_date || WEEKS_CALENDAR[0].end;
+    const audit = computeWeekAuditData(weekObj);
+    const total = audit.total;
+    const cutoffDate = audit.cutoffDate;
     const savedWeeks = getSavedWeekNumbers();
+
+    const recalcBannerHtml = audit.needsRecalc
+      ? `
+        <div class="seg-recalc-banner">
+          <div>
+            <strong>Nota de actualización de reglas:</strong> Este corte guardado aún conserva la clasificación previa en disco
+            (<code>Activos: ${Number(audit.savedSummary.activos || 0)}</code>, <code>En riesgo: ${Number(audit.savedCounts['En riesgo / Rezagado'] || 0)}</code>, <code>Inactivos: ${Number(audit.savedSummary.inactivos || 0)}</code>).
+            El tablero ya muestra los datos reales unificados (<strong>Activos: ${audit.activosTotal}</strong> · <strong>Inactivos: ${audit.inactivos}</strong>).
+          </div>
+          <button type="button" id="btn-banner-recalc" class="seg-btn seg-btn-primary" style="height:32px;font-size:0.78rem;">
+            ♻️ Recalcular cortes guardados
+          </button>
+        </div>
+      `
+      : '';
 
     const kpisHtml = `
       <div class="seg-kpis">
@@ -1304,54 +1523,66 @@
         </div>
         <div class="seg-kpi kpi-green">
           <div class="seg-kpi-lbl">Activos</div>
-          <div class="seg-kpi-val tabular-nums">${Number(sum.activos || 0)}</div>
-          <div class="seg-kpi-sub">${total ? ((Number(sum.activos || 0) / total) * 100).toFixed(1) : '0.0'}% del padrón</div>
+          <div class="seg-kpi-val tabular-nums">${audit.activosTotal}</div>
+          <div class="seg-kpi-sub">En tiempo (≥70%): <strong class="tabular-nums">${audit.activosEnTiempo}</strong> · En riesgo (&lt;70%): <strong class="tabular-nums">${audit.activosEnRiesgo}</strong></div>
         </div>
         <div class="seg-kpi kpi-amber">
           <div class="seg-kpi-lbl">Inactivos</div>
-          <div class="seg-kpi-val tabular-nums">${Number(sum.inactivos || 0)}</div>
-          <div class="seg-kpi-sub">En riesgo: <strong class="tabular-nums">${Number(sum.en_riesgo || 0)}</strong></div>
+          <div class="seg-kpi-val tabular-nums">${audit.inactivos}</div>
+          <div class="seg-kpi-sub">0 CC y 0.0% en todo · ${total ? ((audit.inactivos / total) * 100).toFixed(1) : '0.0'}%</div>
         </div>
         <div class="seg-kpi" style="border-color:#DDD6FE;">
           <div class="seg-kpi-lbl">Inconclusos</div>
-          <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${Number(sum.inconclusos || 0)}</div>
+          <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${audit.inconclusos}</div>
           <div class="seg-kpi-sub">Avance parcial pendiente</div>
         </div>
         <div class="seg-kpi kpi-amber">
           <div class="seg-kpi-lbl">Ausentes</div>
-          <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${Number(sum.ausentes || 0)}</div>
+          <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${audit.ausentes}</div>
           <div class="seg-kpi-sub">Solo invitados sin acceso</div>
         </div>
         <div class="seg-kpi kpi-red">
           <div class="seg-kpi-lbl">Con Baja</div>
-          <div class="seg-kpi-val tabular-nums">${Number(sum.con_baja || 0)}</div>
+          <div class="seg-kpi-val tabular-nums">${audit.conBaja}</div>
           <div class="seg-kpi-sub">Baja temporal/definitiva</div>
         </div>
         <div class="seg-kpi kpi-blue">
           <div class="seg-kpi-lbl">Inscritos pendientes</div>
-          <div class="seg-kpi-val tabular-nums">${Number(sum.inscritos_pendientes || 0)}</div>
+          <div class="seg-kpi-val tabular-nums">${audit.inscritosPendientes}</div>
           <div class="seg-kpi-sub">Sin verificación/actividad</div>
         </div>
       </div>
     `;
 
-    const legendHtml = STATUS_LIST.map((s) => {
-      const cnt = Number(counts[s.key] || 0);
-      const pct = total > 0 ? ((cnt / total) * 100).toFixed(1) : '0.0';
-      return `
-        <div class="seg-legend-row">
-          <div class="seg-legend-left">
-            <span class="seg-swatch" style="background:${s.color};"></span>
-            <span>${ND.esc(s.label)}</span>
+    const donutSegments = [
+      { label: 'Activos (En tiempo ≥70%)', color: '#16A34A', count: audit.activosEnTiempo },
+      { label: 'Activos (En riesgo <70%)', color: '#D97706', count: audit.activosEnRiesgo },
+      { label: 'Inactivos', color: '#64748B', count: audit.inactivos },
+      { label: 'Inscrito pendiente', color: '#2563EB', count: audit.inscritosPendientes },
+      { label: 'Ausente', color: '#EA580C', count: audit.ausentes },
+      { label: 'Inconcluso', color: '#7C3AED', count: audit.inconclusos },
+      { label: 'Baja temporal o definitiva', color: '#DC2626', count: audit.conBaja },
+    ];
+
+    const legendHtml = donutSegments
+      .map((seg) => {
+        const cnt = Number(seg.count || 0);
+        const pct = total > 0 ? ((cnt / total) * 100).toFixed(1) : '0.0';
+        return `
+          <div class="seg-legend-row">
+            <div class="seg-legend-left">
+              <span class="seg-swatch" style="background:${seg.color};"></span>
+              <span>${ND.esc(seg.label)}</span>
+            </div>
+            <div class="tabular-nums"><strong>${cnt}</strong> <span style="color:#64748B;">(${pct}%)</span></div>
           </div>
-          <div class="tabular-nums"><strong>${cnt}</strong> <span style="color:#64748B;">(${pct}%)</span></div>
-        </div>
-      `;
-    }).join('');
+        `;
+      })
+      .join('');
 
     const cronoRows = COURSE_KEYS.map((ck) => {
       const c = COURSE_INFO[ck];
-      const cc = weekObj.course_counts?.[ck] || {};
+      const cs = audit.courseStats[ck] || {};
       let dynamicState = 'En curso';
       let badgeCls = 'al-entiempo';
       if (cutoffDate < c.start) {
@@ -1367,14 +1598,21 @@
         dynamicState = 'Finalizado';
         badgeCls = 'st-inactivo';
       }
+      const avgCell =
+        cs.evalAvg !== null && cs.evalAvg !== undefined
+          ? `<strong>${cs.evalAvg.toFixed(1)}%</strong><div style="font-size:0.7rem;color:#64748B;">${cs.evalCnt} eval. · Global: ${cs.globalAvg !== null ? cs.globalAvg.toFixed(1) : '0.0'}%</div>`
+          : cs.globalAvg !== null && cs.globalAvg !== undefined
+          ? `0.0%<div style="font-size:0.7rem;color:#64748B;">0 eval. &gt;0% · Global: ${cs.globalAvg.toFixed(1)}%</div>`
+          : '—';
+
       return `
         <tr>
           <td><strong>${ND.esc(c.short)}</strong> · ${ND.esc(c.name)}</td>
           <td class="tabular-nums">${ND.esc(c.weeksLabel)}</td>
           <td><span class="st-cell ${badgeCls}">${dynamicState}</span></td>
-          <td class="tabular-nums">${Number(cc.CC || 0)}</td>
-          <td class="tabular-nums">${Number(cc.IC || 0)}</td>
-          <td class="tabular-nums">${cc.avg_grade !== null && cc.avg_grade !== undefined ? `${Number(cc.avg_grade).toFixed(1)}%` : '—'}</td>
+          <td class="tabular-nums">${Number(cs.CC || 0)}</td>
+          <td class="tabular-nums">${Number(cs.IC || 0)}</td>
+          <td class="tabular-nums">${avgCell}</td>
         </tr>
       `;
     }).join('');
@@ -1383,7 +1621,16 @@
       .map((wNum) => {
         const w = state.history.weeks[String(wNum)];
         const s = w.summary || {};
-        const tot = Number(s.total_assigned || Object.keys(w.students || {}).length || 0);
+        const useSaved = s.activos_en_tiempo !== undefined;
+        const wAudit = useSaved ? null : computeWeekAuditData(w);
+        const tot = useSaved ? Number(s.total_assigned || Object.keys(w.students || {}).length || 0) : wAudit.total;
+        const actVal = useSaved ? Number(s.activos || 0) : wAudit.activosTotal;
+        const riskVal = useSaved ? Number(s.activos_en_riesgo || s.en_riesgo || 0) : wAudit.activosEnRiesgo;
+        const inactVal = useSaved ? Number(s.inactivos || 0) : wAudit.inactivos;
+        const pendVal = useSaved ? Number(s.inscritos_pendientes || 0) : wAudit.inscritosPendientes;
+        const ausVal = useSaved ? Number(s.ausentes || 0) : wAudit.ausentes;
+        const incVal = useSaved ? Number(s.inconclusos || 0) : wAudit.inconclusos;
+        const bajaVal = useSaved ? Number(s.con_baja || 0) : wAudit.conBaja;
         const filesCount = Array.isArray(w.files_meta) ? w.files_meta.length : 0;
         const isCur = wNum === state.activeWeek;
         return `
@@ -1391,13 +1638,13 @@
             <td><strong>Sem ${wNum}</strong> ${isCur ? '(Corte actual)' : ''}</td>
             <td class="tabular-nums">${ND.esc(w.cutoff_date || '')}</td>
             <td class="tabular-nums"><strong>${tot}</strong></td>
-            <td class="tabular-nums" style="color:#166534;font-weight:700;">${Number(s.activos || 0)}</td>
-            <td class="tabular-nums">${Number(s.en_riesgo || 0)}</td>
-            <td class="tabular-nums">${Number(s.inactivos || 0)}</td>
-            <td class="tabular-nums">${Number(s.inscritos_pendientes || 0)}</td>
-            <td class="tabular-nums">${Number(s.ausentes || 0)}</td>
-            <td class="tabular-nums">${Number(s.inconclusos || 0)}</td>
-            <td class="tabular-nums">${Number(s.con_baja || 0)}</td>
+            <td class="tabular-nums" style="color:#166534;font-weight:700;">${actVal}</td>
+            <td class="tabular-nums" style="color:#B45309;">${riskVal}</td>
+            <td class="tabular-nums">${inactVal}</td>
+            <td class="tabular-nums">${pendVal}</td>
+            <td class="tabular-nums">${ausVal}</td>
+            <td class="tabular-nums">${incVal}</td>
+            <td class="tabular-nums">${bajaVal}</td>
             <td class="tabular-nums">${filesCount} CSV(s)</td>
           </tr>
         `;
@@ -1405,15 +1652,19 @@
       .join('');
 
     container.innerHTML = `
+      ${recalcBannerHtml}
       ${kpisHtml}
       <div class="seg-exec-grid">
         <section class="seg-panel">
           <div class="seg-panel-head">
-            <h2 class="seg-panel-title">Distribución actual · Semana ${state.activeWeek}</h2>
-            <span style="font-size:0.78rem;color:#64748B;">7 Estatus Operativos</span>
+            <div>
+              <h2 class="seg-panel-title">Distribución actual · Semana ${state.activeWeek}</h2>
+              <span style="font-size:0.76rem;color:#64748B;">Total Activos: <strong>${audit.activosTotal}</strong> (${audit.activosEnTiempo} en tiempo + ${audit.activosEnRiesgo} en riesgo)</span>
+            </div>
+            <button type="button" id="btn-audit-activos" class="seg-btn" style="height:30px;padding:0 10px;font-size:0.78rem;">🔍 Auditar Activos vs Inactivos</button>
           </div>
           <div class="seg-donut-wrap">
-            ${buildDonutSvg(counts, total)}
+            ${buildDonutSvg(donutSegments, total)}
             <div class="seg-donut-legend">${legendHtml}</div>
           </div>
         </section>
@@ -1432,7 +1683,7 @@
                   <th>Estado dinámico</th>
                   <th>CC</th>
                   <th>IC</th>
-                  <th>Prom. %</th>
+                  <th title="Promedio calculado estrictamente sobre alumnos con calificación > 0% en el curso">Prom. evaluados %</th>
                 </tr>
               </thead>
               <tbody>${cronoRows}</tbody>
@@ -1454,7 +1705,7 @@
                 <th>Fecha corte</th>
                 <th>Asignados</th>
                 <th>Activos</th>
-                <th>En riesgo</th>
+                <th title="Subconjunto dentro de Activos con promedio general menor a 70%">En riesgo (&lt;70%)</th>
                 <th>Inactivos</th>
                 <th>Insc. pend.</th>
                 <th>Ausentes</th>
@@ -1468,16 +1719,755 @@
         </div>
       </section>
     `;
+
+    const auditBtn = $('btn-audit-activos');
+    if (auditBtn) {
+      auditBtn.addEventListener('click', () => openAuditModal(weekObj, audit));
+    }
+    const bannerRecalcBtn = $('btn-banner-recalc');
+    if (bannerRecalcBtn) {
+      bannerRecalcBtn.addEventListener('click', openRecalcConfirmModal);
+    }
+  }
+
+  // =========================================================================
+  // Motor Reutilizable de Filtros Avanzados y Ordenamiento Tipo Excel
+  // =========================================================================
+  const MAX_POPOVER_ITEMS = 150;
+  let popoverEl = null;
+  let popoverCtx = null;
+  let popoverGlobalBound = false;
+
+  function ensurePopoverGlobalListeners() {
+    if (popoverGlobalBound) return;
+    popoverGlobalBound = true;
+    document.addEventListener('mousedown', (e) => {
+      if (!popoverEl || popoverEl.hidden) return;
+      if (popoverEl.contains(e.target)) return;
+      if (e.target && e.target.closest && e.target.closest('.th-filter-btn')) return;
+      closeColumnPopover();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeColumnPopover();
+        closeExportModal();
+        closeAuditModal();
+        closeRecalcModal();
+      }
+    });
+    global.addEventListener('resize', () => {
+      closeColumnPopover();
+    });
+  }
+
+  function closeColumnPopover() {
+    if (popoverEl) {
+      popoverEl.hidden = true;
+      popoverEl.innerHTML = '';
+    }
+    popoverCtx = null;
+  }
+
+  function getConditionLabel(cond) {
+    if (!cond || !cond.op || cond.op === 'none') return '';
+    if (cond.op === 'gte') return `≥ ${cond.v1}`;
+    if (cond.op === 'lt') return `< ${cond.v1}`;
+    if (cond.op === 'eq') return `= ${cond.v1}`;
+    if (cond.op === 'between') return `entre ${cond.v1 || '−∞'} y ${cond.v2 || '+∞'}`;
+    if (cond.op === 'only_numeric') return 'solo numéricas';
+    if (cond.op === 'only_codes') return 'solo códigos';
+    return '';
+  }
+
+  function isConditionActive(cond) {
+    if (!cond || !cond.op || cond.op === 'none') return false;
+    if (cond.op === 'only_numeric' || cond.op === 'only_codes') return true;
+    if (cond.op === 'between') {
+      const has1 = cond.v1 !== '' && Number.isFinite(Number(cond.v1));
+      const has2 = cond.v2 !== '' && Number.isFinite(Number(cond.v2));
+      return has1 || has2;
+    }
+    return cond.v1 !== '' && Number.isFinite(Number(cond.v1));
+  }
+
+  function matchesCondition(row, col, cond) {
+    if (!isConditionActive(cond)) return true;
+    const n = col.getNum ? col.getNum(row) : null;
+    if (cond.op === 'only_numeric') return n !== null;
+    if (cond.op === 'only_codes') {
+      const code = col.getCode ? col.getCode(row) : '';
+      return n === null && (code === 'CC' || code === 'IC' || code === 'IV' || code === 'DB');
+    }
+    if (n === null) return false;
+    const v1 = cond.v1 !== '' ? Number(cond.v1) : NaN;
+    const v2 = cond.v2 !== '' ? Number(cond.v2) : NaN;
+    if (cond.op === 'gte') return Number.isFinite(v1) ? n >= v1 : true;
+    if (cond.op === 'lt') return Number.isFinite(v1) ? n < v1 : true;
+    if (cond.op === 'eq') return Number.isFinite(v1) ? Math.abs(n - v1) < 0.05 : true;
+    if (cond.op === 'between') {
+      if (Number.isFinite(v1) && n < v1) return false;
+      if (Number.isFinite(v2) && n > v2) return false;
+      return true;
+    }
+    return true;
+  }
+
+  function isColumnFilterActive(cf) {
+    if (!cf) return false;
+    const hasValues = cf.values instanceof Set;
+    const hasCond = isConditionActive(cf.cond);
+    return hasValues || hasCond;
+  }
+
+  function compareRowsByColumn(rowA, rowB, col, dir) {
+    const sign = dir === 'desc' ? -1 : 1;
+    if (col.kind === 'numeric') {
+      const nA = col.getNum ? col.getNum(rowA) : null;
+      const nB = col.getNum ? col.getNum(rowB) : null;
+      if (nA === null && nB === null) return 0;
+      if (nA === null) return 1;
+      if (nB === null) return -1;
+      if (nA !== nB) return (nA - nB) * sign;
+      return 0;
+    }
+    if (col.kind === 'grade') {
+      const nA = col.getNum ? col.getNum(rowA) : null;
+      const nB = col.getNum ? col.getNum(rowB) : null;
+      const cA = col.getCode ? String(col.getCode(rowA) || '') : '';
+      const cB = col.getCode ? String(col.getCode(rowB) || '') : '';
+      const bA = nA !== null ? 0 : cA && cA !== '-' && cA !== '—' ? 1 : 2;
+      const bB = nB !== null ? 0 : cB && cB !== '-' && cB !== '—' ? 1 : 2;
+      if (bA !== bB) return bA - bB;
+      if (bA === 0 && nA !== nB) return (nA - nB) * sign;
+      if (bA === 1) return cA.localeCompare(cB, 'es', { sensitivity: 'base', numeric: true }) * sign;
+      return 0;
+    }
+    const sA = String(col.getDisplay(rowA) ?? '').trim();
+    const sB = String(col.getDisplay(rowB) ?? '').trim();
+    const emptyA = !sA || sA === '—' || sA === '-';
+    const emptyB = !sB || sB === '—' || sB === '-';
+    if (emptyA && emptyB) return 0;
+    if (emptyA) return 1;
+    if (emptyB) return -1;
+    return sA.localeCompare(sB, 'es', { sensitivity: 'base', numeric: true }) * sign;
+  }
+
+  function applyColumnFiltersAndSort(baseRows, viewKey, colMap, options) {
+    const opts = options || {};
+    const viewState = state[viewKey];
+    const colFilters = viewState.colFilters || {};
+    const activeEntries = Object.entries(colFilters).filter(
+      ([k, cf]) => k !== opts.excludeKey && colMap[k] && isColumnFilterActive(cf)
+    );
+
+    let result = baseRows;
+    if (!opts.ignoreColFilters && activeEntries.length > 0) {
+      result = baseRows.filter((row) => {
+        for (const [k, cf] of activeEntries) {
+          const col = colMap[k];
+          if (cf.values instanceof Set) {
+            const val = String(col.getDisplay(row) ?? '—');
+            if (!cf.values.has(val)) return false;
+          }
+          if (isConditionActive(cf.cond) && !matchesCondition(row, col, cf.cond)) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    if (!opts.skipSort && viewState.sort && colMap[viewState.sort.key]) {
+      const sortCol = colMap[viewState.sort.key];
+      const dir = viewState.sort.dir === 'desc' ? 'desc' : 'asc';
+      result = result.slice().sort((a, b) => {
+        const cmp = compareRowsByColumn(a, b, sortCol, dir);
+        if (cmp !== 0) return cmp;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
+      });
+    }
+    return result;
+  }
+
+  function collectUniqueValues(baseRows, viewKey, colMap, colKey) {
+    const col = colMap[colKey];
+    if (!col) return [];
+    const crossFiltered = applyColumnFiltersAndSort(baseRows, viewKey, colMap, { excludeKey: colKey, skipSort: true });
+    const counts = new Map();
+    for (const row of crossFiltered) {
+      const v = String(col.getDisplay(row) ?? '—');
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    const items = Array.from(counts.entries()).map(([val, count]) => ({ val, count }));
+    items.sort((a, b) => {
+      if (col.kind === 'numeric' || col.kind === 'grade') {
+        const numA = parseSortableDisplayValue(a.val);
+        const numB = parseSortableDisplayValue(b.val);
+        if (numA !== null && numB !== null) return numB - numA;
+        if (numA !== null) return -1;
+        if (numB !== null) return 1;
+      }
+      const eA = a.val === '—' || a.val === '-' || a.val === '';
+      const eB = b.val === '—' || b.val === '-' || b.val === '';
+      if (eA && !eB) return 1;
+      if (!eA && eB) return -1;
+      return a.val.localeCompare(b.val, 'es', { sensitivity: 'base', numeric: true });
+    });
+    return items;
+  }
+
+  function parseSortableDisplayValue(val) {
+    if (!val || val === '—' || val === '-') return null;
+    const m = String(val).match(/^(-?\d+(?:\.\d+)?)%?$/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function renderFilterTh(col, viewKey, extraAttrs, thClass) {
+    const viewState = state[viewKey];
+    const cf = viewState.colFilters?.[col.key];
+    const isFiltered = isColumnFilterActive(cf);
+    const isSorted = viewState.sort && viewState.sort.key === col.key;
+    const sortDir = isSorted ? viewState.sort.dir : '';
+    const icon = isSorted ? (sortDir === 'asc' ? '▲' : '▼') : isFiltered ? '⏷' : '▾';
+    const btnCls = `th-filter-btn${isFiltered ? ' is-filtered' : ''}${isSorted ? ' is-sorted' : ''}`;
+    const clsAttr = thClass ? ` class="${thClass}"` : '';
+    const attrStr = extraAttrs ? ` ${extraAttrs}` : '';
+    return `<th${clsAttr}${attrStr} title="${ND.esc(col.title || col.label)}">
+      <div class="th-cell-wrap">
+        <span class="th-label">${ND.esc(col.shortLabel || col.label)}</span>
+        <button type="button" class="${btnCls}" data-col-filter="${ND.esc(col.key)}" aria-label="Filtrar u ordenar ${ND.esc(col.label)}" aria-haspopup="dialog">${icon}</button>
+      </div>
+    </th>`;
+  }
+
+  function positionPopover(btnEl, popEl) {
+    popEl.hidden = false;
+    popEl.style.visibility = 'hidden';
+    const rect = btnEl.getBoundingClientRect();
+    const popW = popEl.offsetWidth || 300;
+    const popH = popEl.offsetHeight || 340;
+    const vw = global.innerWidth || document.documentElement.clientWidth;
+    const vh = global.innerHeight || document.documentElement.clientHeight;
+
+    let left = rect.left;
+    if (left + popW > vw - 8) {
+      left = Math.max(8, rect.right - popW);
+    }
+    if (left < 8) left = 8;
+
+    let top = rect.bottom + 4;
+    if (top + popH > vh - 8) {
+      const above = rect.top - popH - 4;
+      top = above >= 8 ? above : Math.max(8, vh - popH - 8);
+    }
+    popEl.style.left = `${Math.round(left)}px`;
+    popEl.style.top = `${Math.round(top)}px`;
+    popEl.style.visibility = 'visible';
+  }
+
+  function renderPopoverChecklist() {
+    if (!popoverCtx || !popoverEl) return;
+    const listEl = $('seg-pop-list');
+    const noteEl = $('seg-pop-cap-note');
+    if (!listEl) return;
+    const q = popoverCtx.search.trim().toLowerCase();
+    const matched = q
+      ? popoverCtx.allValues.filter((it) => it.val.toLowerCase().includes(q))
+      : popoverCtx.allValues;
+
+    popoverCtx.matchedValues = matched;
+    const visible = matched.slice(0, MAX_POPOVER_ITEMS);
+
+    if (visible.length === 0) {
+      listEl.innerHTML = '<div style="padding:12px 6px;text-align:center;color:#64748B;">Sin valores coincidentes</div>';
+    } else {
+      listEl.innerHTML = visible
+        .map((it, idx) => {
+          const checked = popoverCtx.draftSelected.has(it.val);
+          return `<label class="seg-pop-item" title="${ND.esc(it.val)}">
+            <span class="seg-pop-item-left">
+              <input type="checkbox" data-pop-idx="${idx}" ${checked ? 'checked' : ''} />
+              <span class="seg-pop-item-text">${ND.esc(it.val)}</span>
+            </span>
+            <span class="seg-pop-item-cnt tabular-nums">(${it.count})</span>
+          </label>`;
+        })
+        .join('');
+    }
+
+    if (noteEl) {
+      if (matched.length > MAX_POPOVER_ITEMS) {
+        noteEl.hidden = false;
+        noteEl.textContent = `Mostrando ${MAX_POPOVER_ITEMS} de ${matched.length} valores. Usa el buscador para refinar.`;
+      } else {
+        noteEl.hidden = true;
+      }
+    }
+
+    listEl.querySelectorAll('input[data-pop-idx]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const idx = Number(cb.getAttribute('data-pop-idx'));
+        const item = visible[idx];
+        if (!item) return;
+        if (cb.checked) popoverCtx.draftSelected.add(item.val);
+        else popoverCtx.draftSelected.delete(item.val);
+      });
+    });
+  }
+
+  function openColumnPopover(btnEl, viewKey, colKey, colMap, baseRows, rerenderFn) {
+    ensurePopoverGlobalListeners();
+    if (popoverCtx && popoverCtx.viewKey === viewKey && popoverCtx.colKey === colKey && popoverEl && !popoverEl.hidden) {
+      closeColumnPopover();
+      return;
+    }
+
+    const col = colMap[colKey];
+    if (!col) return;
+    if (!popoverEl) {
+      popoverEl = document.createElement('div');
+      popoverEl.id = 'seg-col-popover';
+      popoverEl.className = 'seg-col-popover';
+      popoverEl.setAttribute('role', 'dialog');
+      popoverEl.setAttribute('aria-label', 'Filtro y orden de columna');
+      popoverEl.hidden = true;
+      document.body.appendChild(popoverEl);
+    }
+
+    const allValues = collectUniqueValues(baseRows, viewKey, colMap, colKey);
+    const existing = state[viewKey].colFilters?.[colKey] || {};
+    const draftSelected =
+      existing.values instanceof Set
+        ? new Set(Array.from(existing.values).filter((v) => allValues.some((it) => it.val === v)))
+        : new Set(allValues.map((it) => it.val));
+    const draftCond = existing.cond
+      ? { op: existing.cond.op || 'none', v1: existing.cond.v1 ?? '', v2: existing.cond.v2 ?? '' }
+      : { op: 'none', v1: '', v2: '' };
+
+    popoverCtx = {
+      viewKey,
+      colKey,
+      btnEl,
+      col,
+      allValues,
+      matchedValues: allValues,
+      draftSelected,
+      draftCond,
+      search: '',
+      rerenderFn,
+    };
+
+    const isNumKind = col.kind === 'numeric' || col.kind === 'grade';
+    const curSort = state[viewKey].sort;
+    const ascActive = curSort && curSort.key === colKey && curSort.dir === 'asc';
+    const descActive = curSort && curSort.key === colKey && curSort.dir === 'desc';
+
+    const condHtml = isNumKind
+      ? `<div class="seg-pop-sec">
+          <div style="font-size:0.73rem;font-weight:700;color:#475569;margin-bottom:5px;">Filtro numérico / por condición</div>
+          <div class="seg-pop-cond-row">
+            <select id="seg-pop-cond-op">
+              <option value="none" ${draftCond.op === 'none' ? 'selected' : ''}>Ninguno</option>
+              <option value="gte" ${draftCond.op === 'gte' ? 'selected' : ''}>≥ Mayor o igual</option>
+              <option value="lt" ${draftCond.op === 'lt' ? 'selected' : ''}>&lt; Menor que</option>
+              <option value="eq" ${draftCond.op === 'eq' ? 'selected' : ''}>= Igual a</option>
+              <option value="between" ${draftCond.op === 'between' ? 'selected' : ''}>Entre [mín] y [máx]</option>
+              <option value="only_numeric" ${draftCond.op === 'only_numeric' ? 'selected' : ''}>Solo calificaciones numéricas</option>
+              ${col.kind === 'grade' ? `<option value="only_codes" ${draftCond.op === 'only_codes' ? 'selected' : ''}>Solo códigos IC/IV/CC/DB</option>` : ''}
+            </select>
+            <div id="seg-pop-cond-inputs" class="seg-pop-cond-inputs" hidden>
+              <input type="number" step="any" id="seg-pop-v1" placeholder="Valor / Mín" value="${ND.esc(draftCond.v1)}" />
+              <input type="number" step="any" id="seg-pop-v2" placeholder="Máx" value="${ND.esc(draftCond.v2)}" />
+            </div>
+          </div>
+        </div>`
+      : '';
+
+    popoverEl.innerHTML = `
+      <div class="seg-pop-head">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${ND.esc(col.label)}</span>
+        <button type="button" id="seg-pop-close" class="seg-pop-close" aria-label="Cerrar filtro">×</button>
+      </div>
+      <div class="seg-pop-sec">
+        <div class="seg-pop-sort">
+          <button type="button" class="seg-pop-sort-btn ${ascActive ? 'active' : ''}" data-pop-sort="asc">
+            ${isNumKind ? '⬆️ Menor a Mayor' : '⬆️ Ordenar A → Z'}
+          </button>
+          <button type="button" class="seg-pop-sort-btn ${descActive ? 'active' : ''}" data-pop-sort="desc">
+            ${isNumKind ? '⬇️ Mayor a Menor' : '⬇️ Ordenar Z → A'}
+          </button>
+        </div>
+      </div>
+      ${condHtml}
+      <div class="seg-pop-sec">
+        <input type="search" id="seg-pop-search" class="seg-pop-search" placeholder="Buscar en esta columna..." autocomplete="off" />
+        <div class="seg-pop-bulk">
+          <button type="button" id="seg-pop-sel-all" class="seg-pop-link-btn">Seleccionar todo</button>
+          <button type="button" id="seg-pop-unsel-all" class="seg-pop-link-btn">Deseleccionar todo</button>
+        </div>
+      </div>
+      <div id="seg-pop-list" class="seg-pop-list"></div>
+      <div id="seg-pop-cap-note" class="seg-pop-cap-note" hidden></div>
+      <div class="seg-pop-foot">
+        <button type="button" id="seg-pop-clear" class="seg-btn" style="height:30px;padding:0 10px;font-size:0.76rem;">Limpiar columna</button>
+        <button type="button" id="seg-pop-apply" class="seg-btn seg-btn-primary" style="height:30px;padding:0 12px;font-size:0.76rem;">Aplicar</button>
+      </div>
+    `;
+
+    const syncCondInputs = () => {
+      const opSel = $('seg-pop-cond-op');
+      const box = $('seg-pop-cond-inputs');
+      const v1El = $('seg-pop-v1');
+      const v2El = $('seg-pop-v2');
+      if (!opSel || !box) return;
+      const op = opSel.value;
+      popoverCtx.draftCond.op = op;
+      if (op === 'gte' || op === 'lt' || op === 'eq') {
+        box.hidden = false;
+        box.style.gridTemplateColumns = '1fr';
+        v1El.placeholder = 'Valor';
+        v2El.hidden = true;
+      } else if (op === 'between') {
+        box.hidden = false;
+        box.style.gridTemplateColumns = '1fr 1fr';
+        v1El.placeholder = 'Mín';
+        v2El.hidden = false;
+      } else {
+        box.hidden = true;
+      }
+    };
+    syncCondInputs();
+
+    renderPopoverChecklist();
+    positionPopover(btnEl, popoverEl);
+
+    $('seg-pop-close').addEventListener('click', closeColumnPopover);
+
+    popoverEl.querySelectorAll('[data-pop-sort]').forEach((sb) => {
+      sb.addEventListener('click', () => {
+        const dir = sb.getAttribute('data-pop-sort');
+        const cur = state[viewKey].sort;
+        if (cur && cur.key === colKey && cur.dir === dir) {
+          state[viewKey].sort = null;
+        } else {
+          state[viewKey].sort = { key: colKey, dir };
+        }
+        state[viewKey].page = 1;
+        closeColumnPopover();
+        rerenderFn();
+      });
+    });
+
+    const condOpEl = $('seg-pop-cond-op');
+    if (condOpEl) {
+      condOpEl.addEventListener('change', () => {
+        syncCondInputs();
+        positionPopover(btnEl, popoverEl);
+      });
+      $('seg-pop-v1').addEventListener('input', (e) => {
+        popoverCtx.draftCond.v1 = e.target.value;
+      });
+      $('seg-pop-v2').addEventListener('input', (e) => {
+        popoverCtx.draftCond.v2 = e.target.value;
+      });
+    }
+
+    const searchEl = $('seg-pop-search');
+    searchEl.addEventListener('input', (e) => {
+      popoverCtx.search = e.target.value;
+      renderPopoverChecklist();
+    });
+    searchEl.focus();
+
+    $('seg-pop-sel-all').addEventListener('click', () => {
+      for (const it of popoverCtx.matchedValues || []) {
+        popoverCtx.draftSelected.add(it.val);
+      }
+      renderPopoverChecklist();
+    });
+
+    $('seg-pop-unsel-all').addEventListener('click', () => {
+      for (const it of popoverCtx.matchedValues || []) {
+        popoverCtx.draftSelected.delete(it.val);
+      }
+      renderPopoverChecklist();
+    });
+
+    $('seg-pop-clear').addEventListener('click', () => {
+      delete state[viewKey].colFilters[colKey];
+      if (state[viewKey].sort && state[viewKey].sort.key === colKey) {
+        state[viewKey].sort = null;
+      }
+      state[viewKey].page = 1;
+      closeColumnPopover();
+      rerenderFn();
+    });
+
+    $('seg-pop-apply').addEventListener('click', () => {
+      const nextFilter = {};
+      if (popoverCtx.draftSelected.size < popoverCtx.allValues.length) {
+        nextFilter.values = new Set(popoverCtx.draftSelected);
+      }
+      if (isConditionActive(popoverCtx.draftCond)) {
+        nextFilter.cond = {
+          op: popoverCtx.draftCond.op,
+          v1: popoverCtx.draftCond.v1,
+          v2: popoverCtx.draftCond.v2,
+        };
+      }
+      if (isColumnFilterActive(nextFilter)) {
+        state[viewKey].colFilters[colKey] = nextFilter;
+      } else {
+        delete state[viewKey].colFilters[colKey];
+      }
+      state[viewKey].page = 1;
+      closeColumnPopover();
+      rerenderFn();
+    });
+  }
+
+  function getActiveQuickChips(viewKey) {
+    const chips = [];
+    const vs = state[viewKey];
+    if (vs.q && vs.q.trim() !== '') {
+      chips.push({ id: `quick:q`, label: `Buscar: "${vs.q.trim()}"`, isSort: false });
+    }
+    if (viewKey === 'maestro') {
+      if (vs.status !== 'all') chips.push({ id: 'quick:status', label: `Estatus: ${vs.status}`, isSort: false });
+      if (vs.alert !== 'all') chips.push({ id: 'quick:alert', label: `Alerta: ${vs.alert}`, isSort: false });
+      if (vs.verified !== 'all') chips.push({ id: 'quick:verified', label: `Verificado: ${vs.verified}`, isSort: false });
+    } else if (viewKey === 'matriz') {
+      if (vs.code !== 'all') chips.push({ id: 'quick:code', label: `Código: ${vs.code}`, isSort: false });
+    } else if (viewKey === 'gradebooks') {
+      if (vs.traffic !== 'all') {
+        const lbl = vs.traffic === 'green' ? 'Verde (>=70%)' : vs.traffic === 'amber' ? 'Ámbar' : vs.traffic === 'red' ? 'Rojo (0%)' : 'Sin calif.';
+        chips.push({ id: 'quick:traffic', label: `Semáforo: ${lbl}`, isSort: false });
+      }
+    } else if (viewKey === 'recuperados') {
+      if (vs.week !== 'all') chips.push({ id: 'quick:week', label: `Semana: Sem ${vs.week}`, isSort: false });
+    }
+    return chips;
+  }
+
+  function getActiveFilterChips(viewKey, colMap) {
+    const chips = getActiveQuickChips(viewKey);
+    const vs = state[viewKey];
+    if (vs.sort && colMap[vs.sort.key]) {
+      const arrow = vs.sort.dir === 'desc' ? '↓' : '↑';
+      chips.push({
+        id: `sort:${vs.sort.key}`,
+        label: `Orden: ${colMap[vs.sort.key].label} (${arrow})`,
+        isSort: true,
+      });
+    }
+    for (const [k, cf] of Object.entries(vs.colFilters || {})) {
+      const col = colMap[k];
+      if (!col || !isColumnFilterActive(cf)) continue;
+      const parts = [];
+      if (isConditionActive(cf.cond)) {
+        parts.push(getConditionLabel(cf.cond));
+      }
+      if (cf.values instanceof Set) {
+        if (cf.values.size === 0) parts.push('ninguno');
+        else if (cf.values.size <= 2) parts.push(Array.from(cf.values).join(', '));
+        else parts.push(`${cf.values.size} sel.`);
+      }
+      chips.push({
+        id: `col:${k}`,
+        label: `${col.label}: ${parts.join(' + ')}`,
+        isSort: false,
+      });
+    }
+    return chips;
+  }
+
+  function hasAnyActiveFilter(viewKey) {
+    const vs = state[viewKey];
+    if (!vs) return false;
+    if (getActiveQuickChips(viewKey).length > 0) return true;
+    if (vs.sort) return true;
+    return Object.values(vs.colFilters || {}).some(isColumnFilterActive);
+  }
+
+  function clearAllFilters(viewKey) {
+    const vs = state[viewKey];
+    if (!vs) return;
+    vs.q = '';
+    vs.colFilters = {};
+    vs.sort = null;
+    vs.page = 1;
+    if (viewKey === 'maestro') {
+      vs.status = 'all';
+      vs.alert = 'all';
+      vs.verified = 'all';
+    } else if (viewKey === 'matriz') {
+      vs.code = 'all';
+    } else if (viewKey === 'gradebooks') {
+      vs.traffic = 'all';
+    } else if (viewKey === 'recuperados') {
+      vs.week = 'all';
+    }
+  }
+
+  function renderActiveFiltersBarHtml(viewKey, shownCount, totalAllCount, colMap, noun) {
+    const chips = getActiveFilterChips(viewKey, colMap);
+    const hasActive = chips.length > 0;
+    const chipsHtml = hasActive
+      ? chips
+          .map(
+            (ch) =>
+              `<button type="button" class="seg-filter-chip${ch.isSort ? ' is-sort-chip' : ''}" data-rm-chip="${ND.esc(ch.id)}" title="Quitar criterio">✕ ${ND.esc(ch.label)}</button>`
+          )
+          .join('')
+      : '<span style="color:#64748B;">Sin filtros activos en columnas · Haz clic en ▾ en cualquier encabezado para filtrar u ordenar</span>';
+
+    return `
+      <div class="seg-active-filters-bar${hasActive ? ' has-active' : ''}">
+        <div class="seg-filter-count tabular-nums">
+          Mostrando <strong>${shownCount}</strong> de <strong>${totalAllCount}</strong> ${ND.esc(noun || 'alumnos')}
+        </div>
+        <div class="seg-filter-chips">${chipsHtml}</div>
+        <button type="button" class="seg-btn" data-clear-all-filters="1" ${hasActive ? '' : 'disabled'} style="height:30px;padding:0 11px;font-size:0.77rem;">
+          🧹 Limpiar filtros
+        </button>
+      </div>
+    `;
+  }
+
+  function bindTableFiltersAndChips(container, viewKey, colMap, baseRows, rerenderFn) {
+    container.querySelectorAll('.th-filter-btn[data-col-filter]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const colKey = btn.getAttribute('data-col-filter');
+        openColumnPopover(btn, viewKey, colKey, colMap, baseRows, rerenderFn);
+      });
+    });
+
+    container.querySelectorAll('[data-rm-chip]').forEach((chipBtn) => {
+      chipBtn.addEventListener('click', () => {
+        const id = chipBtn.getAttribute('data-rm-chip') || '';
+        const [kind, key] = id.split(':');
+        if (kind === 'sort') {
+          state[viewKey].sort = null;
+        } else if (kind === 'col') {
+          delete state[viewKey].colFilters[key];
+        } else if (kind === 'quick') {
+          if (key === 'q') state[viewKey].q = '';
+          else if (key in state[viewKey]) state[viewKey][key] = 'all';
+        }
+        state[viewKey].page = 1;
+        closeColumnPopover();
+        rerenderFn();
+      });
+    });
+
+    const clearBtn = container.querySelector('[data-clear-all-filters]');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        clearAllFilters(viewKey);
+        closeColumnPopover();
+        rerenderFn();
+      });
+    }
+
+    container.querySelectorAll('.seg-table-scroll').forEach((sc) => {
+      sc.addEventListener('scroll', () => {
+        if (popoverEl && !popoverEl.hidden) closeColumnPopover();
+      });
+    });
   }
 
   // =========================================================================
   // VISTA 2: Seguimiento de Alumnos (Concentrado Maestro)
   // =========================================================================
-  function getFilteredMaestroRows(weekObj) {
+  function formatEvolucionSummary(email) {
+    const parts = [];
+    for (const w of WEEKS_CALENDAR) {
+      const wkObj = state.history.weeks?.[String(w.week)];
+      if (!wkObj) continue;
+      const wkSt = wkObj.students?.[email];
+      if (!wkSt) {
+        parts.push(`S${w.week}:0`);
+        continue;
+      }
+      const stOp = wkSt.status_operativo || 'Ausente';
+      const abbr =
+        stOp === 'Activo' ? 'A' : stOp === 'En riesgo / Rezagado' ? 'R' : stOp === 'Inactivo' ? 'I' : stOp === 'Inscrito pendiente' ? 'P' : stOp === 'Ausente' ? 'Au' : stOp === 'Inconcluso' ? 'In' : 'B';
+      parts.push(`S${w.week}:${abbr}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : 'Sin cortes';
+  }
+
+  function buildMaestroColumnMap() {
+    const cols = [
+      { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (st) => st.name || '—' },
+      { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (st) => st.email || '—' },
+      { key: 'academy_id', label: 'ID Academy', kind: 'text', getDisplay: (st) => st.academy_id || '—' },
+      { key: 'verified', label: 'Verif.', kind: 'text', getDisplay: (st) => st.verified || '—' },
+      { key: 'status_operativo', label: 'Estatus Operativo', kind: 'text', getDisplay: (st) => st.status_operativo || '—' },
+      { key: 'alert', label: 'Alerta Automática', kind: 'text', getDisplay: (st) => st.alert || '—' },
+      {
+        key: 'evaluated_count',
+        label: 'Eval.',
+        kind: 'numeric',
+        getDisplay: (st) => String(st.evaluated_count ?? 0),
+        getNum: (st) => (Number.isFinite(Number(st.evaluated_count)) ? Number(st.evaluated_count) : null),
+      },
+      {
+        key: 'avg_grade',
+        label: 'Prom. Gral %',
+        kind: 'numeric',
+        getDisplay: (st) => `${Number(st.avg_grade || 0).toFixed(1)}%`,
+        getNum: (st) => (Number.isFinite(Number(st.avg_grade)) ? Number(st.avg_grade) : 0),
+      },
+    ];
+
+    for (const ck of COURSE_KEYS) {
+      cols.push({
+        key: `course_${ck}`,
+        label: COURSE_INFO[ck].short,
+        kind: 'grade',
+        getDisplay: (st) => {
+          const c = st.courses?.[ck];
+          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
+          const code = c?.code || '-';
+          return g !== null && g !== undefined ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
+        },
+        getNum: (st) => {
+          const c = st.courses?.[ck];
+          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
+          return g !== null && g !== undefined && Number.isFinite(Number(g)) ? Number(g) : null;
+        },
+        getCode: (st) => st.courses?.[ck]?.code || '-',
+      });
+    }
+
+    cols.push({
+      key: 'evolucion',
+      label: 'Evolución Sem 1 – Sem 18',
+      kind: 'text',
+      getDisplay: (st) => formatEvolucionSummary(st.email),
+    });
+
+    for (const ck of COURSE_KEYS) {
+      cols.push({
+        key: `comp_${ck}`,
+        label: `Term. ${COURSE_INFO[ck].short}`,
+        kind: 'text',
+        getDisplay: (st) => st.completion_weeks?.[ck] || '—',
+      });
+    }
+
+    const colMap = {};
+    for (const c of cols) colMap[c.key] = c;
+    return { cols, colMap };
+  }
+
+  function getBaseMaestroRows(weekObj) {
     const all = getMasterSortedStudents(weekObj);
     const f = state.maestro;
     const q = f.q.trim().toLowerCase();
-    return all.filter((st) => {
+    const base = all.filter((st) => {
       if (q && !st.name.toLowerCase().includes(q) && !st.email.toLowerCase().includes(q) && !st.academy_id.toLowerCase().includes(q)) {
         return false;
       }
@@ -1490,6 +2480,13 @@
       }
       return true;
     });
+    return { all, base };
+  }
+
+  function getFilteredMaestroRows(weekObj, options) {
+    const { colMap } = buildMaestroColumnMap();
+    const { base } = getBaseMaestroRows(weekObj);
+    return applyColumnFiltersAndSort(base, 'maestro', colMap, options);
   }
 
   function renderVistaMaestro(container) {
@@ -1499,7 +2496,9 @@
       return;
     }
 
-    const filtered = getFilteredMaestroRows(weekObj);
+    const { cols, colMap } = buildMaestroColumnMap();
+    const { all, base } = getBaseMaestroRows(weekObj);
+    const filtered = applyColumnFiltersAndSort(base, 'maestro', colMap);
     const pageSize = state.maestro.pageSize;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.maestro.page = Math.min(Math.max(1, state.maestro.page), totalPages);
@@ -1564,6 +2563,9 @@
       })
       .join('');
 
+    const thHtml = cols.map((col) => renderFilterTh(col, 'maestro', '', col.thClass || '')).join('');
+    const activeBarHtml = renderActiveFiltersBarHtml('maestro', filtered.length, all.length, colMap, 'alumnos');
+
     container.innerHTML = `
       <div class="seg-filter-bar">
         <div class="seg-filter-group">
@@ -1586,6 +2588,8 @@
         </div>
       </div>
 
+      ${activeBarHtml}
+
       <div class="seg-legend-bar">
         <span><strong>Chips Sem 1–Sem 18:</strong></span>
         <span><strong>A</strong> Activo</span>
@@ -1600,31 +2604,7 @@
       <div class="seg-table-scroll">
         <table class="seg-table">
           <thead>
-            <tr>
-              <th class="seg-sticky-col-1">Nombre Completo</th>
-              <th class="seg-sticky-col-2">Correo Electrónico</th>
-              <th>ID Academy</th>
-              <th>Verif.</th>
-              <th>Estatus Operativo</th>
-              <th>Alerta Automática</th>
-              <th>Eval.</th>
-              <th>Prom. Gral %</th>
-              <th>C1</th>
-              <th>C2</th>
-              <th>C3</th>
-              <th>C4</th>
-              <th>C5</th>
-              <th>C6</th>
-              <th>CS7</th>
-              <th>Evolución Sem 1 – Sem 18</th>
-              <th>Term. C1</th>
-              <th>Term. C2</th>
-              <th>Term. C3</th>
-              <th>Term. C4</th>
-              <th>Term. C5</th>
-              <th>Term. C6</th>
-              <th>Term. CS7</th>
-            </tr>
+            <tr>${thHtml}</tr>
           </thead>
           <tbody>
             ${rowsHtml || '<tr><td colspan="23" style="text-align:center;padding:28px;color:#64748B;">No hay alumnos que coincidan con los filtros seleccionados.</td></tr>'}
@@ -1634,10 +2614,11 @@
       ${renderPaginationHtml(filtered.length, state.maestro.page, pageSize, 'maestro')}
     `;
 
+    const rerender = () => renderVistaMaestro(container);
     $('ms-q').addEventListener('input', (e) => {
       state.maestro.q = e.target.value;
       state.maestro.page = 1;
-      renderVistaMaestro(container);
+      rerender();
       const inputEl = $('ms-q');
       if (inputEl) {
         inputEl.focus();
@@ -1647,19 +2628,20 @@
     $('ms-status').addEventListener('change', (e) => {
       state.maestro.status = e.target.value;
       state.maestro.page = 1;
-      renderVistaMaestro(container);
+      rerender();
     });
     $('ms-alert').addEventListener('change', (e) => {
       state.maestro.alert = e.target.value;
       state.maestro.page = 1;
-      renderVistaMaestro(container);
+      rerender();
     });
     $('ms-verified').addEventListener('change', (e) => {
       state.maestro.verified = e.target.value;
       state.maestro.page = 1;
-      renderVistaMaestro(container);
+      rerender();
     });
-    bindPagination(container, 'maestro', () => renderVistaMaestro(container));
+    bindTableFiltersAndChips(container, 'maestro', colMap, base, rerender);
+    bindPagination(container, 'maestro', rerender);
   }
 
   // =========================================================================
@@ -1677,7 +2659,30 @@
     return WEEKS_CALENDAR.map((w) => w.week);
   }
 
-  function getFilteredMatrizStudents() {
+  function buildMatrizColumnMap(visibleWeeks) {
+    const cols = [
+      { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (st) => st.name || '—' },
+      { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (st) => st.email || '—' },
+    ];
+    for (const wNum of visibleWeeks) {
+      for (const ck of COURSE_KEYS) {
+        cols.push({
+          key: `wk_${wNum}_${ck}`,
+          label: `Sem ${wNum} · ${COURSE_INFO[ck].short}`,
+          shortLabel: COURSE_INFO[ck].short,
+          kind: 'text',
+          weekNum: wNum,
+          courseKey: ck,
+          getDisplay: (st) => state.history.weeks?.[String(wNum)]?.students?.[st.email]?.courses?.[ck]?.code || '-',
+        });
+      }
+    }
+    const colMap = {};
+    for (const c of cols) colMap[c.key] = c;
+    return { cols, colMap };
+  }
+
+  function getBaseMatrizRows() {
     const weekObj = getActiveWeekObj();
     const all = getMasterSortedStudents(weekObj);
     const q = state.matriz.q.trim().toLowerCase();
@@ -1685,7 +2690,7 @@
     const saved = getSavedWeekNumbers();
     const lastWk = saved[saved.length - 1];
 
-    return all.filter((st) => {
+    const base = all.filter((st) => {
       if (q && !st.name.toLowerCase().includes(q) && !st.email.toLowerCase().includes(q)) return false;
       if (codeFilter !== 'all' && lastWk) {
         const wkSt = state.history.weeks[String(lastWk)]?.students?.[st.email];
@@ -1694,6 +2699,14 @@
       }
       return true;
     });
+    return { all, base };
+  }
+
+  function getFilteredMatrizStudents(options) {
+    const visibleWeeks = getMatrizVisibleWeeks();
+    const { colMap } = buildMatrizColumnMap(visibleWeeks);
+    const { base } = getBaseMatrizRows();
+    return applyColumnFiltersAndSort(base, 'matriz', colMap, options);
   }
 
   function renderVistaMatriz(container) {
@@ -1704,7 +2717,9 @@
     }
 
     const visibleWeeks = getMatrizVisibleWeeks();
-    const filtered = getFilteredMatrizStudents();
+    const { colMap } = buildMatrizColumnMap(visibleWeeks);
+    const { all, base } = getBaseMatrizRows();
+    const filtered = applyColumnFiltersAndSort(base, 'matriz', colMap);
     const pageSize = state.matriz.pageSize;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.matriz.page = Math.min(Math.max(1, state.matriz.page), totalPages);
@@ -1719,7 +2734,13 @@
       .join('');
 
     const subHeaders = visibleWeeks
-      .map(() => COURSE_KEYS.map((ck) => `<th style="border-left:${ck === 'C1' ? '2px solid #334155' : 'none'};">${COURSE_INFO[ck].short}</th>`).join(''))
+      .map((wNum) =>
+        COURSE_KEYS.map((ck) => {
+          const col = colMap[`wk_${wNum}_${ck}`];
+          const extra = `style="border-left:${ck === 'C1' ? '2px solid #334155' : 'none'};"`;
+          return renderFilterTh(col, 'matriz', extra, '');
+        }).join('')
+      )
       .join('');
 
     const bodyRows = slice
@@ -1746,6 +2767,8 @@
       })
       .join('');
 
+    const activeBarHtml = renderActiveFiltersBarHtml('matriz', filtered.length, all.length, colMap, 'alumnos');
+
     container.innerHTML = `
       <div class="seg-filter-bar">
         <div class="seg-filter-group">
@@ -1767,6 +2790,8 @@
         </div>
       </div>
 
+      ${activeBarHtml}
+
       <div class="seg-legend-bar">
         <span><strong>Código de colores:</strong></span>
         <span class="st-cell mx-IC">IC · Inscrito</span>
@@ -1779,9 +2804,9 @@
       <div class="seg-table-scroll">
         <table class="seg-table">
           <thead>
-            <tr>
-              <th rowspan="2" class="seg-sticky-col-1">Nombre Completo</th>
-              <th rowspan="2" class="seg-sticky-col-2">Correo Electrónico</th>
+            <tr class="seg-head-row-1">
+              ${renderFilterTh(colMap.name, 'matriz', 'rowspan="2"', 'seg-sticky-col-1')}
+              ${renderFilterTh(colMap.email, 'matriz', 'rowspan="2"', 'seg-sticky-col-2')}
               ${groupHeaders}
             </tr>
             <tr class="seg-head-row-2">
@@ -1796,10 +2821,11 @@
       ${renderPaginationHtml(filtered.length, state.matriz.page, pageSize, 'matriz')}
     `;
 
+    const rerender = () => renderVistaMatriz(container);
     $('mx-q').addEventListener('input', (e) => {
       state.matriz.q = e.target.value;
       state.matriz.page = 1;
-      renderVistaMatriz(container);
+      rerender();
       const inputEl = $('mx-q');
       if (inputEl) {
         inputEl.focus();
@@ -1809,25 +2835,107 @@
     $('mx-code').addEventListener('change', (e) => {
       state.matriz.code = e.target.value;
       state.matriz.page = 1;
-      renderVistaMatriz(container);
+      rerender();
     });
     $('mx-slice').addEventListener('change', (e) => {
       state.matriz.weekSlice = e.target.value;
-      renderVistaMatriz(container);
+      rerender();
     });
-    bindPagination(container, 'matriz', () => renderVistaMatriz(container));
+    bindTableFiltersAndChips(container, 'matriz', colMap, base, rerender);
+    bindPagination(container, 'matriz', rerender);
   }
 
   // =========================================================================
   // VISTA 4: Gradebooks por Curso (C1 a C7)
   // =========================================================================
-  function getFilteredGradebookStudents(weekObj) {
+  function buildGradebookColumnMap(course, moduleHeaders) {
+    const numDisp = (val) => (val !== null && val !== undefined && Number.isFinite(Number(val)) ? `${Number(val).toFixed(1)}%` : '—');
+    const numVal = (val) => (val !== null && val !== undefined && Number.isFinite(Number(val)) ? Number(val) : null);
+
+    const cols = [
+      { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (st) => st.name || '—' },
+      { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (st) => st.email || '—' },
+      {
+        key: 'code',
+        label: 'Estatus',
+        kind: 'text',
+        getDisplay: (st) => st.courses?.[course]?.code || '-',
+      },
+    ];
+
+    moduleHeaders.forEach((mh, idx) => {
+      cols.push({
+        key: `mod_${idx}`,
+        label: mh,
+        shortLabel: mh.length > 26 ? `${mh.slice(0, 24)}…` : mh,
+        title: mh,
+        kind: 'numeric',
+        getDisplay: (st) => numDisp(st.courses?.[course]?.modules?.[mh]),
+        getNum: (st) => numVal(st.courses?.[course]?.modules?.[mh]),
+      });
+    });
+
+    cols.push(
+      {
+        key: 'final_exam',
+        label: 'Examen Final',
+        kind: 'numeric',
+        getDisplay: (st) => numDisp(st.courses?.[course]?.final_exam),
+        getNum: (st) => numVal(st.courses?.[course]?.final_exam),
+      },
+      {
+        key: 'average',
+        label: 'Average',
+        kind: 'numeric',
+        getDisplay: (st) => numDisp(st.courses?.[course]?.average),
+        getNum: (st) => numVal(st.courses?.[course]?.average),
+      },
+      {
+        key: 'class_grade',
+        label: `Class Grade % (Sem ${state.activeWeek})`,
+        kind: 'numeric',
+        getDisplay: (st) => {
+          const c = st.courses?.[course] || {};
+          return numDisp(c.class_grade ?? c.average ?? c.final_exam ?? null);
+        },
+        getNum: (st) => {
+          const c = st.courses?.[course] || {};
+          return numVal(c.class_grade ?? c.average ?? c.final_exam ?? null);
+        },
+      }
+    );
+
+    const savedWeeks = getSavedWeekNumbers();
+    for (const w of WEEKS_CALENDAR) {
+      const has = savedWeeks.includes(w.week);
+      cols.push({
+        key: `wk_${w.week}`,
+        label: w.label,
+        kind: 'numeric',
+        extraStyle: `text-align:center;${has ? '' : 'opacity:0.55;'}`,
+        getDisplay: (st) => {
+          const wkC = state.history.weeks?.[String(w.week)]?.students?.[st.email]?.courses?.[course];
+          return numDisp(wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null);
+        },
+        getNum: (st) => {
+          const wkC = state.history.weeks?.[String(w.week)]?.students?.[st.email]?.courses?.[course];
+          return numVal(wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null);
+        },
+      });
+    }
+
+    const colMap = {};
+    for (const c of cols) colMap[c.key] = c;
+    return { cols, colMap };
+  }
+
+  function getBaseGradebookRows(weekObj) {
     const course = state.gradebooks.course;
     const all = getMasterSortedStudents(weekObj);
     const q = state.gradebooks.q.trim().toLowerCase();
     const traffic = state.gradebooks.traffic;
 
-    return all.filter((st) => {
+    const base = all.filter((st) => {
       if (q && !st.name.toLowerCase().includes(q) && !st.email.toLowerCase().includes(q)) return false;
       const c = st.courses?.[course];
       const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
@@ -1837,6 +2945,15 @@
       if (traffic === 'none' && g !== null) return false;
       return true;
     });
+    return { all, base };
+  }
+
+  function getFilteredGradebookStudents(weekObj, options) {
+    const course = state.gradebooks.course;
+    const moduleHeaders = Array.isArray(weekObj.course_module_headers?.[course]) ? weekObj.course_module_headers[course] : [];
+    const { colMap } = buildGradebookColumnMap(course, moduleHeaders);
+    const { base } = getBaseGradebookRows(weekObj);
+    return applyColumnFiltersAndSort(base, 'gradebooks', colMap, options);
   }
 
   function renderVistaGradebooks(container) {
@@ -1849,9 +2966,9 @@
     const course = state.gradebooks.course;
     const cMeta = COURSE_INFO[course];
     const moduleHeaders = Array.isArray(weekObj.course_module_headers?.[course]) ? weekObj.course_module_headers[course] : [];
-    const savedWeeks = getSavedWeekNumbers();
-
-    const filtered = getFilteredGradebookStudents(weekObj);
+    const { cols, colMap } = buildGradebookColumnMap(course, moduleHeaders);
+    const { all, base } = getBaseGradebookRows(weekObj);
+    const filtered = applyColumnFiltersAndSort(base, 'gradebooks', colMap);
     const pageSize = state.gradebooks.pageSize;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.gradebooks.page = Math.min(Math.max(1, state.gradebooks.page), totalPages);
@@ -1863,11 +2980,9 @@
         `<button type="button" class="seg-course-btn ${course === ck ? 'active' : ''}" data-gb-course="${ck}">${COURSE_INFO[ck].short} · ${ND.esc(COURSE_INFO[ck].name)}</button>`
     ).join('');
 
-    const modThs = moduleHeaders.map((mh) => `<th title="${ND.esc(mh)}">${ND.esc(mh.length > 26 ? `${mh.slice(0, 24)}…` : mh)}</th>`).join('');
-    const weekThs = WEEKS_CALENDAR.map((w) => {
-      const has = savedWeeks.includes(w.week);
-      return `<th style="text-align:center;${has ? '' : 'opacity:0.55;'}">${w.label}</th>`;
-    }).join('');
+    const thHtml = cols
+      .map((col) => renderFilterTh(col, 'gradebooks', col.extraStyle ? `style="${col.extraStyle}"` : '', col.thClass || ''))
+      .join('');
 
     const rowsHtml = slice
       .map((st) => {
@@ -1909,6 +3024,8 @@
       })
       .join('');
 
+    const activeBarHtml = renderActiveFiltersBarHtml('gradebooks', filtered.length, all.length, colMap, 'alumnos');
+
     container.innerHTML = `
       <div class="seg-course-pills">${courseBtns}</div>
 
@@ -1930,19 +3047,12 @@
         </div>
       </div>
 
+      ${activeBarHtml}
+
       <div class="seg-table-scroll">
         <table class="seg-table">
           <thead>
-            <tr>
-              <th class="seg-sticky-col-1">Nombre Completo</th>
-              <th class="seg-sticky-col-2">Correo Electrónico</th>
-              <th>Estatus</th>
-              ${modThs}
-              <th>Examen Final</th>
-              <th>Average</th>
-              <th>Class Grade % (Sem ${state.activeWeek})</th>
-              ${weekThs}
-            </tr>
+            <tr>${thHtml}</tr>
           </thead>
           <tbody>
             ${rowsHtml || '<tr><td colspan="26" style="text-align:center;padding:28px;color:#64748B;">Sin registros para este filtro en ' + ND.esc(cMeta.short) + '.</td></tr>'}
@@ -1952,17 +3062,26 @@
       ${renderPaginationHtml(filtered.length, state.gradebooks.page, pageSize, 'gradebooks')}
     `;
 
+    const rerender = () => renderVistaGradebooks(container);
     container.querySelectorAll('[data-gb-course]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.gradebooks.course = btn.getAttribute('data-gb-course');
+        // Remove previous course's dynamic module filters/sort so no stale module filter stays active
+        for (const k of Object.keys(state.gradebooks.colFilters || {})) {
+          if (k.startsWith('mod_')) delete state.gradebooks.colFilters[k];
+        }
+        if (state.gradebooks.sort && state.gradebooks.sort.key.startsWith('mod_')) {
+          state.gradebooks.sort = null;
+        }
         state.gradebooks.page = 1;
-        renderVistaGradebooks(container);
+        closeColumnPopover();
+        rerender();
       });
     });
     $('gb-q').addEventListener('input', (e) => {
       state.gradebooks.q = e.target.value;
       state.gradebooks.page = 1;
-      renderVistaGradebooks(container);
+      rerender();
       const inputEl = $('gb-q');
       if (inputEl) {
         inputEl.focus();
@@ -1972,15 +3091,36 @@
     $('gb-traffic').addEventListener('change', (e) => {
       state.gradebooks.traffic = e.target.value;
       state.gradebooks.page = 1;
-      renderVistaGradebooks(container);
+      rerender();
     });
-    bindPagination(container, 'gradebooks', () => renderVistaGradebooks(container));
+    bindTableFiltersAndChips(container, 'gradebooks', colMap, base, rerender);
+    bindPagination(container, 'gradebooks', rerender);
   }
 
   // =========================================================================
   // VISTA 5: Alumnos Recuperados
   // =========================================================================
-  function getFilteredRecoveries(events) {
+  function buildRecuperadosColumnMap() {
+    const cols = [
+      { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (ev) => ev.name || '—' },
+      { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (ev) => ev.email || '—' },
+      {
+        key: 'weekLabel',
+        label: 'Semana de Recuperación',
+        kind: 'numeric',
+        getDisplay: (ev) => `${ev.weekLabel} (desde ${ev.prevWeekLabel})`,
+        getNum: (ev) => Number(ev.weekNum || 0),
+      },
+      { key: 'cutoffDate', label: 'Fecha de Recuperación', kind: 'text', getDisplay: (ev) => ev.cutoffDate || '—' },
+      { key: 'prevStatus', label: 'Estatus Anterior', kind: 'text', getDisplay: (ev) => ev.prevStatus || '—' },
+      { key: 'currStatus', label: 'Estatus Actual', kind: 'text', getDisplay: (ev) => ev.currStatus || '—' },
+    ];
+    const colMap = {};
+    for (const c of cols) colMap[c.key] = c;
+    return { cols, colMap };
+  }
+
+  function getBaseRecoveries(events) {
     const q = state.recuperados.q.trim().toLowerCase();
     const wk = state.recuperados.week;
     return events.filter((ev) => {
@@ -1988,6 +3128,12 @@
       if (wk !== 'all' && String(ev.weekNum) !== wk) return false;
       return true;
     });
+  }
+
+  function getFilteredRecoveries(events, options) {
+    const { colMap } = buildRecuperadosColumnMap();
+    const base = getBaseRecoveries(events);
+    return applyColumnFiltersAndSort(base, 'recuperados', colMap, options);
   }
 
   function renderVistaRecuperados(container) {
@@ -1998,7 +3144,9 @@
     }
 
     const { events, byWeek } = computeRecoveries();
-    const filtered = getFilteredRecoveries(events);
+    const { cols, colMap } = buildRecuperadosColumnMap();
+    const base = getBaseRecoveries(events);
+    const filtered = applyColumnFiltersAndSort(base, 'recuperados', colMap);
     const pageSize = state.recuperados.pageSize;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.recuperados.page = Math.min(Math.max(1, state.recuperados.page), totalPages);
@@ -2038,6 +3186,9 @@
     const wkOptions = [`<option value="all">Todas las semanas</option>`]
       .concat(byWeek.map((w) => `<option value="${w.weekNum}" ${state.recuperados.week === String(w.weekNum) ? 'selected' : ''}>${w.weekLabel} (${w.recoveredCount})</option>`))
       .join('');
+
+    const thHtml = cols.map((col) => renderFilterTh(col, 'recuperados', '', col.thClass || '')).join('');
+    const activeBarHtml = renderActiveFiltersBarHtml('recuperados', filtered.length, events.length, colMap, 'registros');
 
     container.innerHTML = `
       <div class="seg-kpis" style="grid-template-columns:repeat(3,minmax(160px,1fr));">
@@ -2088,17 +3239,11 @@
             <select id="rc-week" class="seg-select">${wkOptions}</select>
           </div>
         </div>
+        ${activeBarHtml}
         <div class="seg-table-scroll">
           <table class="seg-table">
             <thead>
-              <tr>
-                <th class="seg-sticky-col-1">Nombre Completo</th>
-                <th class="seg-sticky-col-2">Correo Electrónico</th>
-                <th>Semana de Recuperación</th>
-                <th>Fecha de Recuperación</th>
-                <th>Estatus Anterior</th>
-                <th>Estatus Actual</th>
-              </tr>
+              <tr>${thHtml}</tr>
             </thead>
             <tbody>
               ${detailRows || '<tr><td colspan="6" style="text-align:center;padding:24px;color:#64748B;">Sin eventos de recuperación registrados para este filtro.</td></tr>'}
@@ -2109,10 +3254,11 @@
       </section>
     `;
 
+    const rerender = () => renderVistaRecuperados(container);
     $('rc-q').addEventListener('input', (e) => {
       state.recuperados.q = e.target.value;
       state.recuperados.page = 1;
-      renderVistaRecuperados(container);
+      rerender();
       const inputEl = $('rc-q');
       if (inputEl) {
         inputEl.focus();
@@ -2122,9 +3268,337 @@
     $('rc-week').addEventListener('change', (e) => {
       state.recuperados.week = e.target.value;
       state.recuperados.page = 1;
-      renderVistaRecuperados(container);
+      rerender();
     });
-    bindPagination(container, 'recuperados', () => renderVistaRecuperados(container));
+    bindTableFiltersAndChips(container, 'recuperados', colMap, base, rerender);
+    bindPagination(container, 'recuperados', rerender);
+  }
+
+  // =========================================================================
+  // VISTA 6: Ranking y Podio Olímpico (Super Admin · Modo Proyector)
+  // =========================================================================
+  function getCourseNumericGrade(st, ck) {
+    const c = st.courses?.[ck];
+    if (!c) return null;
+    const raw = c.class_grade ?? c.average ?? c.final_exam ?? null;
+    if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return null;
+    return Math.round(Math.max(0, Math.min(100, Number(raw))) * 10) / 10;
+  }
+
+  function isCourseApproved(st, ck) {
+    const g = getCourseNumericGrade(st, ck);
+    if (g !== null) return g >= 70;
+    return st.courses?.[ck]?.code === 'CC';
+  }
+
+  function computeRankingData(weekObj) {
+    const scope = state.ranking.scope || 'general';
+    const minFilter = state.ranking.minFilter || 'all';
+    const q = (state.ranking.q || '').trim().toLowerCase();
+    const all = getMasterSortedStudents(weekObj);
+
+    const eligible = all.filter((st) => {
+      if (minFilter === 'active' && st.status_operativo !== 'Activo') return false;
+      if (minFilter === 'min3' && Number(st.evaluated_count || 0) < 3) return false;
+      return true;
+    });
+
+    const enriched = eligible.map((st) => {
+      let approvedCount = 0;
+      for (const ck of COURSE_KEYS) {
+        if (isCourseApproved(st, ck)) approvedCount++;
+      }
+      const avgRounded = Math.round(Number(st.avg_grade || 0) * 10) / 10;
+      const courseGrade = scope !== 'general' ? getCourseNumericGrade(st, scope) : null;
+      const courseCode = scope !== 'general' ? (st.courses?.[scope]?.code || '-') : '-';
+      return Object.assign({}, st, {
+        approvedCount,
+        avgRounded,
+        courseGrade,
+        courseCode,
+      });
+    });
+
+    const codeOrder = { CC: 0, IC: 1, IV: 2, DB: 3, '-': 4 };
+    enriched.sort((a, b) => {
+      if (scope === 'general') {
+        if (b.approvedCount !== a.approvedCount) return b.approvedCount - a.approvedCount;
+        if ((b.evaluated_count || 0) !== (a.evaluated_count || 0)) return (b.evaluated_count || 0) - (a.evaluated_count || 0);
+        const avgDiff = Math.round(b.avgRounded * 10) - Math.round(a.avgRounded * 10);
+        if (avgDiff !== 0) return avgDiff;
+        return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+      }
+      const aHas = a.courseGrade !== null;
+      const bHas = b.courseGrade !== null;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (aHas && bHas) {
+        const gDiff = Math.round(b.courseGrade * 10) - Math.round(a.courseGrade * 10);
+        if (gDiff !== 0) return gDiff;
+      } else {
+        const ca = codeOrder[a.courseCode] ?? 4;
+        const cb = codeOrder[b.courseCode] ?? 4;
+        if (ca !== cb) return ca - cb;
+      }
+      const avgDiff = Math.round(b.avgRounded * 10) - Math.round(a.avgRounded * 10);
+      if (avgDiff !== 0) return avgDiff;
+      return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+    });
+
+    const tieCounts = {};
+    for (const row of enriched) {
+      if (scope === 'general') {
+        row._tieKey = `${row.approvedCount}|${row.evaluated_count || 0}|${Math.round(row.avgRounded * 10)}`;
+      } else {
+        row._tieKey = row.courseGrade !== null ? `${Math.round(row.courseGrade * 10)}|${Math.round(row.avgRounded * 10)}` : null;
+      }
+      if (row._tieKey) tieCounts[row._tieKey] = (tieCounts[row._tieKey] || 0) + 1;
+    }
+
+    for (let i = 0; i < enriched.length; i++) {
+      const row = enriched[i];
+      if (i > 0 && row._tieKey && row._tieKey === enriched[i - 1]._tieKey) {
+        row.rank = enriched[i - 1].rank;
+      } else {
+        row.rank = i + 1;
+      }
+      row.isTie = Boolean(row._tieKey && tieCounts[row._tieKey] > 1);
+    }
+
+    const filtered = q
+      ? enriched.filter((row) => {
+          const rankQuery = q.replace(/^#/, '');
+          if (rankQuery && /^\d+$/.test(rankQuery) && String(row.rank) === rankQuery) return true;
+          if (row.name.toLowerCase().includes(q)) return true;
+          if (!state.ranking.projector && row.email.toLowerCase().includes(q)) return true;
+          return false;
+        })
+      : enriched;
+
+    return { allCount: all.length, eligibleCount: eligible.length, ranked: enriched, filtered };
+  }
+
+  function renderRankingPodiumHtml(ranked, scope) {
+    if (!ranked || ranked.length === 0) {
+      return '';
+    }
+    const slots = [];
+    if (ranked[1]) slots.push({ slotPos: 2, row: ranked[1], cls: 'is-rank-2', medal: '🥈 2º Lugar' });
+    if (ranked[0]) slots.push({ slotPos: 1, row: ranked[0], cls: 'is-rank-1', medal: '🥇 1º Lugar' });
+    if (ranked[2]) slots.push({ slotPos: 3, row: ranked[2], cls: 'is-rank-3', medal: '🥉 3º Lugar' });
+
+    const cardsHtml = slots
+      .map(({ slotPos, row, cls, medal }) => {
+        const mainScore =
+          scope === 'general'
+            ? `${row.avgRounded.toFixed(1)}%`
+            : row.courseGrade !== null
+            ? `${row.courseGrade.toFixed(1)}%`
+            : row.courseCode || '—';
+
+        const subLines =
+          scope === 'general'
+            ? `<div><strong>${row.approvedCount}/7</strong> aprob. (&ge;70%)</div><div><strong>${row.evaluated_count || 0}/7</strong> eval.</div>`
+            : `<div>Prom. Gral: <strong>${row.avgRounded.toFixed(1)}%</strong></div><div><strong>${row.evaluated_count || 0}/7</strong> eval. · ${row.approvedCount}/7 aprob.</div>`;
+
+        const miniCourses = COURSE_KEYS.map((ck) => {
+          const g = getCourseNumericGrade(row, ck);
+          const code = row.courses?.[ck]?.code || '-';
+          const txt = g !== null ? `${Math.round(g)}%` : code !== '-' ? code : '—';
+          const colorCls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const focusCls = scope === ck ? ' is-focus' : '';
+          return `<div class="seg-pod-cbox ${colorCls}${focusCls}" title="${ND.esc(COURSE_INFO[ck].name)}"><strong>${ND.esc(COURSE_INFO[ck].short)}</strong><span class="tabular-nums">${ND.esc(txt)}</span></div>`;
+        }).join('');
+
+        const tieHtml = row.isTie ? `<span class="seg-pod-tie">Empate · #${row.rank}</span>` : `<span class="tabular-nums" style="font-size:0.74rem;font-weight:700;color:#64748B;">#${row.rank}</span>`;
+        const displayMedal = row.rank <= 3 && row.rank !== slotPos ? (row.rank === 1 ? '🥇 #1 Empate' : row.rank === 2 ? '🥈 #2 Empate' : '🥉 #3 Empate') : medal;
+
+        return `
+          <article class="seg-podium-card ${cls}">
+            <div>
+              <div class="seg-pod-top">
+                <span class="seg-pod-medal">${ND.esc(displayMedal)}</span>
+                ${tieHtml}
+              </div>
+              <h3 class="seg-pod-name">${ND.esc(row.name)}</h3>
+              <div class="seg-pod-email seg-rk-email-wrap" title="${ND.esc(row.email)}">${ND.esc(row.email)}</div>
+            </div>
+            <div>
+              <div class="seg-pod-metrics">
+                <div class="seg-pod-score tabular-nums">${ND.esc(mainScore)}</div>
+                <div class="seg-pod-submetrics tabular-nums">${subLines}</div>
+              </div>
+              <div class="seg-pod-courses" style="margin-top:10px;">
+                ${miniCourses}
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    return `<section class="seg-podium-stage" aria-label="Podio Top 3">${cardsHtml}</section>`;
+  }
+
+  function renderVistaRanking(container) {
+    const weekObj = getActiveWeekObj();
+    if (!weekObj) {
+      container.innerHTML = renderEmptyState();
+      return;
+    }
+
+    const scope = state.ranking.scope || 'general';
+    const minFilter = state.ranking.minFilter || 'all';
+    const isProj = Boolean(state.ranking.projector);
+    const { eligibleCount, ranked, filtered } = computeRankingData(weekObj);
+
+    const pageSize = state.ranking.pageSize;
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    state.ranking.page = Math.min(Math.max(1, state.ranking.page), totalPages);
+    const start = (state.ranking.page - 1) * pageSize;
+    const slice = filtered.slice(start, start + pageSize);
+
+    const scopeOpts = [`<option value="general" ${scope === 'general' ? 'selected' : ''}>Ranking General (Programa Completo)</option>`]
+      .concat(
+        COURSE_KEYS.map((ck) => {
+          const label = ck === 'C7' ? 'Examen Final CS7' : `${COURSE_INFO[ck].short} · ${COURSE_INFO[ck].name}`;
+          return `<option value="${ck}" ${scope === ck ? 'selected' : ''}>${ND.esc(label)}</option>`;
+        })
+      )
+      .join('');
+
+    const podiumHtml = renderRankingPodiumHtml(ranked, scope);
+
+    const rowsHtml = slice
+      .map((row) => {
+        const stMeta = getStatusMeta(row.status_operativo);
+        const medal = row.rank === 1 ? '🥇 ' : row.rank === 2 ? '🥈 ' : row.rank === 3 ? '🥉 ' : '';
+        const tieTag = row.isTie ? '<div style="margin-top:2px;"><span class="seg-pod-tie">Empate</span></div>' : '';
+        const fillCls = row.avgRounded >= 70 ? 'is-green' : row.avgRounded > 0 ? 'is-amber' : 'is-red';
+        const pctW = Math.max(0, Math.min(100, row.avgRounded));
+
+        const courseCells = COURSE_KEYS.map((ck) => {
+          const g = getCourseNumericGrade(row, ck);
+          const code = row.courses?.[ck]?.code || '-';
+          const txt = g !== null ? `${g.toFixed(1)}%` : code !== '-' ? code : '—';
+          const cls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const focusCls = scope === ck ? ' seg-rk-col-focus' : '';
+          return `<td class="tabular-nums ${cls}${focusCls}" style="text-align:center;">${ND.esc(txt)}</td>`;
+        }).join('');
+
+        return `
+          <tr>
+            <td class="seg-rk-sticky-pos tabular-nums"><strong>${medal}#${row.rank}</strong>${tieTag}</td>
+            <td class="seg-rk-sticky-name" title="${ND.esc(row.name)}"><strong>${ND.esc(row.name)}</strong></td>
+            <td class="seg-rk-email-wrap" title="${ND.esc(row.email)}">${ND.esc(row.email)}</td>
+            <td><span class="st-cell ${stMeta.cls}">${ND.esc(row.status_operativo)}</span></td>
+            <td class="tabular-nums" style="text-align:center;"><strong>${row.evaluated_count || 0}/7</strong> <span style="color:#64748B;font-size:0.72rem;">(${row.approvedCount} aprob.)</span></td>
+            <td class="tabular-nums ${getTrafficClass(row.avgRounded)}">
+              <div class="seg-rk-prog-wrap">
+                <div class="seg-rk-prog-track"><div class="seg-rk-prog-fill ${fillCls}" style="width:${pctW.toFixed(1)}%;"></div></div>
+                <strong>${row.avgRounded.toFixed(1)}%</strong>
+              </div>
+            </td>
+            ${courseCells}
+          </tr>
+        `;
+      })
+      .join('');
+
+    const courseHeadersHtml = COURSE_KEYS.map(
+      (ck) => `<th style="text-align:center;" class="${scope === ck ? 'seg-rk-col-focus' : ''}">${ND.esc(COURSE_INFO[ck].short)}</th>`
+    ).join('');
+
+    const scopeDesc =
+      scope === 'general'
+        ? 'Ordenado por cursos aprobados (>=70%), cursos evaluados y Promedio General %'
+        : `Ordenado por calificación numérica en ${COURSE_INFO[scope].short} y desempate por Promedio General %`;
+
+    container.innerHTML = `
+      <div class="seg-filter-bar">
+        <div class="seg-filter-group">
+          <select id="rk-scope" class="seg-select" aria-label="Selector de Ranking">${scopeOpts}</select>
+          <select id="rk-min" class="seg-select" aria-label="Filtro mínimo">
+            <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos</option>
+            <option value="active" ${minFilter === 'active' ? 'selected' : ''}>Solo Activos</option>
+            <option value="min3" ${minFilter === 'min3' ? 'selected' : ''}>Mínimo 3 cursos evaluados</option>
+          </select>
+          <input type="search" id="rk-q" class="seg-input seg-input-search" placeholder="Buscar alumno o #posición..." value="${ND.esc(state.ranking.q)}" />
+        </div>
+        <div class="seg-filter-group">
+          <button type="button" id="btn-rk-projector" class="seg-btn seg-btn-projector${isProj ? ' is-active' : ''}" aria-pressed="${isProj ? 'true' : 'false'}">
+            ${isProj ? '🖥️ Salir de Modo Proyector' : '🖥️ Modo Proyector (Ocultar correos)'}
+          </button>
+          <button type="button" id="btn-rk-export" class="seg-btn seg-btn-navy">📥 Exportar Ranking (Excel/CSV)</button>
+        </div>
+      </div>
+
+      <div class="seg-legend-bar" style="justify-content:space-between;">
+        <span><strong>Corte Sem ${state.activeWeek}</strong> · ${ND.esc(scopeDesc)}</span>
+        <span class="tabular-nums" style="color:#475569;">Mostrando <strong>${filtered.length}</strong> de <strong>${eligibleCount}</strong> elegibles</span>
+      </div>
+
+      ${podiumHtml}
+
+      <div class="seg-panel">
+        <div class="seg-panel-head">
+          <h2 class="seg-panel-title">Tabla de Posiciones Completa (Posiciones #1 a #${eligibleCount})</h2>
+          <span style="font-size:0.78rem;color:#64748B;">${isProj ? 'Modo Proyector activo: correos ocultos' : 'Vista completa de tutor'}</span>
+        </div>
+        <div class="seg-table-scroll">
+          <table class="seg-table">
+            <thead>
+              <tr>
+                <th class="seg-rk-sticky-pos"># Posición</th>
+                <th class="seg-rk-sticky-name">Nombre Completo</th>
+                <th class="seg-rk-email-wrap">Correo Electrónico</th>
+                <th>Estatus Operativo</th>
+                <th style="text-align:center;">Eval.</th>
+                <th>Prom. Gral %</th>
+                ${courseHeadersHtml}
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || '<tr><td colspan="13" style="text-align:center;padding:28px;color:#64748B;">Sin alumnos que coincidan con el criterio seleccionado en este corte.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        ${renderPaginationHtml(filtered.length, state.ranking.page, pageSize, 'ranking')}
+      </div>
+    `;
+
+    const rerender = () => renderVistaRanking(container);
+    $('rk-scope').addEventListener('change', (e) => {
+      state.ranking.scope = e.target.value;
+      state.ranking.page = 1;
+      rerender();
+    });
+    $('rk-min').addEventListener('change', (e) => {
+      state.ranking.minFilter = e.target.value;
+      state.ranking.page = 1;
+      rerender();
+    });
+    $('rk-q').addEventListener('input', (e) => {
+      state.ranking.q = e.target.value;
+      state.ranking.page = 1;
+      rerender();
+      const inputEl = $('rk-q');
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+      }
+    });
+    $('btn-rk-projector').addEventListener('click', () => {
+      state.ranking.projector = !state.ranking.projector;
+      if (state.ranking.projector) {
+        const uploader = $('seg-uploader');
+        if (uploader) uploader.hidden = true;
+      }
+      renderActiveView();
+    });
+    $('btn-rk-export').addEventListener('click', () => {
+      exportCurrentTabCsv({ ignoreAll: false });
+    });
+    bindPagination(container, 'ranking', rerender);
   }
 
   function bindPagination(container, key, rerender) {
@@ -2139,6 +3613,11 @@
   }
 
   function renderActiveView() {
+    closeColumnPopover();
+    const workspace = $('seg-workspace');
+    if (workspace) {
+      workspace.classList.toggle('seg-projector-on', state.activeTab === 'ranking' && Boolean(state.ranking.projector));
+    }
     const body = $('seg-view-body');
     document.querySelectorAll('.seg-tab').forEach((tab) => {
       const isActive = tab.getAttribute('data-seg-tab') === state.activeTab;
@@ -2151,6 +3630,7 @@
     else if (state.activeTab === 'matriz') renderVistaMatriz(body);
     else if (state.activeTab === 'gradebooks') renderVistaGradebooks(body);
     else if (state.activeTab === 'recuperados') renderVistaRecuperados(body);
+    else if (state.activeTab === 'ranking') renderVistaRanking(body);
 
     const emptyBtn = $('btn-empty-open-upload');
     if (emptyBtn) {
@@ -2183,26 +3663,314 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function exportCurrentTabCsv() {
+  let exportOverlayEl = null;
+  let auditOverlayEl = null;
+  let recalcOverlayEl = null;
+
+  function closeExportModal() {
+    if (exportOverlayEl) exportOverlayEl.hidden = true;
+  }
+
+  function closeAuditModal() {
+    if (auditOverlayEl) auditOverlayEl.hidden = true;
+  }
+
+  function closeRecalcModal() {
+    if (recalcOverlayEl) recalcOverlayEl.hidden = true;
+  }
+
+  function openAuditModal(weekObj, audit) {
+    ensurePopoverGlobalListeners();
+    if (!auditOverlayEl) {
+      auditOverlayEl = document.createElement('div');
+      auditOverlayEl.id = 'seg-audit-overlay';
+      auditOverlayEl.className = 'seg-export-overlay';
+      auditOverlayEl.setAttribute('role', 'dialog');
+      auditOverlayEl.setAttribute('aria-modal', 'true');
+      auditOverlayEl.hidden = true;
+      document.body.appendChild(auditOverlayEl);
+      auditOverlayEl.addEventListener('click', (e) => {
+        if (e.target === auditOverlayEl) closeAuditModal();
+      });
+    }
+
+    const sumActivosCheck = audit.originClassGrade + audit.originCCOnly + audit.originPartialOnly;
+    const sumTotalCheck =
+      audit.activosTotal +
+      audit.inactivos +
+      audit.inscritosPendientes +
+      audit.ausentes +
+      audit.inconclusos +
+      audit.conBaja;
+
+    const legacyCompareHtml = audit.needsRecalc
+      ? `<div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:#FFFBEB;border:1px solid #FDE68A;font-size:0.79rem;color:#92400E;">
+          <strong>Comparativo vs corte guardado previo:</strong> Antes mostraba
+          <code>Activos ${Number(audit.savedSummary.activos || 0)}</code> +
+          <code>En riesgo ${Number(audit.savedCounts['En riesgo / Rezagado'] || 0)}</code> +
+          <code>Inactivos ${Number(audit.savedSummary.inactivos || 0)}</code>.
+          Al incluir calificaciones parciales &gt; 0% y unificar Activos resulta <strong>Activos ${audit.activosTotal}</strong> e <strong>Inactivos ${audit.inactivos}</strong>.
+        </div>`
+      : '';
+
+    auditOverlayEl.innerHTML = `
+      <div class="seg-export-modal seg-audit-modal">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div>
+            <h3>🔍 Auditoría: Activos vs Inactivos · Semana ${weekObj.week || state.activeWeek}</h3>
+            <p style="margin-bottom:0;">Desglose exacto al corte <strong>${ND.esc(audit.cutoffDate)}</strong> calculado sobre los registros completos de C1–CS7.</p>
+          </div>
+          <button type="button" id="seg-audit-close-x" class="seg-btn" style="height:30px;padding:0 10px;">×</button>
+        </div>
+
+        <div class="seg-audit-kpis">
+          <div class="seg-audit-box">
+            <div class="lbl">Total Asignados</div>
+            <div class="val tabular-nums">${audit.total}</div>
+            <div class="sub">Suma verificada: ${sumTotalCheck}</div>
+          </div>
+          <div class="seg-audit-box" style="border-color:#BBF7D0;background:#F0FDF4;">
+            <div class="lbl" style="color:#166534;">Activos Totales</div>
+            <div class="val tabular-nums" style="color:#15803D;">${audit.activosTotal}</div>
+            <div class="sub">En tiempo: <strong>${audit.activosEnTiempo}</strong> · En riesgo: <strong>${audit.activosEnRiesgo}</strong></div>
+          </div>
+          <div class="seg-audit-box" style="border-color:#CBD5E1;background:#F8FAFC;">
+            <div class="lbl">Inactivos Reales</div>
+            <div class="val tabular-nums" style="color:#475569;">${audit.inactivos}</div>
+            <div class="sub">IC en cursos pasados, 0 CC y 0.0% en todo</div>
+          </div>
+        </div>
+
+        <table class="seg-table" style="border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;margin-bottom:10px;">
+          <thead>
+            <tr>
+              <th>Criterio de clasificación</th>
+              <th style="text-align:right;">Alumnos</th>
+              <th style="text-align:right;">% Padrón</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="background:#F0FDF4;">
+              <td><strong>Activos — 1. Con Class Grade % &gt; 0</strong> <span style="color:#475569;">(excluyente)</span></td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.originClassGrade}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.originClassGrade / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+            <tr style="background:#F0FDF4;">
+              <td><strong>Activos — 2. Con curso CC sin Class Grade &gt; 0</strong> <span style="color:#475569;">(excluyente)</span></td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.originCCOnly}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.originCCOnly / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+            <tr style="background:#F0FDF4;">
+              <td><strong>Activos — 3. Con calificación parcial &gt; 0% (módulos / examen) sin Class Grade &gt; 0</strong></td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.originPartialOnly}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.originPartialOnly / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+            <tr style="background:#DCFCE7;">
+              <td><strong>Suma total Activos</strong> <span style="color:#166534;">(1 + 2 + 3 = ${sumActivosCheck})</span></td>
+              <td class="tabular-nums" style="text-align:right;font-weight:800;color:#15803D;">${audit.activosTotal}</td>
+              <td class="tabular-nums" style="text-align:right;font-weight:800;color:#15803D;">${audit.total ? ((audit.activosTotal / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+            <tr>
+              <td>Inactivos reales (verificados/IC en cursos concluidos, 0 CC, 0.0% en todo)</td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.inactivos}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.inactivos / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+            <tr>
+              <td>Inscritos pendientes / Ausentes / Inconclusos / Baja</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.inscritosPendientes + audit.ausentes + audit.inconclusos + audit.conBaja}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? (((audit.inscritosPendientes + audit.ausentes + audit.inconclusos + audit.conBaja) / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div style="font-size:0.76rem;color:#475569;line-height:1.45;">
+          <strong>Indicadores totales (no excluyentes):</strong>
+          Con algún <code>CC</code>: <strong>${audit.withCC}</strong> ·
+          Con <code>Class Grade % &gt; 0</code>: <strong>${audit.withClassGradeGt0}</strong> ·
+          Con evaluaciones parciales/módulos <code>&gt; 0%</code>: <strong>${audit.withPartialGt0}</strong>.
+        </div>
+        ${legacyCompareHtml}
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          ${audit.needsRecalc ? '<button type="button" id="seg-audit-recalc" class="seg-btn seg-btn-primary">♻️ Recalcular métricas guardadas</button>' : ''}
+          <button type="button" id="seg-audit-close" class="seg-btn">Cerrar</button>
+        </div>
+      </div>
+    `;
+
+    auditOverlayEl.hidden = false;
+    $('seg-audit-close').addEventListener('click', closeAuditModal);
+    $('seg-audit-close-x').addEventListener('click', closeAuditModal);
+    const recalcFromAudit = $('seg-audit-recalc');
+    if (recalcFromAudit) {
+      recalcFromAudit.addEventListener('click', () => {
+        closeAuditModal();
+        openRecalcConfirmModal();
+      });
+    }
+  }
+
+  function openRecalcConfirmModal() {
+    ensurePopoverGlobalListeners();
+    const savedCount = getSavedWeekNumbers().length;
+    if (savedCount === 0) {
+      showMsg($('seg-global-msg'), 'Aún no hay semanas guardadas para recalcular.', 'warn');
+      return;
+    }
+    if (!recalcOverlayEl) {
+      recalcOverlayEl = document.createElement('div');
+      recalcOverlayEl.id = 'seg-recalc-overlay';
+      recalcOverlayEl.className = 'seg-export-overlay';
+      recalcOverlayEl.setAttribute('role', 'dialog');
+      recalcOverlayEl.setAttribute('aria-modal', 'true');
+      recalcOverlayEl.hidden = true;
+      document.body.appendChild(recalcOverlayEl);
+      recalcOverlayEl.addEventListener('click', (e) => {
+        if (e.target === recalcOverlayEl) closeRecalcModal();
+      });
+    }
+    recalcOverlayEl.innerHTML = `
+      <div class="seg-export-modal">
+        <h3>♻️ Recalcular métricas sobre cortes guardados</h3>
+        <p>
+          Se re-evaluarán el estatus operativo (<strong>Activos</strong> unificado con parciales &gt; 0%, <strong>Inactivos</strong>),
+          las alertas y los promedios por curso (&gt; 0%) en las <strong class="tabular-nums">${savedCount}</strong> semana(s) guardada(s).
+          Las fechas de corte y el padrón de alumnos de cada semana (ej. 484, 611, 771) permanecerán intactos.
+        </p>
+        <div class="seg-export-actions">
+          <button type="button" id="seg-recalc-confirm" class="seg-btn seg-btn-primary">Sí, recalcular cortes guardados</button>
+          <button type="button" id="seg-recalc-cancel" class="seg-btn">Cancelar</button>
+        </div>
+      </div>
+    `;
+    recalcOverlayEl.hidden = false;
+    $('seg-recalc-cancel').addEventListener('click', closeRecalcModal);
+    $('seg-recalc-confirm').addEventListener('click', async () => {
+      const btnConfirm = $('seg-recalc-confirm');
+      const toolbarBtn = $('btn-recalc-weeks');
+      btnConfirm.disabled = true;
+      btnConfirm.textContent = 'Recalculando...';
+      if (toolbarBtn) toolbarBtn.disabled = true;
+      showMsg($('seg-global-msg'), '', 'ok');
+      try {
+        const res = await segPostJson({ action: 'recalculate_weeks' });
+        if (res && res.history) {
+          state.history = res.history;
+        }
+        closeRecalcModal();
+        syncWeekSelectors();
+        renderActiveView();
+        showMsg(
+          $('seg-global-msg'),
+          `Métricas recalculadas en ${res.recalculated_weeks || savedCount} corte(s) semanal(es) conservando fechas y padrones originales.`,
+          'ok'
+        );
+      } catch (err) {
+        closeRecalcModal();
+        showMsg($('seg-global-msg'), err.message || 'No se pudieron recalcular las métricas.', 'error');
+      } finally {
+        if (toolbarBtn) toolbarBtn.disabled = false;
+      }
+    });
+  }
+
+  function getExportCountsForTab() {
+    const weekObj = getActiveWeekObj();
+    if (state.activeTab === 'maestro' && weekObj) {
+      return {
+        filtered: getFilteredMaestroRows(weekObj).length,
+        total: getMasterSortedStudents(weekObj).length,
+      };
+    }
+    if (state.activeTab === 'matriz' && weekObj) {
+      return {
+        filtered: getFilteredMatrizStudents().length,
+        total: getMasterSortedStudents(weekObj).length,
+      };
+    }
+    if (state.activeTab === 'gradebooks' && weekObj) {
+      return {
+        filtered: getFilteredGradebookStudents(weekObj).length,
+        total: getMasterSortedStudents(weekObj).length,
+      };
+    }
+    if (state.activeTab === 'recuperados') {
+      const { events } = computeRecoveries();
+      return {
+        filtered: getFilteredRecoveries(events).length,
+        total: events.length,
+      };
+    }
+    return { filtered: 0, total: 0 };
+  }
+
+  function handleExportClick() {
+    if (state.activeTab === 'ejecutivo' || state.activeTab === 'ranking' || !hasAnyActiveFilter(state.activeTab)) {
+      exportCurrentTabCsv({ ignoreAll: false });
+      return;
+    }
+    ensurePopoverGlobalListeners();
+    const { filtered, total } = getExportCountsForTab();
+    if (!exportOverlayEl) {
+      exportOverlayEl = document.createElement('div');
+      exportOverlayEl.id = 'seg-export-overlay';
+      exportOverlayEl.className = 'seg-export-overlay';
+      exportOverlayEl.setAttribute('role', 'dialog');
+      exportOverlayEl.setAttribute('aria-modal', 'true');
+      exportOverlayEl.hidden = true;
+      document.body.appendChild(exportOverlayEl);
+      exportOverlayEl.addEventListener('click', (e) => {
+        if (e.target === exportOverlayEl) closeExportModal();
+      });
+    }
+    exportOverlayEl.innerHTML = `
+      <div class="seg-export-modal">
+        <h3>Exportar Excel / CSV</h3>
+        <p>Hay filtros activos en esta tabla: se muestran <strong class="tabular-nums">${filtered}</strong> de <strong class="tabular-nums">${total}</strong> registros. ¿Qué deseas exportar?</p>
+        <div class="seg-export-actions">
+          <button type="button" id="seg-exp-filtered" class="seg-btn seg-btn-primary">Exportar solo filtrados (${filtered})</button>
+          <button type="button" id="seg-exp-all" class="seg-btn">Exportar todos sin filtros (${total})</button>
+          <button type="button" id="seg-exp-cancel" class="seg-btn">Cancelar</button>
+        </div>
+      </div>
+    `;
+    exportOverlayEl.hidden = false;
+    $('seg-exp-filtered').addEventListener('click', () => {
+      closeExportModal();
+      exportCurrentTabCsv({ ignoreAll: false });
+    });
+    $('seg-exp-all').addEventListener('click', () => {
+      closeExportModal();
+      exportCurrentTabCsv({ ignoreAll: true });
+    });
+    $('seg-exp-cancel').addEventListener('click', closeExportModal);
+  }
+
+  function exportCurrentTabCsv(options) {
+    const opts = options || {};
+    const ignoreAll = Boolean(opts.ignoreAll);
     const weekObj = getActiveWeekObj();
     const wkTag = `Sem${state.activeWeek || 0}`;
+    const suffix = !ignoreAll && hasAnyActiveFilter(state.activeTab) ? '_Filtrado' : '';
 
     if (state.activeTab === 'ejecutivo') {
-      const headers = ['Semana', 'Fecha Corte', 'Total Asignados', 'Activos', 'En Riesgo', 'Inactivos', 'Inscritos Pendientes', 'Ausentes', 'Inconclusos', 'Con Baja'];
+      const headers = ['Semana', 'Fecha Corte', 'Total Asignados', 'Activos', 'En Tiempo (>=70%)', 'En Riesgo (<70%)', 'Inactivos', 'Inscritos Pendientes', 'Ausentes', 'Inconclusos', 'Con Baja'];
       const rows = getSavedWeekNumbers().map((wNum) => {
         const w = state.history.weeks[String(wNum)];
         const s = w.summary || {};
+        const useSaved = s.activos_en_tiempo !== undefined;
+        const wAudit = useSaved ? null : computeWeekAuditData(w);
         return [
           `Sem ${wNum}`,
           w.cutoff_date || '',
-          s.total_assigned || 0,
-          s.activos || 0,
-          s.en_riesgo || 0,
-          s.inactivos || 0,
-          s.inscritos_pendientes || 0,
-          s.ausentes || 0,
-          s.inconclusos || 0,
-          s.con_baja || 0,
+          useSaved ? s.total_assigned || 0 : wAudit.total,
+          useSaved ? s.activos || 0 : wAudit.activosTotal,
+          useSaved ? s.activos_en_tiempo || 0 : wAudit.activosEnTiempo,
+          useSaved ? s.activos_en_riesgo || s.en_riesgo || 0 : wAudit.activosEnRiesgo,
+          useSaved ? s.inactivos || 0 : wAudit.inactivos,
+          useSaved ? s.inscritos_pendientes || 0 : wAudit.inscritosPendientes,
+          useSaved ? s.ausentes || 0 : wAudit.ausentes,
+          useSaved ? s.inconclusos || 0 : wAudit.inconclusos,
+          useSaved ? s.con_baja || 0 : wAudit.conBaja,
         ];
       });
       downloadCsv(`Seguimiento_Resumen_Ejecutivo_${wkTag}.csv`, headers, rows);
@@ -2210,7 +3978,7 @@
     }
 
     if (state.activeTab === 'maestro' && weekObj) {
-      const filtered = getFilteredMaestroRows(weekObj);
+      const rowsData = ignoreAll ? getMasterSortedStudents(weekObj) : getFilteredMaestroRows(weekObj);
       const headers = [
         'Nombre Completo',
         'Correo Electronico',
@@ -2236,7 +4004,7 @@
         'Term C6',
         'Term CS7',
       ];
-      const rows = filtered.map((st) => [
+      const rows = rowsData.map((st) => [
         st.name,
         st.email,
         st.academy_id,
@@ -2253,18 +4021,18 @@
         ...WEEKS_CALENDAR.map((w) => state.history.weeks?.[String(w.week)]?.students?.[st.email]?.status_operativo || ''),
         ...COURSE_KEYS.map((ck) => st.completion_weeks?.[ck] || ''),
       ]);
-      downloadCsv(`Concentrado_Maestro_${wkTag}.csv`, headers, rows);
+      downloadCsv(`Concentrado_Maestro_${wkTag}${suffix}.csv`, headers, rows);
       return;
     }
 
     if (state.activeTab === 'matriz') {
       const visibleWeeks = getMatrizVisibleWeeks();
-      const filtered = getFilteredMatrizStudents();
+      const rowsData = ignoreAll ? getMasterSortedStudents(weekObj) : getFilteredMatrizStudents();
       const headers = ['Nombre Completo', 'Correo Electronico'];
       for (const wNum of visibleWeeks) {
         for (const ck of COURSE_KEYS) headers.push(`Sem${wNum}_${COURSE_INFO[ck].short}`);
       }
-      const rows = filtered.map((st) => {
+      const rows = rowsData.map((st) => {
         const r = [st.name, st.email];
         for (const wNum of visibleWeeks) {
           const wkSt = state.history.weeks?.[String(wNum)]?.students?.[st.email];
@@ -2272,14 +4040,14 @@
         }
         return r;
       });
-      downloadCsv(`Historico_Estatus_Matriz_${wkTag}.csv`, headers, rows);
+      downloadCsv(`Historico_Estatus_Matriz_${wkTag}${suffix}.csv`, headers, rows);
       return;
     }
 
     if (state.activeTab === 'gradebooks' && weekObj) {
       const course = state.gradebooks.course;
       const modHeaders = Array.isArray(weekObj.course_module_headers?.[course]) ? weekObj.course_module_headers[course] : [];
-      const filtered = getFilteredGradebookStudents(weekObj);
+      const rowsData = ignoreAll ? getMasterSortedStudents(weekObj) : getFilteredGradebookStudents(weekObj);
       const headers = [
         'Nombre Completo',
         'Correo Electronico',
@@ -2290,7 +4058,7 @@
         `Class Grade % (Sem ${state.activeWeek})`,
         ...WEEKS_CALENDAR.map((w) => `${w.label} Class Grade %`),
       ];
-      const rows = filtered.map((st) => {
+      const rows = rowsData.map((st) => {
         const c = st.courses?.[course] || {};
         return [
           st.name,
@@ -2309,16 +4077,55 @@
           }),
         ];
       });
-      downloadCsv(`Gradebook_${COURSE_INFO[course].fileTag}_${wkTag}.csv`, headers, rows);
+      downloadCsv(`Gradebook_${COURSE_INFO[course].fileTag}_${wkTag}${suffix}.csv`, headers, rows);
       return;
     }
 
     if (state.activeTab === 'recuperados') {
       const { events } = computeRecoveries();
-      const filtered = getFilteredRecoveries(events);
+      const rowsData = ignoreAll ? events : getFilteredRecoveries(events);
       const headers = ['Nombre Completo', 'Correo Electronico', 'Semana de Recuperacion', 'Fecha de Recuperacion', 'Estatus Anterior', 'Estatus Actual'];
-      const rows = filtered.map((ev) => [ev.name, ev.email, ev.weekLabel, ev.cutoffDate, ev.prevStatus, ev.currStatus]);
-      downloadCsv(`Alumnos_Recuperados_${wkTag}.csv`, headers, rows);
+      const rows = rowsData.map((ev) => [ev.name, ev.email, ev.weekLabel, ev.cutoffDate, ev.prevStatus, ev.currStatus]);
+      downloadCsv(`Alumnos_Recuperados_${wkTag}${suffix}.csv`, headers, rows);
+      return;
+    }
+
+    if (state.activeTab === 'ranking' && weekObj) {
+      const scope = state.ranking.scope || 'general';
+      const { filtered } = computeRankingData(weekObj);
+      const headers = [
+        'Posicion (#)',
+        'Empate',
+        'Nombre Completo',
+        'Correo Electronico',
+        'Estatus Operativo',
+        'Cursos Evaluados',
+        'Cursos Aprobados (>=70%)',
+        'Promedio General %',
+        'C1 %',
+        'C2 %',
+        'C3 %',
+        'C4 %',
+        'C5 %',
+        'C6 %',
+        'CS7 %',
+      ];
+      const rows = filtered.map((row) => [
+        row.rank,
+        row.isTie ? 'Empate' : '',
+        row.name,
+        row.email,
+        row.status_operativo,
+        row.evaluated_count || 0,
+        row.approvedCount,
+        row.avgRounded.toFixed(1),
+        ...COURSE_KEYS.map((ck) => {
+          const g = getCourseNumericGrade(row, ck);
+          return g !== null ? g.toFixed(1) : row.courses?.[ck]?.code || '';
+        }),
+      ]);
+      const scopeTag = scope === 'general' ? 'General' : COURSE_INFO[scope].fileTag;
+      downloadCsv(`Ranking_Podio_${scopeTag}_${wkTag}.csv`, headers, rows);
     }
   }
 
@@ -2397,7 +4204,13 @@
     });
 
     $('sel-active-week').addEventListener('change', (e) => {
+      closeColumnPopover();
       state.activeWeek = Number(e.target.value || 0);
+      state.maestro.page = 1;
+      state.matriz.page = 1;
+      state.gradebooks.page = 1;
+      state.recuperados.page = 1;
+      state.ranking.page = 1;
       renderActiveView();
     });
 
@@ -2405,10 +4218,14 @@
       const box = $('seg-uploader');
       box.hidden = !box.hidden;
     });
+    const recalcBtn = $('btn-recalc-weeks');
+    if (recalcBtn) {
+      recalcBtn.addEventListener('click', openRecalcConfirmModal);
+    }
     $('btn-close-upload').addEventListener('click', () => {
       $('seg-uploader').hidden = true;
     });
-    $('btn-export-csv').addEventListener('click', exportCurrentTabCsv);
+    $('btn-export-csv').addEventListener('click', handleExportClick);
 
     const dropzone = $('seg-dropzone');
     const fileInput = $('inp-csv-files');
