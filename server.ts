@@ -2070,6 +2070,7 @@ interface SegCourseEntry {
   average: number | null;
   final_exam: number | null;
   modules: Record<string, number | null>;
+  gradebook_completed?: boolean;
 }
 
 interface SegStudentWeek {
@@ -2095,6 +2096,7 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   let evaluatedCount = 0;
   let hasClassGradeGt0 = false;
   let hasPartialGt0 = false;
+  let hasNonCCPositiveActivity = false;
 
   const dueCourses: string[] = [];
   const endedCourses: string[] = [];
@@ -2128,14 +2130,19 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
       ? Math.round(Math.max(0, Math.min(100, Number(c.final_exam))) * 10) / 10
       : null;
 
+    let coursePositive = (cg !== null && cg > 0) || (av !== null && av > 0) || (fe !== null && fe > 0);
     if (cg !== null && cg > 0) hasClassGradeGt0 = true;
     if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
     const modules = c.modules || {};
     for (const mVal of Object.values(modules)) {
       if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
         hasPartialGt0 = true;
+        coursePositive = true;
         break;
       }
+    }
+    if (coursePositive && code !== 'CC') {
+      hasNonCCPositiveActivity = true;
     }
 
     const grade = cg ?? av ?? fe;
@@ -2150,6 +2157,8 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   }
 
   const hasPositiveActivity = hasClassGradeGt0 || hasPartialGt0;
+  const lastEnded = endedCourses.length > 0 ? endedCourses[endedCourses.length - 1] : null;
+  const completedLatestEnded = Boolean(lastEnded && courses[lastEnded]?.code === 'CC');
   const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
   const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
@@ -2162,7 +2171,7 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
     status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
   } else if (
     (cutoffDate > SEG_FINAL_CLOSE && countCC < SEG_COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
-    (countCC >= 1 && countIC === 0 && endedCourses.length > 0 && countCC < endedCourses.length)
+    (countCC >= 1 && countIC === 0 && !hasNonCCPositiveActivity && !completedLatestEnded && endedCourses.length > 0 && countCC < endedCourses.length)
   ) {
     status = 'Inconcluso';
   } else if (countCC >= 1 || hasPositiveActivity) {
@@ -2210,7 +2219,55 @@ interface SegHistory {
   updated_at: string;
 }
 
+function segPromoteGradebookCompletion(weekData: SegWeekData): void {
+  const students = weekData.students || {};
+  const numericModulesByCourse: Record<string, string[]> = {};
+  for (const cKey of SEG_COURSE_KEYS) {
+    const cols = new Set<string>();
+    for (const st of Object.values(students)) {
+      const mods = st.courses?.[cKey]?.modules;
+      if (!mods) continue;
+      for (const [mName, mVal] of Object.entries(mods)) {
+        if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal))) {
+          cols.add(mName);
+        }
+      }
+    }
+    numericModulesByCourse[cKey] = Array.from(cols);
+  }
+
+  for (const st of Object.values(students)) {
+    if (!st.courses) continue;
+    for (const cKey of SEG_COURSE_KEYS) {
+      const c = st.courses[cKey];
+      if (!c) continue;
+      const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade)) ? Number(c.class_grade) : null;
+      const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average)) ? Number(c.average) : null;
+      if (cg === null && av !== null) {
+        c.class_grade = Math.round(Math.max(0, Math.min(100, av)) * 10) / 10;
+      }
+      if (c.code === 'CC' || c.code === 'DB') continue;
+      const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam)) ? Number(c.final_exam) : null;
+      const effectiveGrade = c.class_grade ?? av;
+      const passedWithExam = fe !== null && fe >= 70 && effectiveGrade !== null && effectiveGrade >= 70;
+      const reqMods = numericModulesByCourse[cKey] || [];
+      let allModsCompleted = false;
+      if (fe === null && effectiveGrade !== null && effectiveGrade >= 70 && reqMods.length > 0) {
+        allModsCompleted = reqMods.every((mKey) => {
+          const mv = c.modules?.[mKey];
+          return mv !== null && mv !== undefined && Number.isFinite(Number(mv));
+        });
+      }
+      if (c.gradebook_completed || passedWithExam || allModsCompleted) {
+        c.code = 'CC';
+        c.status_raw = 'CURSO COMPLETADO';
+      }
+    }
+  }
+}
+
 function segRecomputeWeekAggregates(weekData: SegWeekData): void {
+  segPromoteGradebookCompletion(weekData);
   const statusCounts: Record<string, number> = {
     Activo: 0,
     'En riesgo / Rezagado': 0,
@@ -2654,6 +2711,9 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
             cEntry.average = avgGrade;
             cEntry.final_exam = finalExam;
             cEntry.modules = cleanModules;
+            if (row.gradebook_completed) {
+              cEntry.gradebook_completed = true;
+            }
           }
         }
 

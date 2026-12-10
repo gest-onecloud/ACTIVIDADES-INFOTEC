@@ -303,6 +303,7 @@
     let evaluatedCount = 0;
     let hasClassGradeGt0 = false;
     let hasPartialGt0 = false;
+    let hasNonCCPositiveActivity = false;
 
     const dueCourses = [];
     const endedCourses = [];
@@ -336,14 +337,19 @@
         ? Math.round(Math.max(0, Math.min(100, Number(c.final_exam))) * 10) / 10
         : null;
 
+      let coursePositive = (cg !== null && cg > 0) || (av !== null && av > 0) || (fe !== null && fe > 0);
       if (cg !== null && cg > 0) hasClassGradeGt0 = true;
       if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
       const modules = c.modules || {};
       for (const mVal of Object.values(modules)) {
         if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
           hasPartialGt0 = true;
+          coursePositive = true;
           break;
         }
+      }
+      if (coursePositive && code !== 'CC') {
+        hasNonCCPositiveActivity = true;
       }
 
       const grade = cg ?? av ?? fe;
@@ -355,6 +361,8 @@
     }
 
     const hasPositiveActivity = hasClassGradeGt0 || hasPartialGt0;
+    const lastEnded = endedCourses.length > 0 ? endedCourses[endedCourses.length - 1] : null;
+    const completedLatestEnded = Boolean(lastEnded && courses[lastEnded]?.code === 'CC');
     const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
     const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
@@ -367,7 +375,7 @@
       status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
     } else if (
       (cutoffDate > PROGRAM_FINAL_CLOSE && countCC < COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
-      (countCC >= 1 && countIC === 0 && endedCourses.length > 0 && countCC < endedCourses.length)
+      (countCC >= 1 && countIC === 0 && !hasNonCCPositiveActivity && !completedLatestEnded && endedCourses.length > 0 && countCC < endedCourses.length)
     ) {
       status = 'Inconcluso';
     } else if (countCC >= 1 || hasPositiveActivity) {
@@ -386,7 +394,70 @@
     };
   }
 
+  function getCourseNumericModulesMapClient(weekData) {
+    const students = weekData?.students || {};
+    const numericModulesByCourse = {};
+    for (const cKey of COURSE_KEYS) {
+      const cols = new Set();
+      for (const st of Object.values(students)) {
+        const mods = st.courses?.[cKey]?.modules;
+        if (!mods) continue;
+        for (const [mName, mVal] of Object.entries(mods)) {
+          if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal))) {
+            cols.add(mName);
+          }
+        }
+      }
+      numericModulesByCourse[cKey] = Array.from(cols);
+    }
+    return numericModulesByCourse;
+  }
+
+  function shouldPromoteCourseToCC(c, reqMods) {
+    if (!c) return { needsBackfill: false, promote: false, backfilledCg: null };
+    const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade)) ? Number(c.class_grade) : null;
+    const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average)) ? Number(c.average) : null;
+    const needsBackfill = cg === null && av !== null;
+    const effectiveCg = needsBackfill ? Math.round(Math.max(0, Math.min(100, av)) * 10) / 10 : cg;
+    if (c.code === 'CC' || c.code === 'DB') {
+      return { needsBackfill, promote: false, backfilledCg: effectiveCg };
+    }
+    const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam)) ? Number(c.final_exam) : null;
+    const effectiveGrade = effectiveCg ?? av;
+    const passedWithExam = fe !== null && fe >= 70 && effectiveGrade !== null && effectiveGrade >= 70;
+    let allModsCompleted = false;
+    if (fe === null && effectiveGrade !== null && effectiveGrade >= 70 && Array.isArray(reqMods) && reqMods.length > 0) {
+      allModsCompleted = reqMods.every((mKey) => {
+        const mv = c.modules?.[mKey];
+        return mv !== null && mv !== undefined && Number.isFinite(Number(mv));
+      });
+    }
+    const promote = Boolean(c.gradebook_completed || passedWithExam || allModsCompleted);
+    return { needsBackfill, promote, backfilledCg: effectiveCg };
+  }
+
+  function promoteGradebookCompletionClient(weekData) {
+    const students = weekData?.students || {};
+    const numericModulesByCourse = getCourseNumericModulesMapClient(weekData);
+    for (const st of Object.values(students)) {
+      if (!st.courses) continue;
+      for (const cKey of COURSE_KEYS) {
+        const c = st.courses[cKey];
+        if (!c) continue;
+        const evalRes = shouldPromoteCourseToCC(c, numericModulesByCourse[cKey] || []);
+        if (evalRes.needsBackfill) {
+          c.class_grade = evalRes.backfilledCg;
+        }
+        if (evalRes.promote) {
+          c.code = 'CC';
+          c.status_raw = 'CURSO COMPLETADO';
+        }
+      }
+    }
+  }
+
   function recomputeWeekAggregatesClient(weekData) {
+    promoteGradebookCompletionClient(weekData);
     const cutoffDate = weekData.cutoff_date || '2026-12-09';
     const statusCounts = {};
     STATUS_LIST.forEach((s) => (statusCounts[s.key] = 0));
@@ -562,6 +633,9 @@
           cEntry.class_grade = cg;
           cEntry.average = av;
           cEntry.final_exam = normalizeGrade(row.final_exam);
+          if (row.gradebook_completed) {
+            cEntry.gradebook_completed = true;
+          }
           cEntry.modules = {};
           for (const [k, v] of Object.entries(row.modules || {})) {
             cEntry.modules[k] = normalizeGrade(v);
@@ -780,16 +854,21 @@
   }
 
   function detectDelimiter(text) {
-    const firstLine = (text.split(/\r?\n/).find((l) => l.trim().length > 0) || '');
+    const sampleLines = text
+      .split(/\r?\n/)
+      .filter((l) => l.trim().length > 0)
+      .slice(0, 6);
     let commas = 0;
     let semis = 0;
-    let inQ = false;
-    for (let i = 0; i < firstLine.length; i++) {
-      const ch = firstLine[i];
-      if (ch === '"') inQ = !inQ;
-      else if (!inQ) {
-        if (ch === ',') commas++;
-        else if (ch === ';') semis++;
+    for (const line of sampleLines) {
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') inQ = !inQ;
+        else if (!inQ) {
+          if (ch === ',') commas++;
+          else if (ch === ';') semis++;
+        }
       }
     }
     return semis > commas ? ';' : ',';
@@ -910,11 +989,96 @@
     const normHeaders = rawHeaders.map(normHeader);
     const meta = inferMetaFromFilename(fileName);
 
-    const findCol = (candidates) => {
-      for (let i = 0; i < normHeaders.length; i++) {
-        const h = normHeaders[i];
+    const sampleRows = matrix.slice(headerIdx + 1, Math.min(matrix.length, headerIdx + 60));
+    const isBooleanFlagVal = (raw) => {
+      const v = stripAccents(String(raw || '')).trim().toLowerCase();
+      return (
+        v === 'yes' ||
+        v === 'no' ||
+        v === 'si' ||
+        v === 'true' ||
+        v === 'false' ||
+        v === 'verificado' ||
+        v === 'no verificado' ||
+        v === 'completado' ||
+        v === 'completed' ||
+        v === 'incomplete' ||
+        v === 'incompleto' ||
+        v === 'passed' ||
+        v === 'failed' ||
+        v === 'aprobado' ||
+        v === 'reprobado'
+      );
+    };
+    const isNumericLikeVal = (raw) => {
+      const v = String(raw || '').trim();
+      return /^\d+(?:[.,]\d+)?\s*%?$/.test(v) || /^\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?$/.test(v);
+    };
+    const booleanOnlyCols = new Set();
+    for (let i = 0; i < normHeaders.length; i++) {
+      let nonEmpty = 0;
+      let boolCnt = 0;
+      let numCnt = 0;
+      for (const sr of sampleRows) {
+        const cell = String(sr[i] || '').trim();
+        if (!cell || cell === '-' || cell === '—' || cell.toLowerCase() === 'n/a' || cell.toLowerCase() === 'na') continue;
+        nonEmpty++;
+        if (isBooleanFlagVal(cell)) boolCnt++;
+        if (isNumericLikeVal(cell)) numCnt++;
+      }
+      if (nonEmpty > 0 && boolCnt === nonEmpty && numCnt === 0) {
+        booleanOnlyCols.add(i);
+      }
+    }
+
+    const isPositiveFlag = (raw) => {
+      const v = stripAccents(String(raw || '')).trim().toLowerCase();
+      return (
+        v === 'yes' ||
+        v === 'si' ||
+        v === 'true' ||
+        v === '1' ||
+        v === 'cc' ||
+        v === 'completed' ||
+        v === 'completado' ||
+        v === 'curso completado' ||
+        v === 'aprobado' ||
+        v === 'passed' ||
+        v === 'finalizado' ||
+        v === 'complete'
+      );
+    };
+
+    const findCol = (candidates, options = {}) => {
+      const exclude = options.exclude || null;
+      const skipBooleanCols = Boolean(options.skipBooleanCols);
+      const exactOnly = Boolean(options.exactOnly);
+      const excludeHeaderTerms = Array.isArray(options.excludeHeaderTerms) ? options.excludeHeaderTerms : null;
+
+      const isEligible = (idx) => {
+        if (exclude && exclude.has(idx)) return false;
+        if (skipBooleanCols && booleanOnlyCols.has(idx)) return false;
+        if (excludeHeaderTerms) {
+          const h = normHeaders[idx];
+          for (const term of excludeHeaderTerms) {
+            if (h.includes(term)) return false;
+          }
+        }
+        return true;
+      };
+
+      for (const cand of candidates) {
+        for (let i = 0; i < normHeaders.length; i++) {
+          if (!isEligible(i)) continue;
+          if (normHeaders[i] === cand) return i;
+        }
+      }
+      if (!exactOnly) {
         for (const cand of candidates) {
-          if (h === cand || h.includes(cand)) return i;
+          for (let i = 0; i < normHeaders.length; i++) {
+            if (!isEligible(i)) continue;
+            if (normHeaders[i].includes(cand)) return i;
+          }
         }
       }
       return -1;
@@ -925,31 +1089,76 @@
       throw new Error(`No se encontró columna de correo electrónico en "${fileName}".`);
     }
 
-    let detectedType = meta.type;
-    const statusColIdx = findCol(['estado', 'estatus', 'status']);
-    const classGradeIdx = findCol(['class grade %', 'class grade', 'calificacion final del curso', 'calificacion del curso']);
-    const avgIdx = findCol(['evaluacion (average)', 'evaluacion', 'average', 'promedio']);
+    const picked = new Set([emailIdx]);
+    const statusColIdx = findCol(['estado', 'estatus', 'status'], { exclude: picked });
+    if (statusColIdx !== -1) picked.add(statusColIdx);
 
+    const classGradeIdx = findCol(
+      [
+        'class grade %',
+        'class grade (%)',
+        'class grade',
+        'calificacion final del curso',
+        'calificacion del curso',
+        'calificacion total',
+        'nota final',
+        'porcentaje final',
+        'grade %',
+      ],
+      { exclude: picked, skipBooleanCols: true }
+    );
+    if (classGradeIdx !== -1) picked.add(classGradeIdx);
+
+    let avgIdx = findCol(
+      ['evaluacion (average)', 'evaluation (average)', 'evaluacion promedio', 'evaluation average', 'average', 'promedio'],
+      { exclude: picked, skipBooleanCols: true }
+    );
+    if (avgIdx === -1) {
+      avgIdx = findCol(['evaluacion', 'evaluation'], { exclude: picked, skipBooleanCols: true, exactOnly: true });
+    }
+    if (avgIdx !== -1) picked.add(avgIdx);
+
+    let detectedType = meta.type;
     if (!detectedType) {
       if (classGradeIdx !== -1 || avgIdx !== -1) detectedType = 'GRADEBOOK';
       else if (statusColIdx !== -1) detectedType = 'ESTATUS';
       else detectedType = 'ESTATUS';
     }
 
-    const nameIdx = findCol(['aprendiz', 'nombre completo', 'alumno', 'student', 'learner', 'full name']);
-    const firstNameIdx = findCol(['nombre', 'first name', 'firstname']);
-    const lastNameIdx = findCol(['apellido', 'apellidos', 'last name', 'lastname', 'surname']);
-    const idIdx = findCol(['id de academy', 'id academy', 'academy id', 'sis id', 'student id', 'id']);
-    const verifiedIdx = findCol(['verificado', 'verified', 'cuenta verificada']);
-    const invDateIdx = findCol(['fecha de invitacion', 'invitation date']);
-    const enrDateIdx = findCol(['fecha de inscripcion', 'enrollment date']);
-    const finalExamIdx = findCol(['examen final', 'final exam', 'final assessment', 'curso examen final']);
+    const nameIdx = findCol(['aprendiz', 'nombre completo', 'alumno', 'student', 'learner', 'full name'], { exclude: picked });
+    if (nameIdx !== -1) picked.add(nameIdx);
+    const firstNameIdx = findCol(['nombre', 'first name', 'firstname'], { exclude: picked });
+    if (firstNameIdx !== -1) picked.add(firstNameIdx);
+    const lastNameIdx = findCol(['apellido', 'apellidos', 'last name', 'lastname', 'surname'], { exclude: picked });
+    if (lastNameIdx !== -1) picked.add(lastNameIdx);
+    const idIdx = findCol(['id de academy', 'id academy', 'academy id', 'sis id', 'student id', 'id'], { exclude: picked });
+    if (idIdx !== -1) picked.add(idIdx);
+    const verifiedIdx = findCol(['verificado', 'verified', 'cuenta verificada'], { exclude: picked });
+    if (verifiedIdx !== -1) picked.add(verifiedIdx);
+    const invDateIdx = findCol(['fecha de invitacion', 'invitation date'], { exclude: picked });
+    if (invDateIdx !== -1) picked.add(invDateIdx);
+    const enrDateIdx = findCol(['fecha de inscripcion', 'enrollment date'], { exclude: picked });
+    if (enrDateIdx !== -1) picked.add(enrDateIdx);
+
+    const finalExamIdx = findCol(
+      ['examen final del curso', 'curso examen final', 'course final exam', 'examen final', 'final exam', 'final assessment', 'evaluacion final'],
+      { exclude: picked, skipBooleanCols: true }
+    );
+    if (finalExamIdx !== -1) picked.add(finalExamIdx);
+
+    const completedColIdx = findCol(
+      ['curso completado', 'course completed', 'course completion', 'completado', 'completed', 'curso aprobado', 'aprobado', 'finalizado'],
+      {
+        exclude: picked,
+        excludeHeaderTerms: ['encuesta', 'survey', 'feedback', 'examen', 'exam', 'quiz', 'modulo', 'module', 'verif'],
+      }
+    );
+    if (completedColIdx !== -1) picked.add(completedColIdx);
 
     const moduleCols = [];
     if (detectedType === 'GRADEBOOK') {
-      const reserved = new Set([emailIdx, nameIdx, firstNameIdx, lastNameIdx, idIdx, verifiedIdx, classGradeIdx, avgIdx, finalExamIdx, statusColIdx, invDateIdx, enrDateIdx]);
       for (let i = 0; i < rawHeaders.length; i++) {
-        if (reserved.has(i)) continue;
+        if (picked.has(i) || booleanOnlyCols.has(i)) continue;
         const nh = normHeaders[i];
         if (!nh || nh === 'rol' || nh === 'role' || nh === 'grupo' || nh === 'group' || nh === 'seccion' || nh === 'section') continue;
         moduleCols.push({ idx: i, label: rawHeaders[i] });
@@ -994,15 +1203,19 @@
         for (const mc of moduleCols) {
           modulesObj[mc.label] = normalizeGrade(cols[mc.idx]);
         }
+        const verified = verifiedIdx !== -1 ? normalizeVerified(cols[verifiedIdx] || '') : '';
+        const gbCompleted = completedColIdx !== -1 && isPositiveFlag(cols[completedColIdx] || '');
         parsedRows.push({
           email,
           name: fullName,
           first_name: firstName,
           last_name: lastName,
           academy_id: academyId,
+          verified,
           class_grade: classGradeIdx !== -1 ? normalizeGrade(cols[classGradeIdx]) : null,
           average: avgIdx !== -1 ? normalizeGrade(cols[avgIdx]) : null,
           final_exam: finalExamIdx !== -1 ? normalizeGrade(cols[finalExamIdx]) : null,
+          gradebook_completed: gbCompleted,
           modules: modulesObj,
         });
       }
@@ -1399,13 +1612,34 @@
     let withClassGradeGt0 = 0;
     let withPartialGt0 = 0;
 
+    const numericModulesByCourse = getCourseNumericModulesMapClient(weekObj);
+    let pendingPromotions = 0;
+    let missingBackfill = 0;
+
     const courseStats = {};
     for (const ck of COURSE_KEYS) {
       courseStats[ck] = { CC: 0, IC: 0, IV: 0, DB: 0, evalCnt: 0, evalSum: 0, globalCnt: 0, globalSum: 0, evalAvg: null, globalAvg: null };
     }
 
     for (const st of studentsList) {
-      const m = classifyStudentWeekClient(st, cutoffDate);
+      const evalCourses = {};
+      for (const ck of COURSE_KEYS) {
+        const origC = st.courses?.[ck];
+        if (!origC) continue;
+        const evalRes = shouldPromoteCourseToCC(origC, numericModulesByCourse[ck] || []);
+        if (evalRes.needsBackfill) missingBackfill++;
+        if (evalRes.promote) pendingPromotions++;
+        evalCourses[ck] =
+          evalRes.needsBackfill || evalRes.promote
+            ? Object.assign({}, origC, {
+                class_grade: evalRes.needsBackfill ? evalRes.backfilledCg : origC.class_grade,
+                code: evalRes.promote ? 'CC' : origC.code,
+                status_raw: evalRes.promote ? 'CURSO COMPLETADO' : origC.status_raw,
+              })
+            : origC;
+      }
+
+      const m = classifyStudentWeekClient(Object.assign({}, st, { courses: evalCourses }), cutoffDate);
       statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
       if (m.has_cc) withCC++;
       if (m.has_class_grade_gt0) withClassGradeGt0++;
@@ -1421,7 +1655,7 @@
       }
 
       for (const ck of COURSE_KEYS) {
-        const c = st.courses?.[ck];
+        const c = evalCourses[ck];
         if (!c) continue;
         const code = c.code || '-';
         if (code === 'CC' || code === 'IC' || code === 'IV' || code === 'DB') {
@@ -1452,10 +1686,13 @@
     const savedHasLegacy = Number(savedCounts['En riesgo / Rezagado'] || 0) > 0;
     const needsRecalc =
       total > 0 &&
-      (savedHasLegacy ||
+      (pendingPromotions > 0 ||
+        missingBackfill > 0 ||
+        savedHasLegacy ||
         savedSummary.activos_en_tiempo === undefined ||
         Number(savedSummary.activos ?? -1) !== statusCounts.Activo ||
-        Number(savedSummary.inactivos ?? -1) !== statusCounts.Inactivo);
+        Number(savedSummary.inactivos ?? -1) !== statusCounts.Inactivo ||
+        Number(savedSummary.inconclusos ?? -1) !== statusCounts.Inconcluso);
 
     return {
       total,
@@ -1478,6 +1715,8 @@
       courseStats,
       savedSummary,
       savedCounts,
+      pendingPromotions,
+      missingBackfill,
       needsRecalc,
     };
   }
@@ -1498,21 +1737,6 @@
     const total = audit.total;
     const cutoffDate = audit.cutoffDate;
     const savedWeeks = getSavedWeekNumbers();
-
-    const recalcBannerHtml = audit.needsRecalc
-      ? `
-        <div class="seg-recalc-banner">
-          <div>
-            <strong>Nota de actualización de reglas:</strong> Este corte guardado aún conserva la clasificación previa en disco
-            (<code>Activos: ${Number(audit.savedSummary.activos || 0)}</code>, <code>En riesgo: ${Number(audit.savedCounts['En riesgo / Rezagado'] || 0)}</code>, <code>Inactivos: ${Number(audit.savedSummary.inactivos || 0)}</code>).
-            El tablero ya muestra los datos reales unificados (<strong>Activos: ${audit.activosTotal}</strong> · <strong>Inactivos: ${audit.inactivos}</strong>).
-          </div>
-          <button type="button" id="btn-banner-recalc" class="seg-btn seg-btn-primary" style="height:32px;font-size:0.78rem;">
-            ♻️ Recalcular cortes guardados
-          </button>
-        </div>
-      `
-      : '';
 
     const kpisHtml = `
       <div class="seg-kpis">
@@ -1652,7 +1876,6 @@
       .join('');
 
     container.innerHTML = `
-      ${recalcBannerHtml}
       ${kpisHtml}
       <div class="seg-exec-grid">
         <section class="seg-panel">
@@ -1723,10 +1946,6 @@
     const auditBtn = $('btn-audit-activos');
     if (auditBtn) {
       auditBtn.addEventListener('click', () => openAuditModal(weekObj, audit));
-    }
-    const bannerRecalcBtn = $('btn-banner-recalc');
-    if (bannerRecalcBtn) {
-      bannerRecalcBtn.addEventListener('click', openRecalcConfirmModal);
     }
   }
 
@@ -3619,6 +3838,52 @@
       workspace.classList.toggle('seg-projector-on', state.activeTab === 'ranking' && Boolean(state.ranking.projector));
     }
     const body = $('seg-view-body');
+    let topBanner = $('seg-recalc-top-banner');
+    if (!topBanner && body && body.parentNode) {
+      topBanner = document.createElement('div');
+      topBanner.id = 'seg-recalc-top-banner';
+      topBanner.style.marginBottom = '10px';
+      topBanner.hidden = true;
+      body.parentNode.insertBefore(topBanner, body);
+    }
+    if (topBanner) {
+      const savedNums = getSavedWeekNumbers();
+      const pendingWeeks = [];
+      let totalPendingPromos = 0;
+      for (const wNum of savedNums) {
+        const wk = state.history.weeks[String(wNum)];
+        if (!wk) continue;
+        const a = computeWeekAuditData(wk);
+        if (a.needsRecalc) {
+          pendingWeeks.push(`Sem ${wNum}`);
+          totalPendingPromos += Number(a.pendingPromotions || 0);
+        }
+      }
+      if (pendingWeeks.length > 0) {
+        topBanner.hidden = false;
+        const promoHint =
+          totalPendingPromos > 0
+            ? ` Se detectaron <strong>${totalPendingPromos}</strong> curso(s) aprobados en Gradebook listos para marcarse como <code>CC</code> y reflejar su semana de término.`
+            : '';
+        topBanner.innerHTML = `
+          <div class="seg-recalc-banner">
+            <div>
+              <strong>Actualización pendiente en cortes guardados (${ND.esc(pendingWeeks.join(', '))}):</strong>
+              Existen registros guardados antes de la última regla de integridad (aprobación automática desde Gradebook y clasificación de Activos).${promoHint}
+            </div>
+            <button type="button" id="btn-top-banner-recalc" class="seg-btn seg-btn-primary" style="height:32px;font-size:0.78rem;">
+              ♻️ Recalcular cortes guardados
+            </button>
+          </div>
+        `;
+        const topBtn = $('btn-top-banner-recalc');
+        if (topBtn) topBtn.addEventListener('click', openRecalcConfirmModal);
+      } else {
+        topBanner.hidden = true;
+        topBanner.innerHTML = '';
+      }
+    }
+
     document.querySelectorAll('.seg-tab').forEach((tab) => {
       const isActive = tab.getAttribute('data-seg-tab') === state.activeTab;
       tab.classList.toggle('active', isActive);

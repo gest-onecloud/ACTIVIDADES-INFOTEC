@@ -289,6 +289,7 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
     $evaluatedCount = 0;
     $hasClassGradeGt0 = false;
     $hasPartialGt0 = false;
+    $hasNonCCPositiveActivity = false;
 
     $dueCourses = [];
     $endedCourses = [];
@@ -327,6 +328,7 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
             ? round(max(0.0, min(100.0, (float)$c['final_exam'])), 1)
             : null;
 
+        $coursePositive = ($cg !== null && $cg > 0.0) || ($av !== null && $av > 0.0) || ($fe !== null && $fe > 0.0);
         if ($cg !== null && $cg > 0.0) {
             $hasClassGradeGt0 = true;
         }
@@ -338,9 +340,13 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
             foreach ($modules as $mVal) {
                 if ($mVal !== null && is_numeric($mVal) && (float)$mVal > 0.0) {
                     $hasPartialGt0 = true;
+                    $coursePositive = true;
                     break;
                 }
             }
+        }
+        if ($coursePositive && $code !== 'CC') {
+            $hasNonCCPositiveActivity = true;
         }
 
         $grade = $cg ?? ($av ?? $fe);
@@ -355,6 +361,8 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
     }
 
     $hasPositiveActivity = $hasClassGradeGt0 || $hasPartialGt0;
+    $lastEnded = !empty($endedCourses) ? $endedCourses[count($endedCourses) - 1] : null;
+    $completedLatestEnded = $lastEnded !== null && (($courses[$lastEnded]['code'] ?? '-') === 'CC');
     $avgGrade = $evaluatedCount > 0 ? round($gradeSum / $evaluatedCount, 1) : 0.0;
 
     if ($avgGrade >= 70.0) {
@@ -378,7 +386,7 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
         }
     } elseif (
         ($cutoffDate > PROGRAM_FINAL_CLOSE && $countCC < count(COURSE_KEYS) && ($countCC > 0 || $countIC > 0))
-        || ($countCC >= 1 && $countIC === 0 && count($endedCourses) > 0 && $countCC < count($endedCourses))
+        || ($countCC >= 1 && $countIC === 0 && !$hasNonCCPositiveActivity && !$completedLatestEnded && count($endedCourses) > 0 && $countCC < count($endedCourses))
     ) {
         $status = 'Inconcluso';
     } elseif ($countCC >= 1 || $hasPositiveActivity) {
@@ -400,7 +408,71 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
     ];
 }
 
+function promote_gradebook_completion(array &$weekData): void {
+    if (empty($weekData['students']) || !is_array($weekData['students'])) {
+        return;
+    }
+    $numericModulesByCourse = [];
+    foreach (COURSE_KEYS as $cKey) {
+        $numericCols = [];
+        foreach ($weekData['students'] as $st) {
+            $mods = $st['courses'][$cKey]['modules'] ?? null;
+            if (!is_array($mods)) continue;
+            foreach ($mods as $mName => $mVal) {
+                if ($mVal !== null && is_numeric($mVal)) {
+                    $numericCols[(string)$mName] = true;
+                }
+            }
+        }
+        $numericModulesByCourse[$cKey] = array_keys($numericCols);
+    }
+
+    foreach ($weekData['students'] as &$st) {
+        if (!isset($st['courses']) || !is_array($st['courses'])) continue;
+        foreach (COURSE_KEYS as $cKey) {
+            if (!isset($st['courses'][$cKey]) || !is_array($st['courses'][$cKey])) continue;
+            $c = &$st['courses'][$cKey];
+            $code = (string)($c['code'] ?? '-');
+            $cg = isset($c['class_grade']) && is_numeric($c['class_grade']) ? (float)$c['class_grade'] : null;
+            $av = isset($c['average']) && is_numeric($c['average']) ? (float)$c['average'] : null;
+            if ($cg === null && $av !== null) {
+                $cg = $av;
+                $c['class_grade'] = round(max(0.0, min(100.0, $av)), 1);
+            }
+            if ($code === 'CC' || $code === 'DB') {
+                unset($c);
+                continue;
+            }
+            $fe = isset($c['final_exam']) && is_numeric($c['final_exam']) ? (float)$c['final_exam'] : null;
+            $gbCompleted = !empty($c['gradebook_completed']);
+            $effectiveGrade = $cg ?? $av;
+            $passedWithExam = ($fe !== null && $fe >= 70.0 && $effectiveGrade !== null && $effectiveGrade >= 70.0);
+
+            $allModsCompleted = false;
+            $reqMods = $numericModulesByCourse[$cKey] ?? [];
+            if ($fe === null && $effectiveGrade !== null && $effectiveGrade >= 70.0 && count($reqMods) > 0) {
+                $allModsCompleted = true;
+                $modsMap = is_array($c['modules'] ?? null) ? $c['modules'] : [];
+                foreach ($reqMods as $mKey) {
+                    if (!isset($modsMap[$mKey]) || !is_numeric($modsMap[$mKey])) {
+                        $allModsCompleted = false;
+                        break;
+                    }
+                }
+            }
+
+            if ($gbCompleted || $passedWithExam || $allModsCompleted) {
+                $c['code'] = 'CC';
+                $c['status_raw'] = 'CURSO COMPLETADO';
+            }
+            unset($c);
+        }
+    }
+    unset($st);
+}
+
 function recompute_week_aggregates(array &$weekData): void {
+    promote_gradebook_completion($weekData);
     $statusCounts = [
         'Activo' => 0,
         'En riesgo / Rezagado' => 0,
@@ -878,6 +950,9 @@ if ($action === 'save_week') {
                     $cEntry['average'] = $avgGrade;
                     $cEntry['final_exam'] = $finalExam;
                     $cEntry['modules'] = $cleanModules;
+                    if (!empty($row['gradebook_completed'])) {
+                        $cEntry['gradebook_completed'] = true;
+                    }
                 }
                 unset($cEntry);
             }
