@@ -1518,6 +1518,8 @@
           )
         : null;
 
+      const globalStats = computeGlobalProgramStats({ courses: evalCourses });
+
       list.push({
         email,
         name: st?.name || r.name || email,
@@ -1527,6 +1529,11 @@
         alert: liveMetrics ? liveMetrics.alert : 'Crítico',
         evaluated_count: liveMetrics ? liveMetrics.evaluated_count : 0,
         avg_grade: liveMetrics ? liveMetrics.avg_grade : 0,
+        global_sum_7: globalStats.sumaTotal,
+        global_avg_7: globalStats.promGlobal7,
+        concluidos_count: globalStats.concluidosCount,
+        started_count: globalStats.startedCount,
+        c7_concluded: globalStats.c7Concluded,
         courses: evalCourses,
         completion_weeks: compWeeks,
       });
@@ -2855,7 +2862,10 @@
             <td><span class="st-cell ${stMeta.cls}">${ND.esc(st.status_operativo)}</span></td>
             <td><span class="st-cell ${alCls}">${ND.esc(st.alert)}</span></td>
             <td class="tabular-nums" style="text-align:center;">${st.evaluated_count}</td>
-            <td class="tabular-nums ${getTrafficClass(st.avg_grade)}" style="text-align:center;">${Number(st.avg_grade || 0).toFixed(1)}%</td>
+            <td class="tabular-nums ${getTrafficClass(st.avg_grade)}" style="text-align:center;" title="${ND.esc(`Prom. Cursados: ${Number(st.avg_grade || 0).toFixed(1)}% · Prom. Global (7): ${Number(st.global_avg_7 || 0).toFixed(1)}% (${formatPts(st.global_sum_7 || 0)} / 700 pts)`)}">
+              <div>${Number(st.avg_grade || 0).toFixed(1)}%</div>
+              <div class="seg-maestro-sub">Global (7): ${Number(st.global_avg_7 || 0).toFixed(1)}%</div>
+            </td>
             ${courseGradeCells}
             <td><div class="seg-week-strip">${weekChips}</div></td>
             ${compCells}
@@ -3575,10 +3585,51 @@
     return getEffectiveCourseGrade(st.courses?.[ck]);
   }
 
-  function isCourseApproved(st, ck) {
+  function isCourseConcluded(st, ck) {
+    const code = st.courses?.[ck]?.code || '-';
+    if (code === 'CC') return true;
     const g = getCourseNumericGrade(st, ck);
-    if (g !== null) return g >= 70;
-    return st.courses?.[ck]?.code === 'CC';
+    return g !== null && g >= 70;
+  }
+
+  function isCourseApproved(st, ck) {
+    return isCourseConcluded(st, ck);
+  }
+
+  function formatPts(val) {
+    const rounded = Math.round(Number(val || 0) * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  }
+
+  function computeGlobalProgramStats(st) {
+    let rawSum = 0;
+    let concluidosCount = 0;
+    let startedCount = 0;
+    for (const ck of COURSE_KEYS) {
+      const g = getCourseNumericGrade(st, ck);
+      const val = g !== null && Number.isFinite(Number(g)) ? Number(g) : 0;
+      rawSum += val;
+      if (isCourseConcluded(st, ck)) concluidosCount++;
+      if (g !== null && g > 0) startedCount++;
+    }
+    const c7Grade = getCourseNumericGrade(st, 'C7');
+    const c7Code = st.courses?.C7?.code || '-';
+    const c7Concluded = c7Code === 'CC' || (c7Grade !== null && c7Grade >= 70);
+    const c7Started = c7Grade !== null && c7Grade > 0;
+    const c7Tier = c7Concluded ? 2 : c7Started ? 1 : 0;
+    const sumaTotal = Math.round(rawSum * 10) / 10;
+    const promGlobal7 = Math.round((rawSum / COURSE_KEYS.length) * 10) / 10;
+    return {
+      concluidosCount,
+      startedCount,
+      sumaTotal,
+      promGlobal7,
+      c7Grade,
+      c7Code,
+      c7Concluded,
+      c7Started,
+      c7Tier,
+    };
   }
 
   function computeRankingData(weekObj) {
@@ -3594,16 +3645,22 @@
     });
 
     const enriched = eligible.map((st) => {
-      let approvedCount = 0;
-      for (const ck of COURSE_KEYS) {
-        if (isCourseApproved(st, ck)) approvedCount++;
-      }
-      const avgRounded = Math.round(Number(st.avg_grade || 0) * 10) / 10;
+      const gs = computeGlobalProgramStats(st);
+      const promCursados = Math.round(Number(st.avg_grade || 0) * 10) / 10;
       const courseGrade = scope !== 'general' ? getCourseNumericGrade(st, scope) : null;
       const courseCode = scope !== 'general' ? (st.courses?.[scope]?.code || '-') : '-';
       return Object.assign({}, st, {
-        approvedCount,
-        avgRounded,
+        concluidosCount: gs.concluidosCount,
+        approvedCount: gs.concluidosCount,
+        startedCount: gs.startedCount,
+        sumaTotal: gs.sumaTotal,
+        promGlobal7: gs.promGlobal7,
+        promCursados,
+        avgRounded: gs.promGlobal7,
+        c7Grade: gs.c7Grade,
+        c7Concluded: gs.c7Concluded,
+        c7Started: gs.c7Started,
+        c7Tier: gs.c7Tier,
         courseGrade,
         courseCode,
       });
@@ -3612,10 +3669,11 @@
     const codeOrder = { CC: 0, IC: 1, IV: 2, DB: 3, '-': 4 };
     enriched.sort((a, b) => {
       if (scope === 'general') {
-        if (b.approvedCount !== a.approvedCount) return b.approvedCount - a.approvedCount;
-        if ((b.evaluated_count || 0) !== (a.evaluated_count || 0)) return (b.evaluated_count || 0) - (a.evaluated_count || 0);
-        const avgDiff = Math.round(b.avgRounded * 10) - Math.round(a.avgRounded * 10);
-        if (avgDiff !== 0) return avgDiff;
+        if (b.concluidosCount !== a.concluidosCount) return b.concluidosCount - a.concluidosCount;
+        const sumDiff = Math.round(b.sumaTotal * 10) - Math.round(a.sumaTotal * 10);
+        if (sumDiff !== 0) return sumDiff;
+        if (b.c7Tier !== a.c7Tier) return b.c7Tier - a.c7Tier;
+        if (b.startedCount !== a.startedCount) return b.startedCount - a.startedCount;
         return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
       }
       const aHas = a.courseGrade !== null;
@@ -3629,17 +3687,21 @@
         const cb = codeOrder[b.courseCode] ?? 4;
         if (ca !== cb) return ca - cb;
       }
-      const avgDiff = Math.round(b.avgRounded * 10) - Math.round(a.avgRounded * 10);
-      if (avgDiff !== 0) return avgDiff;
+      const sumDiff = Math.round(b.sumaTotal * 10) - Math.round(a.sumaTotal * 10);
+      if (sumDiff !== 0) return sumDiff;
+      if (b.concluidosCount !== a.concluidosCount) return b.concluidosCount - a.concluidosCount;
       return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
     });
 
     const tieCounts = {};
     for (const row of enriched) {
       if (scope === 'general') {
-        row._tieKey = `${row.approvedCount}|${row.evaluated_count || 0}|${Math.round(row.avgRounded * 10)}`;
+        row._tieKey = `${row.concluidosCount}|${Math.round(row.sumaTotal * 10)}|${row.c7Tier}|${row.startedCount}`;
       } else {
-        row._tieKey = row.courseGrade !== null ? `${Math.round(row.courseGrade * 10)}|${Math.round(row.avgRounded * 10)}` : null;
+        row._tieKey =
+          row.courseGrade !== null
+            ? `${Math.round(row.courseGrade * 10)}|${Math.round(row.sumaTotal * 10)}|${row.concluidosCount}`
+            : null;
       }
       if (row._tieKey) tieCounts[row._tieKey] = (tieCounts[row._tieKey] || 0) + 1;
     }
@@ -3667,6 +3729,16 @@
     return { allCount: all.length, eligibleCount: eligible.length, ranked: enriched, filtered };
   }
 
+  function renderC7BadgeHtml(row) {
+    if (row.c7Concluded) {
+      return '<span class="seg-c7-badge" title="Examen Final C7 concluido / aprobado">🎓 C7</span>';
+    }
+    if (row.c7Started && row.c7Grade !== null) {
+      return `<span class="seg-c7-badge is-partial" title="Examen Final C7 iniciado (${row.c7Grade.toFixed(1)}%)">C7: ${row.c7Grade.toFixed(0)}%</span>`;
+    }
+    return '';
+  }
+
   function renderRankingPodiumHtml(ranked, scope) {
     if (!ranked || ranked.length === 0) {
       return '';
@@ -3680,15 +3752,18 @@
       .map(({ slotPos, row, cls, medal }) => {
         const mainScore =
           scope === 'general'
-            ? `${row.avgRounded.toFixed(1)}%`
+            ? `${row.promGlobal7.toFixed(1)}%`
             : row.courseGrade !== null
             ? `${row.courseGrade.toFixed(1)}%`
             : row.courseCode || '—';
 
+        const c7Badge = renderC7BadgeHtml(row);
+        const ptsText = `${formatPts(row.sumaTotal)} / 700 pts`;
+
         const subLines =
           scope === 'general'
-            ? `<div><strong>${row.approvedCount}/7</strong> aprob. (&ge;70%)</div><div><strong>${row.evaluated_count || 0}/7</strong> eval.</div>`
-            : `<div>Prom. Gral: <strong>${row.avgRounded.toFixed(1)}%</strong></div><div><strong>${row.evaluated_count || 0}/7</strong> eval. · ${row.approvedCount}/7 aprob.</div>`;
+            ? `<div>Concluidos: <strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div><div><strong>${ND.esc(ptsText)}</strong> · Inic: ${row.startedCount}/7</div>`
+            : `<div>Prom. Global: <strong>${row.promGlobal7.toFixed(1)}%</strong> (${ND.esc(ptsText)})</div><div>Concluidos: <strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div>`;
 
         const miniCourses = COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
@@ -3701,6 +3776,7 @@
 
         const tieHtml = row.isTie ? `<span class="seg-pod-tie">Empate · #${row.rank}</span>` : `<span class="tabular-nums" style="font-size:0.74rem;font-weight:700;color:#64748B;">#${row.rank}</span>`;
         const displayMedal = row.rank <= 3 && row.rank !== slotPos ? (row.rank === 1 ? '🥇 #1 Empate' : row.rank === 2 ? '🥈 #2 Empate' : '🥉 #3 Empate') : medal;
+        const scoreCaption = scope === 'general' ? '<div style="font-size:0.68rem;font-weight:700;color:#64748B;margin-top:3px;">Prom. Global</div>' : '';
 
         return `
           <article class="seg-podium-card ${cls}">
@@ -3714,7 +3790,10 @@
             </div>
             <div>
               <div class="seg-pod-metrics">
-                <div class="seg-pod-score tabular-nums">${ND.esc(mainScore)}</div>
+                <div>
+                  <div class="seg-pod-score tabular-nums">${ND.esc(mainScore)}</div>
+                  ${scoreCaption}
+                </div>
                 <div class="seg-pod-submetrics tabular-nums">${subLines}</div>
               </div>
               <div class="seg-pod-courses" style="margin-top:10px;">
@@ -3736,12 +3815,13 @@
               .map((r) => {
                 const sc =
                   scope === 'general'
-                    ? `${r.avgRounded.toFixed(1)}%`
+                    ? `${r.promGlobal7.toFixed(1)}% · ${r.concluidosCount}/7 · ${formatPts(r.sumaTotal)}/700 pts`
                     : r.courseGrade !== null
                     ? `${r.courseGrade.toFixed(1)}%`
                     : r.courseCode || '—';
                 const icon = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
-                return `<span class="seg-pod-tie-pill">${icon} #${r.rank} <strong>${ND.esc(r.name)}</strong> <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
+                const c7Pill = r.c7Concluded ? ' <span class="seg-c7-badge">🎓 C7</span>' : '';
+                return `<span class="seg-pod-tie-pill">${icon} #${r.rank} <strong>${ND.esc(r.name)}</strong>${c7Pill} <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
               })
               .join('')}
           </div>
@@ -3787,8 +3867,10 @@
         const stMeta = getStatusMeta(row.status_operativo);
         const medal = row.rank === 1 ? '🥇 ' : row.rank === 2 ? '🥈 ' : row.rank === 3 ? '🥉 ' : '';
         const tieTag = row.isTie ? '<div style="margin-top:2px;"><span class="seg-pod-tie">Empate</span></div>' : '';
-        const fillCls = row.avgRounded >= 70 ? 'is-green' : row.avgRounded > 0 ? 'is-amber' : 'is-red';
-        const pctW = Math.max(0, Math.min(100, row.avgRounded));
+        const fillCls = row.promGlobal7 >= 70 ? 'is-green' : row.promGlobal7 > 0 ? 'is-amber' : 'is-red';
+        const pctW = Math.max(0, Math.min(100, row.promGlobal7));
+        const c7Badge = renderC7BadgeHtml(row);
+        const ptsText = `${formatPts(row.sumaTotal)} / 700 pts`;
 
         const courseCells = COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
@@ -3805,12 +3887,16 @@
             <td class="seg-rk-sticky-name" title="${ND.esc(row.name)}"><strong>${ND.esc(row.name)}</strong></td>
             <td class="seg-rk-email-wrap" title="${ND.esc(row.email)}">${ND.esc(row.email)}</td>
             <td><span class="st-cell ${stMeta.cls}">${ND.esc(row.status_operativo)}</span></td>
-            <td class="tabular-nums" style="text-align:center;"><strong>${row.evaluated_count || 0}/7</strong> <span style="color:#64748B;font-size:0.72rem;">(${row.approvedCount} aprob.)</span></td>
-            <td class="tabular-nums ${getTrafficClass(row.avgRounded)}">
+            <td class="tabular-nums" style="text-align:center;">
+              <div><strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div>
+              <div class="seg-rk-pts-sub">${row.startedCount}/7 inic. (${row.evaluated_count || 0} eval.)</div>
+            </td>
+            <td class="tabular-nums ${getTrafficClass(row.promGlobal7)}">
               <div class="seg-rk-prog-wrap">
                 <div class="seg-rk-prog-track"><div class="seg-rk-prog-fill ${fillCls}" style="width:${pctW.toFixed(1)}%;"></div></div>
-                <strong>${row.avgRounded.toFixed(1)}%</strong>
+                <strong>${row.promGlobal7.toFixed(1)}%</strong>
               </div>
+              <div class="seg-rk-pts-sub"><strong>${ND.esc(ptsText)}</strong> · Cursados: ${row.promCursados.toFixed(1)}%</div>
             </td>
             ${courseCells}
           </tr>
@@ -3824,8 +3910,8 @@
 
     const scopeDesc =
       scope === 'general'
-        ? 'Ordenado por cursos aprobados (>=70%), cursos evaluados y Promedio General %'
-        : `Ordenado por calificación numérica en ${COURSE_INFO[scope].short} y desempate por Promedio General %`;
+        ? 'Ordenado por: 1) Cursos concluidos (/7), 2) Prom. Global sobre 7 (pts / 700), 3) Examen Final C7, 4) Cursos iniciados'
+        : `Ordenado por calificación numérica en ${COURSE_INFO[scope].short} y desempate por Prom. Global sobre 7 (pts / 700)`;
 
     container.innerHTML = `
       <div class="seg-filter-bar">
@@ -3872,8 +3958,8 @@
                 <th class="seg-rk-sticky-name">Nombre Completo</th>
                 <th class="seg-rk-email-wrap">Correo Electrónico</th>
                 <th>Estatus Operativo</th>
-                <th style="text-align:center;">Eval.</th>
-                <th>Prom. Gral %</th>
+                <th style="text-align:center;">Concluidos / Eval.</th>
+                <th>Prom. Global (7)</th>
                 ${courseHeadersHtml}
               </tr>
             </thead>
@@ -4358,7 +4444,9 @@
         'Estatus Operativo',
         'Alerta Automatica',
         'Cursos Evaluados',
-        'Promedio General %',
+        'Promedio Cursados %',
+        'Promedio Global (7) %',
+        'Puntaje Total (/700)',
         'C1 %',
         'C2 %',
         'C3 %',
@@ -4384,6 +4472,8 @@
         st.alert,
         st.evaluated_count,
         Number(st.avg_grade || 0).toFixed(1),
+        Number(st.global_avg_7 || 0).toFixed(1),
+        formatPts(st.global_sum_7 || 0),
         ...COURSE_KEYS.map((ck) => {
           const c = st.courses?.[ck];
           const g = getEffectiveCourseGrade(c);
@@ -4469,9 +4559,13 @@
         'Nombre Completo',
         'Correo Electronico',
         'Estatus Operativo',
+        'Cursos Concluidos (/7)',
+        'C7 Concluido',
+        'Cursos Iniciados (/7)',
         'Cursos Evaluados',
-        'Cursos Aprobados (>=70%)',
-        'Promedio General %',
+        'Puntaje Total (/700)',
+        'Prom. Global (7) %',
+        'Prom. Cursados %',
         'C1 %',
         'C2 %',
         'C3 %',
@@ -4486,9 +4580,13 @@
         row.name,
         row.email,
         row.status_operativo,
+        row.concluidosCount,
+        row.c7Concluded ? 'SI' : 'NO',
+        row.startedCount,
         row.evaluated_count || 0,
-        row.approvedCount,
-        row.avgRounded.toFixed(1),
+        formatPts(row.sumaTotal),
+        row.promGlobal7.toFixed(1),
+        row.promCursados.toFixed(1),
         ...COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
           return g !== null ? g.toFixed(1) : row.courses?.[ck]?.code || '';
