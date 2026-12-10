@@ -1,8 +1,9 @@
-name: Deploy a IONOS por FTP
+name: Desplegar a IONOS (SFTP)
 
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -11,33 +12,33 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Desplegar a IONOS protegiendo datos de producción
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./
-          server-dir: /
-          dangerous-clean-slate: false
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/.github/**
-            **/node_modules/**
-            **/dist/**
-            **/src/**
-            **/*.csv
-            **/_private_data/**
-            **/nd_private_data/**
-            **/seguimiento_data/**
-            **/maraton/rooms/**
-            **/active_now.json
-            **/maraton_room.json
-            **/admin_auth.json
-            **/admin_rate_limit.json
-            **/seguimiento_history.json
-            **/used_nonces.json
-            **/*.pem
-            **/*.key
-            **/*.hash
+      - name: Instalar lftp
+        run: sudo apt-get update && sudo apt-get install -y lftp
+
+      - name: Desplegar a IONOS por SFTP protegiendo datos de producción
+        env:
+          SFTP_HOST: ${{ secrets.FTP_SERVER }}
+          SFTP_USER: ${{ secrets.FTP_USERNAME }}
+          SFTP_PASS: ${{ secrets.FTP_PASSWORD }}
+          REMOTE_DIR: "/" # Ajusta a "/tu_carpeta" si el usuario SFTP apunta a la raíz general
+        run: |
+          lftp -u "$SFTP_USER","$SFTP_PASS" sftp://"$SFTP_HOST":22 <<EOF
+          set sftp:auto-confirm yes
+          set net:max-retries 3
+          set net:timeout 20
+          mirror -R --verbose --parallel=4 \
+            --exclude '^\.git/' \
+            --exclude '^\.github/' \
+            --exclude '^node_modules/' \
+            --exclude '^_private_data/' \
+            --exclude '^nd_private_data/' \
+            --exclude '^seguimiento_data/' \
+            --exclude '\.csv$' \
+            --exclude '\.pem$' \
+            --exclude '\.key$' \
+            --exclude '(^|/)active_now\.json$' \
+            --exclude '(^|/)maraton_room\.json$' \
+            --exclude '(^|/)admin_auth\.json$' \
+            ./ "$REMOTE_DIR"
+          quit
+          EOF
