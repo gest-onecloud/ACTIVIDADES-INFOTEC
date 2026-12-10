@@ -57,7 +57,9 @@
     token: null,
     history: { version: 1, roster: {}, weeks: {}, updated_at: '' },
     activeTab: 'ejecutivo',
-    activeWeek: 1,
+    activeWeek: 0,
+    userSelectedWeek: false,
+    _autoRecalcAttempted: false,
     uploadQueue: [],
     // View-specific filters, column filters, sort & pagination
     maestro: { q: '', status: 'all', alert: 'all', verified: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
@@ -874,8 +876,18 @@
       }
     }
 
-    syncWeekSelectors();
+    syncWeekSelectors({ forceLatest: !state.userSelectedWeek });
     renderActiveView();
+
+    const pendingInfo = getPendingRecalcInfo();
+    if (pendingInfo.pendingWeeks.length > 0 && !state._autoRecalcAttempted) {
+      state._autoRecalcAttempted = true;
+      try {
+        await applyWeeksRecalculation({ autoTriggered: true });
+      } catch {
+        // Keep top recalculation banner available if automatic sync could not finish
+      }
+    }
   }
 
   // =========================================================================
@@ -1419,7 +1431,8 @@
       .sort((a, b) => a - b);
   }
 
-  function syncWeekSelectors() {
+  function syncWeekSelectors(options) {
+    const opts = options || {};
     const sel = $('sel-active-week');
     const saved = getSavedWeekNumbers();
     if (saved.length === 0) {
@@ -1436,7 +1449,8 @@
           return `<option value="${wNum}">Sem ${wNum} (${ND.esc(wk.cutoff_date || '')})</option>`;
         })
         .join('');
-      if (!saved.includes(state.activeWeek)) {
+      const shouldSelectLatest = Boolean(opts.forceLatest) || !state.userSelectedWeek || !saved.includes(state.activeWeek);
+      if (shouldSelectLatest) {
         state.activeWeek = saved[saved.length - 1];
       }
       sel.value = String(state.activeWeek);
@@ -1474,10 +1488,13 @@
     return 'gr-red';
   }
 
-  function getMasterSortedStudents(weekObj) {
+  function getMasterSortedStudents(weekObj, options) {
+    const opts = options || {};
     const roster = state.history.roster || {};
     const studentsMap = weekObj?.students || {};
-    const emails = new Set([...Object.keys(roster), ...Object.keys(studentsMap)]);
+    const emails = opts.snapshotOnly
+      ? new Set(Object.keys(studentsMap))
+      : new Set([...Object.keys(roster), ...Object.keys(studentsMap)]);
     const numericModulesByCourse = weekObj ? getCourseNumericModulesMapClient(weekObj) : {};
     const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
     const wkLabel = weekObj?.week ? `Sem ${weekObj.week}` : '';
@@ -1486,7 +1503,7 @@
       const r = roster[email] || {};
       const st = studentsMap[email] || null;
       const evalCourses = {};
-      const compWeeks = Object.assign({}, r.completion_weeks || {});
+      const compWeeks = opts.snapshotOnly ? {} : Object.assign({}, r.completion_weeks || {});
 
       if (st && st.courses) {
         for (const ck of COURSE_KEYS) {
@@ -3636,7 +3653,7 @@
     const scope = state.ranking.scope || 'general';
     const minFilter = state.ranking.minFilter || 'all';
     const q = (state.ranking.q || '').trim().toLowerCase();
-    const all = getMasterSortedStudents(weekObj);
+    const all = getMasterSortedStudents(weekObj, { snapshotOnly: true });
 
     const eligible = all.filter((st) => {
       if (minFilter === 'active' && st.status_operativo !== 'Activo') return false;
@@ -3739,17 +3756,25 @@
     return '';
   }
 
+  function getPodiumRankLabel(rank, isTie) {
+    const suffix = isTie ? ' (Empate)' : '';
+    if (rank === 1) return `🥇 1º Lugar${suffix}`;
+    if (rank === 2) return `🥈 2º Lugar${suffix}`;
+    if (rank === 3) return `🥉 3º Lugar${suffix}`;
+    return `#${rank} Lugar${suffix}`;
+  }
+
   function renderRankingPodiumHtml(ranked, scope) {
     if (!ranked || ranked.length === 0) {
       return '';
     }
     const slots = [];
-    if (ranked[1]) slots.push({ slotPos: 2, row: ranked[1], cls: 'is-rank-2', medal: '🥈 2º Lugar' });
-    if (ranked[0]) slots.push({ slotPos: 1, row: ranked[0], cls: 'is-rank-1', medal: '🥇 1º Lugar' });
-    if (ranked[2]) slots.push({ slotPos: 3, row: ranked[2], cls: 'is-rank-3', medal: '🥉 3º Lugar' });
+    if (ranked[1]) slots.push({ row: ranked[1], cls: 'is-rank-2' });
+    if (ranked[0]) slots.push({ row: ranked[0], cls: 'is-rank-1' });
+    if (ranked[2]) slots.push({ row: ranked[2], cls: 'is-rank-3' });
 
     const cardsHtml = slots
-      .map(({ slotPos, row, cls, medal }) => {
+      .map(({ row, cls }) => {
         const mainScore =
           scope === 'general'
             ? `${row.promGlobal7.toFixed(1)}%`
@@ -3774,15 +3799,18 @@
           return `<div class="seg-pod-cbox ${colorCls}${focusCls}" title="${ND.esc(COURSE_INFO[ck].name)}"><strong>${ND.esc(COURSE_INFO[ck].short)}</strong><span class="tabular-nums">${ND.esc(txt)}</span></div>`;
         }).join('');
 
-        const tieHtml = row.isTie ? `<span class="seg-pod-tie">Empate · #${row.rank}</span>` : `<span class="tabular-nums" style="font-size:0.74rem;font-weight:700;color:#64748B;">#${row.rank}</span>`;
-        const displayMedal = row.rank <= 3 && row.rank !== slotPos ? (row.rank === 1 ? '🥇 #1 Empate' : row.rank === 2 ? '🥈 #2 Empate' : '🥉 #3 Empate') : medal;
+        const tieHtml = row.isTie
+          ? `<span class="seg-pod-tie tabular-nums">#${row.rank}</span>`
+          : `<span class="tabular-nums" style="font-size:0.74rem;font-weight:700;color:#64748B;">#${row.rank}</span>`;
+        const displayMedal = getPodiumRankLabel(row.rank, row.isTie);
+        const medalStyle = row.rank === 1 ? ' style="color:#854D0E;"' : '';
         const scoreCaption = scope === 'general' ? '<div style="font-size:0.68rem;font-weight:700;color:#64748B;margin-top:3px;">Prom. Global</div>' : '';
 
         return `
           <article class="seg-podium-card ${cls}">
             <div>
               <div class="seg-pod-top">
-                <span class="seg-pod-medal">${ND.esc(displayMedal)}</span>
+                <span class="seg-pod-medal"${medalStyle}>${ND.esc(displayMedal)}</span>
                 ${tieHtml}
               </div>
               <h3 class="seg-pod-name">${ND.esc(row.name)}</h3>
@@ -3819,9 +3847,9 @@
                     : r.courseGrade !== null
                     ? `${r.courseGrade.toFixed(1)}%`
                     : r.courseCode || '—';
-                const icon = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
+                const rankLbl = getPodiumRankLabel(r.rank, true);
                 const c7Pill = r.c7Concluded ? ' <span class="seg-c7-badge">🎓 C7</span>' : '';
-                return `<span class="seg-pod-tie-pill">${icon} #${r.rank} <strong>${ND.esc(r.name)}</strong>${c7Pill} <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
+                return `<span class="seg-pod-tie-pill">${ND.esc(rankLbl)} · <strong>${ND.esc(r.name)}</strong>${c7Pill} <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
               })
               .join('')}
           </div>
@@ -4023,6 +4051,57 @@
     });
   }
 
+  function getPendingRecalcInfo() {
+    const savedNums = getSavedWeekNumbers();
+    const pendingWeeks = [];
+    let totalPendingPromos = 0;
+    for (const wNum of savedNums) {
+      const wk = state.history.weeks[String(wNum)];
+      if (!wk) continue;
+      const a = computeWeekAuditData(wk);
+      if (a.needsRecalc) {
+        pendingWeeks.push(`Sem ${wNum}`);
+        totalPendingPromos += Number(a.pendingPromotions || 0);
+      }
+    }
+    return { savedNums, pendingWeeks, totalPendingPromos };
+  }
+
+  async function applyWeeksRecalculation(options) {
+    const opts = options || {};
+    const savedCount = getSavedWeekNumbers().length;
+    if (savedCount === 0) {
+      throw new Error('Aún no hay semanas guardadas para recalcular.');
+    }
+    const toolbarBtn = $('btn-recalc-weeks');
+    const topBtn = $('btn-top-banner-recalc');
+    if (toolbarBtn) toolbarBtn.disabled = true;
+    if (topBtn) {
+      topBtn.disabled = true;
+      topBtn.textContent = 'Recalculando...';
+    }
+    try {
+      const res = await segPostJson({ action: 'recalculate_weeks' });
+      if (res && res.history) {
+        state.history = res.history;
+      }
+      syncWeekSelectors();
+      renderActiveView();
+      const count = res?.recalculated_weeks || savedCount;
+      const msg = opts.autoTriggered
+        ? `Cortes guardados actualizados automáticamente (${count} semana(s)) con las reglas vigentes, conservando fechas y padrones originales.`
+        : `Métricas recalculadas en ${count} corte(s) semanal(es) conservando fechas y padrones originales.`;
+      showMsg($('seg-global-msg'), msg, 'ok');
+      return res;
+    } finally {
+      if (toolbarBtn) toolbarBtn.disabled = false;
+      if (topBtn) {
+        topBtn.disabled = false;
+        topBtn.textContent = '♻️ Recalcular cortes guardados';
+      }
+    }
+  }
+
   function renderActiveView() {
     closeColumnPopover();
     const workspace = $('seg-workspace');
@@ -4039,18 +4118,7 @@
       body.parentNode.insertBefore(topBanner, body);
     }
     if (topBanner) {
-      const savedNums = getSavedWeekNumbers();
-      const pendingWeeks = [];
-      let totalPendingPromos = 0;
-      for (const wNum of savedNums) {
-        const wk = state.history.weeks[String(wNum)];
-        if (!wk) continue;
-        const a = computeWeekAuditData(wk);
-        if (a.needsRecalc) {
-          pendingWeeks.push(`Sem ${wNum}`);
-          totalPendingPromos += Number(a.pendingPromotions || 0);
-        }
-      }
+      const { pendingWeeks, totalPendingPromos } = getPendingRecalcInfo();
       if (pendingWeeks.length > 0) {
         topBanner.hidden = false;
         const promoHint =
@@ -4069,7 +4137,16 @@
           </div>
         `;
         const topBtn = $('btn-top-banner-recalc');
-        if (topBtn) topBtn.addEventListener('click', openRecalcConfirmModal);
+        if (topBtn) {
+          topBtn.addEventListener('click', async () => {
+            showMsg($('seg-global-msg'), '', 'ok');
+            try {
+              await applyWeeksRecalculation({ autoTriggered: false });
+            } catch (err) {
+              showMsg($('seg-global-msg'), err.message || 'No se pudieron recalcular las métricas.', 'error');
+            }
+          });
+        }
       } else {
         topBanner.hidden = true;
         topBanner.innerHTML = '';
@@ -4303,29 +4380,15 @@
     $('seg-recalc-cancel').addEventListener('click', closeRecalcModal);
     $('seg-recalc-confirm').addEventListener('click', async () => {
       const btnConfirm = $('seg-recalc-confirm');
-      const toolbarBtn = $('btn-recalc-weeks');
       btnConfirm.disabled = true;
       btnConfirm.textContent = 'Recalculando...';
-      if (toolbarBtn) toolbarBtn.disabled = true;
       showMsg($('seg-global-msg'), '', 'ok');
       try {
-        const res = await segPostJson({ action: 'recalculate_weeks' });
-        if (res && res.history) {
-          state.history = res.history;
-        }
+        await applyWeeksRecalculation({ autoTriggered: false });
         closeRecalcModal();
-        syncWeekSelectors();
-        renderActiveView();
-        showMsg(
-          $('seg-global-msg'),
-          `Métricas recalculadas en ${res.recalculated_weeks || savedCount} corte(s) semanal(es) conservando fechas y padrones originales.`,
-          'ok'
-        );
       } catch (err) {
         closeRecalcModal();
         showMsg($('seg-global-msg'), err.message || 'No se pudieron recalcular las métricas.', 'error');
-      } finally {
-        if (toolbarBtn) toolbarBtn.disabled = false;
       }
     });
   }
@@ -4674,6 +4737,7 @@
     $('sel-active-week').addEventListener('change', (e) => {
       closeColumnPopover();
       state.activeWeek = Number(e.target.value || 0);
+      state.userSelectedWeek = true;
       state.maestro.page = 1;
       state.matriz.page = 1;
       state.gradebooks.page = 1;
@@ -4765,6 +4829,7 @@
         });
         state.history = res.history || state.history;
         state.activeWeek = weekNum;
+        state.userSelectedWeek = true;
         state.uploadQueue = [];
         $('up-replace-week').checked = false;
         $('up-allow-past').checked = false;
