@@ -12,6 +12,7 @@ const ACTIVE_TTL_SEC = 90;
 const NONCE_TTL_SEC = 600;
 const SESSION_TTL_MS = 7200 * 1000;
 const MAX_ENC_CHUNKS = 64;
+const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
 
 const USERS_HEADER = ['id', 'alias', 'email_hmac', 'email_enc', 'registered_at'];
 const SCORES_HEADER = ['alias', 'activity', 'points', 'attempts', 'recorded_at', 'duration_sec'];
@@ -49,6 +50,8 @@ const SCORES_FILE = path.join(DATA_DIR, 'scores.csv');
 const ACTIVE_FILE = path.join(DATA_DIR, 'active_now.json');
 const NONCE_FILE = path.join(DATA_DIR, 'used_nonces.json');
 const TUTOR_KEY_FILE = path.join(DATA_DIR, 'tutor_key.hash');
+const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin_auth.json');
+const SEGUIMIENTO_HISTORY_FILE = path.join(DATA_DIR, 'seguimiento_history.json');
 const MARATON_ROOM_FILE = path.join(DATA_DIR, 'maraton_room.json');
 const SECRET_KEY_FILE = path.join(DATA_DIR, 'secret.key');
 const RSA_PRIV_FILE = path.join(DATA_DIR, 'rsa_private.pem');
@@ -93,7 +96,15 @@ function ensureRsaKeypair(): { privatePem: string; publicPem: string } {
 const APP_SECRET = ensureAppSecret();
 const RSA_KEYS = ensureRsaKeypair();
 
-const sessionStore = new Map<string, { token: string; expiresAt: number }>();
+interface SessionEntry {
+  token: string;
+  expiresAt: number;
+  isSuperAdmin: boolean;
+  adminUnlocked: boolean;
+  userAlias?: string;
+}
+
+const sessionStore = new Map<string, SessionEntry>();
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -108,7 +119,12 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return out;
 }
 
-function getOrCreateSession(req: express.Request, res: express.Response): { sid: string; token: string } {
+function isRequestHttps(req: express.Request): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return req.secure || proto === 'https';
+}
+
+function getOrCreateSession(req: express.Request, res: express.Response): { sid: string; entry: SessionEntry } {
   const now = Date.now();
   for (const [k, v] of sessionStore.entries()) {
     if (v.expiresAt < now) sessionStore.delete(k);
@@ -118,22 +134,35 @@ function getOrCreateSession(req: express.Request, res: express.Response): { sid:
   let entry = sid ? sessionStore.get(sid) : undefined;
   if (!sid || !entry || entry.expiresAt < now) {
     sid = crypto.randomBytes(24).toString('hex');
-    entry = { token: crypto.randomBytes(24).toString('hex'), expiresAt: now + SESSION_TTL_MS };
+    entry = {
+      token: crypto.randomBytes(24).toString('hex'),
+      expiresAt: now + SESSION_TTL_MS,
+      isSuperAdmin: false,
+      adminUnlocked: false,
+    };
     sessionStore.set(sid, entry);
   } else {
     entry.expiresAt = now + SESSION_TTL_MS;
   }
-  res.setHeader('Set-Cookie', `ND_CYBER_SESS=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200`);
-  return { sid, token: entry.token };
+  const https = isRequestHttps(req);
+  const cookieAttrs = https
+    ? `ND_CYBER_SESS=${sid}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=7200`
+    : `ND_CYBER_SESS=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200`;
+  res.setHeader('Set-Cookie', cookieAttrs);
+  return { sid, entry };
 }
 
-function getExistingSessionToken(req: express.Request): string | null {
+function getExistingSessionEntry(req: express.Request): SessionEntry | null {
   const cookies = parseCookies(req.headers.cookie);
   const sid = cookies['ND_CYBER_SESS'];
   if (!sid) return null;
   const entry = sessionStore.get(sid);
   if (!entry || entry.expiresAt < Date.now()) return null;
-  return entry.token;
+  return entry;
+}
+
+function getExistingSessionToken(req: express.Request): string | null {
+  return getExistingSessionEntry(req)?.token ?? null;
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -143,6 +172,29 @@ function timingSafeHexEqual(a: string, b: string): boolean {
 
 function computeEmailHmac(emailLower: string): string {
   return crypto.createHmac('sha256', APP_SECRET).update(emailLower, 'utf8').digest('hex');
+}
+
+function isSuperAdminEmailHmac(emailHmac: string): boolean {
+  const adminHmac = computeEmailHmac(SUPER_ADMIN_EMAIL.toLowerCase());
+  return Boolean(emailHmac) && timingSafeHexEqual(adminHmac, emailHmac);
+}
+
+function readAdminAuth(): { alg?: string; salt?: string; hash?: string; created_at?: string; updated_at?: string } | null {
+  if (!existsSync(ADMIN_AUTH_FILE)) return null;
+  try {
+    const raw = readFileSync(ADMIN_AUTH_FILE, 'utf8').trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { alg?: string; salt?: string; hash?: string };
+    if (parsed && parsed.alg === 'scrypt' && parsed.salt && parsed.hash) return parsed;
+  } catch {}
+  return null;
+}
+
+function verifyAdminPassword(candidate: string): boolean {
+  const auth = readAdminAuth();
+  if (!auth || !auth.salt || !auth.hash) return false;
+  const derived = crypto.scryptSync(candidate, auth.salt, 64).toString('hex');
+  return timingSafeHexEqual(derived, auth.hash);
 }
 
 function encryptEmailGcm(emailLower: string): string {
@@ -475,7 +527,22 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
       res.json({
         ok: true,
         pubkey: RSA_KEYS.publicPem,
-        token: sess.token,
+        token: sess.entry.token,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    if (queryAction === 'admin_status') {
+      const sess = getOrCreateSession(req, res);
+      const isSuperAdmin = Boolean(sess.entry.isSuperAdmin);
+      const configured = isSuperAdmin ? readAdminAuth() !== null : false;
+      const unlocked = isSuperAdmin && Boolean(sess.entry.adminUnlocked);
+      res.json({
+        ok: true,
+        is_super_admin: isSuperAdmin,
+        configured,
+        unlocked,
         server_time: nowCdmx(),
       });
       return;
@@ -769,6 +836,15 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
         registeredAt,
       ]);
 
+      const isSuperAdmin = isSuperAdminEmailHmac(emailHmac);
+      const sessEntry = getExistingSessionEntry(req);
+      if (sessEntry) {
+        sessEntry.isSuperAdmin = isSuperAdmin;
+        sessEntry.userAlias = alias;
+        if (!isSuperAdmin) sessEntry.adminUnlocked = false;
+      }
+      const adminConfigured = isSuperAdmin ? readAdminAuth() !== null : false;
+
       return {
         status: 200,
         body: {
@@ -777,7 +853,11 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
             id: nextId,
             alias,
             registered_at: registeredAt,
+            is_super_admin: isSuperAdmin,
           },
+          is_super_admin: isSuperAdmin,
+          admin_configured: adminConfigured,
+          admin_unlocked: isSuperAdmin && Boolean(sessEntry?.adminUnlocked),
           server_time: registeredAt,
         },
       };
@@ -802,19 +882,112 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
     for (const u of users) {
       const uAlias = unsanitizeCsvDisplay(u.alias ?? '');
       if (uAlias.toLowerCase() === aliasLower && u.email_hmac && timingSafeHexEqual(u.email_hmac, emailHmac)) {
+        const isSuperAdmin = isSuperAdminEmailHmac(emailHmac);
+        const sessEntry = getExistingSessionEntry(req);
+        if (sessEntry) {
+          sessEntry.isSuperAdmin = isSuperAdmin;
+          sessEntry.userAlias = uAlias;
+          if (!isSuperAdmin) sessEntry.adminUnlocked = false;
+        }
+        const adminConfigured = isSuperAdmin ? readAdminAuth() !== null : false;
+
         res.json({
           ok: true,
           user: {
             id: Number(u.id),
             alias: uAlias,
             registered_at: u.registered_at,
+            is_super_admin: isSuperAdmin,
           },
+          is_super_admin: isSuperAdmin,
+          admin_configured: adminConfigured,
+          admin_unlocked: isSuperAdmin && Boolean(sessEntry?.adminUnlocked),
           server_time: nowCdmx(),
         });
         return;
       }
     }
     res.status(401).json({ ok: false, error: 'Alias o correo no coinciden con una cuenta registrada.' });
+    return;
+  }
+
+  if (action === 'logout') {
+    const sessEntry = getExistingSessionEntry(req);
+    if (sessEntry) {
+      sessEntry.isSuperAdmin = false;
+      sessEntry.adminUnlocked = false;
+      delete sessEntry.userAlias;
+    }
+    res.json({ ok: true, server_time: nowCdmx() });
+    return;
+  }
+
+  if (action === 'admin_setup') {
+    const sessEntry = getExistingSessionEntry(req);
+    if (!sessEntry || !sessEntry.isSuperAdmin) {
+      res.status(403).json({ ok: false, error: 'Acceso denegado: exclusivo para Super Administrador.', code: 'FORBIDDEN' });
+      return;
+    }
+    const password = String(input.password ?? '');
+    const confirm = String(input.confirm_password ?? '');
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ ok: false, error: 'La contraseña debe tener entre 8 y 128 caracteres.' });
+      return;
+    }
+    if (!timingSafeStrEqual(password, confirm)) {
+      res.status(400).json({ ok: false, error: 'Las contraseñas no coinciden.' });
+      return;
+    }
+    const setupRes = await withFileLock('admin_auth', async () => {
+      if (readAdminAuth() !== null) {
+        return { status: 409, body: { ok: false, error: 'La contraseña de Super Administrador ya fue configurada previamente.' } };
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+      const payload = {
+        alg: 'scrypt',
+        salt,
+        hash,
+        created_at: nowCdmx(),
+        updated_at: nowCdmx(),
+      };
+      writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+      try { chmodSync(ADMIN_AUTH_FILE, 0o600); } catch {}
+      sessEntry.adminUnlocked = true;
+      return { status: 200, body: { ok: true, configured: true, unlocked: true, server_time: nowCdmx() } };
+    });
+    res.status(setupRes.status).json(setupRes.body);
+    return;
+  }
+
+  if (action === 'admin_unlock') {
+    const sessEntry = getExistingSessionEntry(req);
+    if (!sessEntry || !sessEntry.isSuperAdmin) {
+      res.status(403).json({ ok: false, error: 'Acceso denegado: exclusivo para Super Administrador.', code: 'FORBIDDEN' });
+      return;
+    }
+    const password = String(input.password ?? '');
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Ingresa tu contraseña de Super Administrador.' });
+      return;
+    }
+    if (readAdminAuth() === null) {
+      res.status(400).json({ ok: false, error: 'Aún no se ha configurado la contraseña de Super Administrador.', code: 'ADMIN_NOT_CONFIGURED' });
+      return;
+    }
+    if (!verifyAdminPassword(password)) {
+      res.status(401).json({ ok: false, error: 'Contraseña de Super Administrador incorrecta.' });
+      return;
+    }
+    sessEntry.adminUnlocked = true;
+    res.json({ ok: true, configured: true, unlocked: true, server_time: nowCdmx() });
+    return;
+  }
+
+  if (action === 'admin_lock') {
+    const sessEntry = getExistingSessionEntry(req);
+    if (sessEntry) sessEntry.adminUnlocked = false;
+    res.json({ ok: true, unlocked: false, server_time: nowCdmx() });
     return;
   }
 
@@ -1535,6 +1708,667 @@ async function handleMaratonApi(req: express.Request, res: express.Response): Pr
   res.json(out);
 }
 
+const SEG_COURSE_SCHEDULE: Record<string, { start: string; end: string; name: string }> = {
+  C1: { start: '2026-08-24', end: '2026-08-30', name: 'Introducción a Ciberseguridad' },
+  C2: { start: '2026-08-31', end: '2026-09-20', name: 'Conceptos básicos de redes' },
+  C3: { start: '2026-09-21', end: '2026-10-11', name: 'Dispositivos de Red y Configuración Inicial' },
+  C4: { start: '2026-10-12', end: '2026-11-01', name: 'Seguridad de Terminales' },
+  C5: { start: '2026-11-02', end: '2026-11-29', name: 'Defensa de la Red' },
+  C6: { start: '2026-11-30', end: '2026-12-13', name: 'Administración de Amenazas Cibernéticas' },
+  C7: { start: '2026-12-14', end: '2026-12-23', name: 'Examen Final (CS7)' },
+};
+const SEG_COURSE_KEYS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
+const SEG_FINAL_CLOSE = '2026-12-23';
+
+function segNormalizeCourseKey(raw: string): string {
+  const u = raw.trim().toUpperCase();
+  if (u === 'CS7' || u === 'C7') return 'C7';
+  const m = u.match(/^CS?([1-7])$/);
+  return m ? `C${m[1]}` : '';
+}
+
+function segNormalizeStatusCode(raw: string): { code: string; raw: string } {
+  const v = raw
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!v || v === '-' || v === 'N/A') return { code: '-', raw: '' };
+  if (v.includes('COMPLET') || v.includes('APROBAD') || v.includes('PASSED')) return { code: 'CC', raw: 'CURSO COMPLETADO' };
+  if (v.includes('BAJA') || v.includes('DROPPED') || v.includes('WITHDRAWN') || v.includes('UNENROLLED') || v.includes('REMOVED')) {
+    return { code: 'DB', raw: 'DADO DE BAJA' };
+  }
+  if (v.includes('INSCRIT') || v.includes('ENROLLED') || v.includes('ACTIVO') || v.includes('ACTIVE')) return { code: 'IC', raw: 'INSCRITO' };
+  if (v.includes('INVITAD') || v.includes('INVITED') || v.includes('PENDIENTE') || v.includes('PENDING')) return { code: 'IV', raw: 'INVITADO' };
+  return { code: '-', raw: raw.trim() };
+}
+
+function segNormalizeVerified(raw: string): string {
+  const v = raw
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (v === 'SI' || v === 'YES' || v === 'TRUE' || v === '1') return 'SI';
+  if (v === 'NO' || v === 'FALSE' || v === '0') return 'NO';
+  return v;
+}
+
+function segNormalizeGrade(val: unknown): number | null {
+  if (val === null || val === undefined || val === '' || val === '-' || val === 'N/A') return null;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.round(Math.max(0, Math.min(100, val)) * 10) / 10;
+  }
+  const s = String(val).trim().replace(/%/g, '').replace(/,/g, '.');
+  if (!s) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
+}
+
+interface SegCourseEntry {
+  code: string;
+  status_raw: string;
+  invitation_date: string;
+  enrollment_date: string;
+  class_grade: number | null;
+  average: number | null;
+  final_exam: number | null;
+  modules: Record<string, number | null>;
+}
+
+interface SegStudentWeek {
+  email: string;
+  name: string;
+  academy_id: string;
+  verified: string;
+  courses: Record<string, SegCourseEntry>;
+  status_operativo?: string;
+  alert?: string;
+  evaluated_count?: number;
+  avg_grade?: number;
+}
+
+function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
+  const courses = student.courses || {};
+  const verified = String(student.verified || '');
+  let countCC = 0;
+  let countIC = 0;
+  let countIV = 0;
+  let countDB = 0;
+  let gradeSum = 0;
+  let evaluatedCount = 0;
+  let hasPositiveGrade = false;
+
+  const dueCourses: string[] = [];
+  const endedCourses: string[] = [];
+  for (const cKey of SEG_COURSE_KEYS) {
+    const win = SEG_COURSE_SCHEDULE[cKey];
+    if (cutoffDate >= win.start) dueCourses.push(cKey);
+    if (cutoffDate > win.end) endedCourses.push(cKey);
+  }
+  if (dueCourses.length === 0) dueCourses.push('C1');
+
+  let icOnlyInCurrentOrFuture = true;
+  let dueUncompletedPast = 0;
+
+  for (const cKey of SEG_COURSE_KEYS) {
+    const c = courses[cKey];
+    if (!c) {
+      if (endedCourses.includes(cKey)) dueUncompletedPast++;
+      continue;
+    }
+    const code = c.code || '-';
+    if (code === 'CC') countCC++;
+    else if (code === 'IC') countIC++;
+    else if (code === 'IV') countIV++;
+    else if (code === 'DB') countDB++;
+
+    const grade = c.class_grade ?? c.average ?? c.final_exam ?? null;
+    if (grade !== null && Number.isFinite(grade)) {
+      const g = Math.round(Math.max(0, Math.min(100, grade)) * 10) / 10;
+      gradeSum += g;
+      evaluatedCount++;
+      if (g > 0) hasPositiveGrade = true;
+    }
+
+    if (code === 'IC' && endedCourses.includes(cKey)) {
+      icOnlyInCurrentOrFuture = false;
+    }
+    if (endedCourses.includes(cKey) && code !== 'CC') {
+      dueUncompletedPast++;
+    }
+  }
+
+  const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
+  const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
+
+  let status = 'Ausente';
+  if (countDB > 0 && countIC === 0 && countCC === 0) {
+    status = 'Baja temporal o definitiva';
+  } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveGrade) {
+    status = 'Ausente';
+  } else if (countCC === 0 && countIC > 0 && !hasPositiveGrade) {
+    status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
+  } else if (
+    (cutoffDate > SEG_FINAL_CLOSE && countCC < SEG_COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
+    (countCC >= 1 && countIC === 0 && endedCourses.length > 0 && countCC < endedCourses.length)
+  ) {
+    status = 'Inconcluso';
+  } else if (
+    countCC >= dueCourses.length ||
+    (endedCourses.length > 0 && countCC >= endedCourses.length && countIC === 0) ||
+    ((countIC > 0 || countCC > 0) && (avgGrade >= 70.0 || (countCC > 0 && dueUncompletedPast === 0 && evaluatedCount === 0)))
+  ) {
+    status = 'Activo';
+  } else if (countCC >= 1 || hasPositiveGrade) {
+    status = 'En riesgo / Rezagado';
+  } else if (countIC > 0) {
+    status = 'Inactivo';
+  }
+
+  return {
+    status_operativo: status,
+    alert,
+    evaluated_count: evaluatedCount,
+    avg_grade: avgGrade,
+  };
+}
+
+interface SegWeekData {
+  week: number;
+  cutoff_date: string;
+  saved_at: string;
+  files_meta: Array<{ filename: string; course: string; type: string; rows: number; uploaded_at: string }>;
+  course_module_headers: Record<string, string[]>;
+  students: Record<string, SegStudentWeek>;
+  status_counts: Record<string, number>;
+  course_counts: Record<string, Record<string, number | null>>;
+  summary: Record<string, number>;
+}
+
+interface SegHistory {
+  version: number;
+  roster: Record<
+    string,
+    {
+      email: string;
+      name: string;
+      first_name: string;
+      last_name: string;
+      academy_id: string;
+      verified: string;
+      first_week: number;
+      completion_weeks: Record<string, string>;
+    }
+  >;
+  weeks: Record<string, SegWeekData>;
+  updated_at: string;
+}
+
+function segRecomputeWeekAggregates(weekData: SegWeekData): void {
+  const statusCounts: Record<string, number> = {
+    Activo: 0,
+    'En riesgo / Rezagado': 0,
+    Inactivo: 0,
+    'Inscrito pendiente': 0,
+    Ausente: 0,
+    Inconcluso: 0,
+    'Baja temporal o definitiva': 0,
+  };
+  const courseCounts: Record<string, Record<string, number | null>> = {};
+  const gradeSums: Record<string, number> = {};
+  for (const cKey of SEG_COURSE_KEYS) {
+    courseCounts[cKey] = { CC: 0, IC: 0, IV: 0, DB: 0, assigned: 0, grade_cnt: 0, avg_grade: null };
+    gradeSums[cKey] = 0;
+  }
+
+  const cutoffDate = weekData.cutoff_date || '2026-12-09';
+  const students = weekData.students || {};
+  for (const st of Object.values(students)) {
+    const metrics = segClassifyStudentWeek(st, cutoffDate);
+    st.status_operativo = metrics.status_operativo;
+    st.alert = metrics.alert;
+    st.evaluated_count = metrics.evaluated_count;
+    st.avg_grade = metrics.avg_grade;
+    statusCounts[metrics.status_operativo] = (statusCounts[metrics.status_operativo] || 0) + 1;
+
+    for (const cKey of SEG_COURSE_KEYS) {
+      const c = st.courses?.[cKey];
+      if (!c) continue;
+      const code = c.code || '-';
+      if (code === 'CC' || code === 'IC' || code === 'IV' || code === 'DB') {
+        courseCounts[cKey][code] = Number(courseCounts[cKey][code] || 0) + 1;
+        courseCounts[cKey].assigned = Number(courseCounts[cKey].assigned || 0) + 1;
+      }
+      if (typeof c.class_grade === 'number' && Number.isFinite(c.class_grade)) {
+        gradeSums[cKey] += c.class_grade;
+        courseCounts[cKey].grade_cnt = Number(courseCounts[cKey].grade_cnt || 0) + 1;
+      }
+    }
+  }
+
+  for (const cKey of SEG_COURSE_KEYS) {
+    const cnt = Number(courseCounts[cKey].grade_cnt || 0);
+    courseCounts[cKey].avg_grade = cnt > 0 ? Math.round((gradeSums[cKey] / cnt) * 10) / 10 : null;
+  }
+
+  weekData.status_counts = statusCounts;
+  weekData.course_counts = courseCounts;
+  weekData.summary = {
+    total_assigned: Object.keys(students).length,
+    activos: statusCounts.Activo,
+    en_riesgo: statusCounts['En riesgo / Rezagado'],
+    inactivos: statusCounts.Inactivo,
+    inconclusos: statusCounts.Inconcluso,
+    ausentes: statusCounts.Ausente,
+    con_baja: statusCounts['Baja temporal o definitiva'],
+    inscritos_pendientes: statusCounts['Inscrito pendiente'],
+  };
+}
+
+async function readSegHistory(): Promise<SegHistory> {
+  if (!existsSync(SEGUIMIENTO_HISTORY_FILE)) {
+    return { version: 1, roster: {}, weeks: {}, updated_at: '' };
+  }
+  try {
+    const raw = await fs.readFile(SEGUIMIENTO_HISTORY_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as SegHistory;
+    return {
+      version: parsed.version || 1,
+      roster: parsed.roster || {},
+      weeks: parsed.weeks || {},
+      updated_at: parsed.updated_at || '',
+    };
+  } catch {
+    return { version: 1, roster: {}, weeks: {}, updated_at: '' };
+  }
+}
+
+async function handleSeguimientoApi(req: express.Request, res: express.Response): Promise<void> {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  const sessEntry = getExistingSessionEntry(req);
+  if (!sessEntry || !sessEntry.isSuperAdmin) {
+    res.status(403).json({
+      ok: false,
+      error: 'Acceso denegado: este módulo es exclusivo para el Super Administrador.',
+      code: 'FORBIDDEN',
+    });
+    return;
+  }
+
+  const queryAction = String(req.query.action ?? 'status').trim().toLowerCase();
+
+  if (req.method === 'GET') {
+    if (queryAction === 'pubkey') {
+      const sess = getOrCreateSession(req, res);
+      res.json({
+        ok: true,
+        pubkey: RSA_KEYS.publicPem,
+        token: sess.entry.token,
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    if (queryAction === 'status') {
+      res.json({
+        ok: true,
+        is_super_admin: true,
+        configured: readAdminAuth() !== null,
+        unlocked: Boolean(sessEntry.adminUnlocked),
+        server_time: nowCdmx(),
+      });
+      return;
+    }
+
+    if (!sessEntry.adminUnlocked) {
+      res.status(403).json({
+        ok: false,
+        error: 'Debes desbloquear el panel con tu contraseña de Super Administrador.',
+        code: 'ADMIN_LOCKED',
+      });
+      return;
+    }
+
+    if (queryAction === 'get_data') {
+      const history = await withFileLock('seguimiento_history', () => readSegHistory());
+      res.json({ ok: true, history, server_time: nowCdmx() });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Acción GET no válida.' });
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.status(405).json({ ok: false, error: 'Método no permitido.' });
+    return;
+  }
+
+  if (!verifySameOrigin(req)) {
+    res.status(403).json({ ok: false, error: 'Origen de solicitud no autorizado.' });
+    return;
+  }
+
+  const rawBody = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
+  let input: Record<string, unknown>;
+
+  if (Array.isArray(rawBody.enc)) {
+    const encChunks = rawBody.enc;
+    if (encChunks.length === 0 || encChunks.length > MAX_ENC_CHUNKS) {
+      res.status(400).json({ ok: false, error: 'Bloques RSA inválidos.' });
+      return;
+    }
+    let decryptedB64 = '';
+    try {
+      for (const chunk of encChunks) {
+        if (typeof chunk !== 'string' || !chunk) {
+          res.status(400).json({ ok: false, error: 'Bloque cifrado inválido.' });
+          return;
+        }
+        const cipherBuf = Buffer.from(chunk, 'base64');
+        const plainBuf = crypto.privateDecrypt(
+          { key: RSA_KEYS.privatePem, padding: crypto.constants.RSA_PKCS1_PADDING },
+          cipherBuf
+        );
+        decryptedB64 += plainBuf.toString('utf8');
+      }
+      const parsed = JSON.parse(Buffer.from(decryptedB64, 'base64').toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        res.status(400).json({ ok: false, error: 'Carga útil descifrada inválida.' });
+        return;
+      }
+      input = parsed as Record<string, unknown>;
+    } catch {
+      res.status(403).json({ ok: false, error: 'Llave pública desactualizada o bloque inválido.', code: 'RSA_DECRYPT_FAILED' });
+      return;
+    }
+  } else {
+    input = rawBody;
+  }
+
+  const reqToken = String(input.token ?? '');
+  if (!sessEntry.token || !reqToken || !timingSafeHexEqual(sessEntry.token, reqToken)) {
+    res.status(403).json({ ok: false, error: 'Token de seguridad expirado o inválido.', code: 'TOKEN_INVALID' });
+    return;
+  }
+  const reqId = String(input.req_id ?? '');
+  if (!(await checkAndRecordNonce(reqId))) {
+    res.status(403).json({ ok: false, error: 'Identificador de solicitud duplicado o inválido.', code: 'NONCE_REPLAY' });
+    return;
+  }
+
+  const action = String(input.action ?? '').trim().toLowerCase();
+
+  if (action === 'admin_setup') {
+    const password = String(input.password ?? '');
+    const confirm = String(input.confirm_password ?? '');
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ ok: false, error: 'La contraseña debe tener entre 8 y 128 caracteres.' });
+      return;
+    }
+    if (!timingSafeStrEqual(password, confirm)) {
+      res.status(400).json({ ok: false, error: 'Las contraseñas no coinciden.' });
+      return;
+    }
+    const setupRes = await withFileLock('admin_auth', async () => {
+      if (readAdminAuth() !== null) {
+        return { status: 409, body: { ok: false, error: 'La contraseña de Super Administrador ya fue configurada previamente.' } };
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+      const payload = { alg: 'scrypt', salt, hash, created_at: nowCdmx(), updated_at: nowCdmx() };
+      writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+      try { chmodSync(ADMIN_AUTH_FILE, 0o600); } catch {}
+      sessEntry.adminUnlocked = true;
+      return { status: 200, body: { ok: true, configured: true, unlocked: true, server_time: nowCdmx() } };
+    });
+    res.status(setupRes.status).json(setupRes.body);
+    return;
+  }
+
+  if (action === 'admin_unlock') {
+    const password = String(input.password ?? '');
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Ingresa tu contraseña de Super Administrador.' });
+      return;
+    }
+    if (readAdminAuth() === null) {
+      res.status(400).json({ ok: false, error: 'Aún no se ha configurado la contraseña de Super Administrador.', code: 'ADMIN_NOT_CONFIGURED' });
+      return;
+    }
+    if (!verifyAdminPassword(password)) {
+      res.status(401).json({ ok: false, error: 'Contraseña de Super Administrador incorrecta.' });
+      return;
+    }
+    sessEntry.adminUnlocked = true;
+    res.json({ ok: true, configured: true, unlocked: true, server_time: nowCdmx() });
+    return;
+  }
+
+  if (action === 'admin_lock') {
+    sessEntry.adminUnlocked = false;
+    res.json({ ok: true, unlocked: false, server_time: nowCdmx() });
+    return;
+  }
+
+  if (!sessEntry.adminUnlocked) {
+    res.status(403).json({
+      ok: false,
+      error: 'Debes desbloquear el panel con tu contraseña de Super Administrador.',
+      code: 'ADMIN_LOCKED',
+    });
+    return;
+  }
+
+  if (action === 'save_week') {
+    const weekNum = Math.round(Number(input.week || 0));
+    if (weekNum < 1 || weekNum > 18) {
+      res.status(400).json({ ok: false, error: 'Número de semana inválido (debe ser Sem 1 a Sem 18).' });
+      return;
+    }
+    const cutoffDate = String(input.cutoff_date ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoffDate)) {
+      res.status(400).json({ ok: false, error: 'Fecha de corte inválida (formato yyyy-mm-dd).' });
+      return;
+    }
+    const replaceCurrentWeek = Boolean(input.replace_current_week);
+    const allowPastEdit = Boolean(input.allow_past_edit);
+    const files = Array.isArray(input.files) ? (input.files as Array<Record<string, unknown>>) : [];
+    if (files.length === 0) {
+      res.status(400).json({ ok: false, error: 'No se recibieron archivos CSV procesados para guardar.' });
+      return;
+    }
+
+    const result = await withFileLock('seguimiento_history', async () => {
+      const history = await readSegHistory();
+      let maxSavedWeek = 0;
+      for (const wkKey of Object.keys(history.weeks)) {
+        maxSavedWeek = Math.max(maxSavedWeek, Number(wkKey) || 0);
+      }
+      const weekKey = String(weekNum);
+      if (weekNum < maxSavedWeek && history.weeks[weekKey] && !allowPastEdit) {
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            error: `La Semana ${weekNum} ya está congelada en el historial (Regla de Inmutabilidad). Activa la opción explícita de corrección si realmente deseas modificarla.`,
+            code: 'WEEK_FROZEN',
+          },
+        };
+      }
+
+      const weekData: SegWeekData =
+        !replaceCurrentWeek && history.weeks[weekKey]
+          ? {
+              ...history.weeks[weekKey],
+              cutoff_date: cutoffDate,
+              saved_at: nowCdmx(),
+              students: history.weeks[weekKey].students || {},
+              files_meta: history.weeks[weekKey].files_meta || [],
+              course_module_headers: history.weeks[weekKey].course_module_headers || {},
+            }
+          : {
+              week: weekNum,
+              cutoff_date: cutoffDate,
+              saved_at: nowCdmx(),
+              files_meta: [],
+              course_module_headers: {},
+              students: {},
+              status_counts: {},
+              course_counts: {},
+              summary: {},
+            };
+
+      for (const f of files) {
+        const course = segNormalizeCourseKey(String(f.course ?? ''));
+        const type = String(f.type ?? '').trim().toUpperCase();
+        const filename = String(f.filename ?? 'archivo.csv').trim().slice(0, 120);
+        const rows = Array.isArray(f.rows) ? (f.rows as Array<Record<string, unknown>>) : [];
+        if (!course || (type !== 'ESTATUS' && type !== 'GRADEBOOK')) continue;
+
+        if (type === 'GRADEBOOK' && Array.isArray(f.module_headers)) {
+          weekData.course_module_headers[course] = f.module_headers
+            .map((h) => String(h ?? '').trim())
+            .filter(Boolean);
+        }
+
+        let processedCount = 0;
+        for (const row of rows) {
+          const email = String(row.email ?? '').trim().toLowerCase();
+          if (!email || !email.includes('@')) continue;
+          processedCount++;
+
+          if (!history.roster[email]) {
+            history.roster[email] = {
+              email,
+              name: '',
+              first_name: '',
+              last_name: '',
+              academy_id: '',
+              verified: '',
+              first_week: weekNum,
+              completion_weeks: {},
+            };
+          } else {
+            history.roster[email].first_week = Math.min(history.roster[email].first_week || weekNum, weekNum);
+          }
+
+          const firstName = String(row.first_name ?? '').trim();
+          const lastName = String(row.last_name ?? '').trim();
+          let fullName = String(row.name ?? '').trim();
+          if (!fullName && (firstName || lastName)) fullName = `${firstName} ${lastName}`.trim();
+          const academyId = String(row.academy_id ?? '').trim();
+          const verified = segNormalizeVerified(String(row.verified ?? ''));
+
+          if (firstName) history.roster[email].first_name = firstName;
+          if (lastName) history.roster[email].last_name = lastName;
+          if (fullName) history.roster[email].name = fullName;
+          if (academyId) history.roster[email].academy_id = academyId;
+          if (verified) history.roster[email].verified = verified;
+
+          if (!weekData.students[email]) {
+            weekData.students[email] = {
+              email,
+              name: history.roster[email].name,
+              academy_id: history.roster[email].academy_id,
+              verified: history.roster[email].verified,
+              courses: {},
+            };
+          }
+          if (history.roster[email].name) weekData.students[email].name = history.roster[email].name;
+          if (history.roster[email].academy_id) weekData.students[email].academy_id = history.roster[email].academy_id;
+          if (history.roster[email].verified) weekData.students[email].verified = history.roster[email].verified;
+
+          if (!weekData.students[email].courses[course]) {
+            weekData.students[email].courses[course] = {
+              code: '-',
+              status_raw: '',
+              invitation_date: '',
+              enrollment_date: '',
+              class_grade: null,
+              average: null,
+              final_exam: null,
+              modules: {},
+            };
+          }
+
+          const cEntry = weekData.students[email].courses[course];
+          if (type === 'ESTATUS') {
+            const normSt = segNormalizeStatusCode(String(row.status ?? ''));
+            cEntry.code = normSt.code;
+            cEntry.status_raw = normSt.raw;
+            if (row.invitation_date) cEntry.invitation_date = String(row.invitation_date).trim();
+            if (row.enrollment_date) cEntry.enrollment_date = String(row.enrollment_date).trim();
+          } else {
+            let classGrade = segNormalizeGrade(row.class_grade);
+            const avgGrade = segNormalizeGrade(row.average);
+            const finalExam = segNormalizeGrade(row.final_exam);
+            const modulesIn = (typeof row.modules === 'object' && row.modules !== null ? row.modules : {}) as Record<string, unknown>;
+            const cleanModules: Record<string, number | null> = {};
+            for (const [mName, mVal] of Object.entries(modulesIn)) {
+              cleanModules[mName] = segNormalizeGrade(mVal);
+            }
+            if (classGrade === null && avgGrade !== null) classGrade = avgGrade;
+            cEntry.class_grade = classGrade;
+            cEntry.average = avgGrade;
+            cEntry.final_exam = finalExam;
+            cEntry.modules = cleanModules;
+          }
+        }
+
+        weekData.files_meta.push({
+          filename,
+          course,
+          type,
+          rows: processedCount,
+          uploaded_at: nowCdmx(),
+        });
+      }
+
+      segRecomputeWeekAggregates(weekData);
+      history.weeks[weekKey] = weekData;
+
+      const sortedWeeks: Record<string, SegWeekData> = {};
+      for (const k of Object.keys(history.weeks).sort((a, b) => Number(a) - Number(b))) {
+        sortedWeeks[k] = history.weeks[k];
+      }
+      history.weeks = sortedWeeks;
+
+      for (const r of Object.values(history.roster)) {
+        r.completion_weeks = {};
+      }
+      for (const [wkKey, wkObj] of Object.entries(history.weeks)) {
+        const wkLabel = `Sem ${Number(wkKey)}`;
+        for (const [email, stObj] of Object.entries(wkObj.students || {})) {
+          if (!history.roster[email]) continue;
+          for (const cKey of SEG_COURSE_KEYS) {
+            if (stObj.courses?.[cKey]?.code === 'CC' && !history.roster[email].completion_weeks[cKey]) {
+              history.roster[email].completion_weeks[cKey] = wkLabel;
+            }
+          }
+        }
+      }
+
+      history.updated_at = nowCdmx();
+      const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(history), 'utf8');
+      await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
+
+      return { status: 200, body: { ok: true, week: weekNum, history, server_time: nowCdmx() } };
+    });
+
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  res.status(400).json({ ok: false, error: 'Acción POST no válida.' });
+}
+
 async function startServer() {
   await Promise.all([
     ensureCsvFile(USERS_FILE, USERS_HEADER),
@@ -1543,6 +2377,8 @@ async function startServer() {
   ]);
 
   const app = express();
+  app.set('trust proxy', true);
+  app.use('/seguimiento_api.php', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '128kb' }));
   app.use(express.urlencoded({ extended: true, limit: '128kb' }));
 
@@ -1550,10 +2386,10 @@ async function startServer() {
   app.use((req, res, next) => {
     const p = req.path;
     if (
-      /^\/(_private_data|nd_private_data|maraton\/rooms)(\/|$)/i.test(p) ||
+      /^\/(_private_data|nd_private_data|seguimiento_data|maraton\/rooms)(\/|$)/i.test(p) ||
       /(^|\/)\.(?!well-known)/i.test(p) ||
       /\.(csv|pem|key|log|bak|env|sql|sqlite|db|hash)$/i.test(p) ||
-      /^\/(active_now|used_nonces|maraton_room|metadata)\.json$/i.test(p) ||
+      /^\/(active_now|used_nonces|maraton_room|admin_auth|seguimiento_history|metadata)\.json$/i.test(p) ||
       /^\/maraton\/rooms\/.*\.json$/i.test(p)
     ) {
       res.status(403).type('text/plain').send('Forbidden');
@@ -1572,6 +2408,13 @@ async function startServer() {
     });
   });
 
+  app.all('/seguimiento_api.php', (req, res) => {
+    handleSeguimientoApi(req, res).catch((err) => {
+      console.error('seguimiento_api error:', err);
+      res.status(500).json({ ok: false, error: 'Error interno en el módulo de seguimiento.' });
+    });
+  });
+
   app.all('/maraton/api.php', (req, res) => {
     handleMaratonApi(req, res).catch((err) => {
       console.error('maraton api error:', err);
@@ -1584,6 +2427,10 @@ async function startServer() {
       const qIdx = req.url.indexOf('?');
       const qs = qIdx >= 0 ? req.url.slice(qIdx) : '';
       req.url = `/actividades.html${qs}`;
+    } else if (req.path === '/seguimiento' || req.path === '/seguimiento/') {
+      const qIdx = req.url.indexOf('?');
+      const qs = qIdx >= 0 ? req.url.slice(qIdx) : '';
+      req.url = `/seguimiento.html${qs}`;
     }
     next();
   });

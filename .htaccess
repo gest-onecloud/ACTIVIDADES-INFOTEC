@@ -25,13 +25,14 @@ Options -Indexes
 # Bloquear acceso HTTP directo a carpetas privadas y salas JSON del Maratón
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule (^|/)(_private_data|nd_private_data|maraton/rooms)(/|$) - [F,L,NC]
+  RewriteRule (^|/)(_private_data|nd_private_data|seguimiento_data|maraton/rooms)(/|$) - [F,L,NC]
   RewriteRule (^|/)\.(?!well-known) - [F,L]
   RewriteRule ^actividades/?$ actividades.html [L,NC]
+  RewriteRule ^seguimiento/?$ seguimiento.html [L,NC]
 </IfModule>
 
 <IfModule mod_alias.c>
-  RedirectMatch 403 (?i)(^|/)(_private_data|nd_private_data|maraton/rooms)(/|$)
+  RedirectMatch 403 (?i)(^|/)(_private_data|nd_private_data|seguimiento_data|maraton/rooms)(/|$)
 </IfModule>
 
 # Cabeceras de seguridad compatibles con despliegue HTTP sin SSL

@@ -48,6 +48,7 @@
           <div id="theme-switcher-top"></div>
           <button type="button" id="btn-audio-top" class="btn btn-ghost btn-sm"></button>
           <a href="/index.html" class="btn btn-ghost btn-sm">Inicio / Objetivos</a>
+          <a href="/seguimiento.html" id="nav-seguimiento-top" class="btn btn-outline btn-sm" style="display:none;" hidden>📊 Seguimiento de Alumnos</a>
           <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
         </div>
       </header>
@@ -70,6 +71,7 @@
         <div class="user-bar-actions">
           <button type="button" id="btn-audio-bar" class="btn btn-ghost btn-sm"></button>
           <a href="/index.html" class="btn btn-ghost btn-sm">Inicio / Objetivos</a>
+          <a href="/seguimiento.html" id="nav-seguimiento-bar" class="btn btn-outline btn-sm" style="display:none;" hidden>📊 Seguimiento de Alumnos</a>
           <a href="/tablero.html" class="btn btn-gold btn-sm">🏆 Tablero en vivo</a>
           <button type="button" id="btn-logout" class="btn btn-danger-outline btn-sm">Cerrar sesión</button>
         </div>
@@ -1437,9 +1439,26 @@
           renderCoursesArea();
         }
 
+        function syncSuperAdminNav(isSuperAdmin) {
+          const topBtn = document.getElementById('nav-seguimiento-top');
+          const barBtn = document.getElementById('nav-seguimiento-bar');
+          const show = Boolean(isSuperAdmin);
+          [topBtn, barBtn].forEach((el) => {
+            if (!el) return;
+            el.hidden = !show;
+            el.style.display = show ? 'inline-flex' : 'none';
+          });
+        }
+
         bestMap = Object.assign({}, ND.getLocalScores());
+        syncSuperAdminNav(Boolean(activeUser && activeUser.is_super_admin));
         renderHub();
         syncScoresAndStats().then(renderHub);
+        if (ND.checkAdminSession) {
+          ND.checkAdminSession().then((st) => {
+            syncSuperAdminNav(Boolean(st && st.is_super_admin));
+          }).catch(() => {});
+        }
       })();
     </script>
   </body>

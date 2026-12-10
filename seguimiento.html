@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Seguimiento de Alumnos · Concentrado Maestro (Grupo 5)</title>
+    <meta name="description" content="Módulo privado de seguimiento semanal, historial inmutable, matriz de estatus y gradebooks para Ciberseguridad Grupo 5." />
+    <link rel="stylesheet" href="/css/app.css?v=20261208" />
+    <script>
+      try {
+        if (localStorage.getItem('nd_cyber_theme_v1') === 'guinda') {
+          document.documentElement.setAttribute('data-theme', 'guinda');
+        }
+        var rawUser = localStorage.getItem('nd_cyber_user_v1');
+        var parsedUser = rawUser ? JSON.parse(rawUser) : null;
+        if (!parsedUser || !parsedUser.alias) {
+          window.location.replace('/index.html?auth=required');
+        }
+      } catch (e) {
+        window.location.replace('/index.html?auth=required');
+      }
+    </script>
+    <style>
+      .seg-shell {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 18px 18px 52px;
+      }
+      .seg-topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        margin-bottom: 16px;
+        color: #FFFFFF;
+      }
+      .seg-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .seg-brand-mark {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        background: var(--surface-shield);
+        border: 1px solid rgba(201, 162, 39, 0.5);
+        display: grid;
+        place-items: center;
+        color: var(--gold);
+        flex-shrink: 0;
+      }
+      .seg-title {
+        margin: 0;
+        font-size: clamp(1.2rem, 2.2vw, 1.65rem);
+        font-weight: 800;
+        color: #FFFFFF;
+        letter-spacing: -0.01em;
+      }
+      .seg-sub {
+        margin: 2px 0 0;
+        font-size: 0.85rem;
+        color: rgba(246, 242, 234, 0.82);
+      }
+      .seg-top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .seg-gate-card {
+        max-width: 480px;
+        margin: 48px auto;
+        background: var(--card);
+        color: var(--ink);
+        border-radius: var(--radius);
+        border: 1px solid var(--border-strong);
+        box-shadow: var(--shadow);
+        padding: 28px;
+      }
+      .seg-gate-card h2 {
+        margin: 0 0 6px;
+        font-size: 1.28rem;
+        color: var(--green-deep);
+      }
+      .seg-gate-card p {
+        margin: 0 0 18px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .seg-workspace {
+        background: #FFFFFF;
+        color: #1E293B;
+        border-radius: 14px;
+        border: 1px solid rgba(15, 23, 42, 0.14);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .seg-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 18px;
+        background: #F8FAFC;
+        border-bottom: 1px solid #E2E8F0;
+      }
+      .seg-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        background: #E2E8F0;
+        border-radius: 10px;
+      }
+      .seg-tab {
+        border: none;
+        background: transparent;
+        color: #334155;
+        padding: 8px 13px;
+        border-radius: 7px;
+        font-size: 0.84rem;
+        font-weight: 700;
+        white-space: nowrap;
+        transition: background-color 0.15s, color 0.15s;
+      }
+      .seg-tab:hover {
+        color: #0F172A;
+      }
+      .seg-tab.active {
+        background: #0F172A;
+        color: #FFFFFF;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
+      }
+      .seg-toolbar-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .seg-select, .seg-input {
+        height: 36px;
+        padding: 0 11px;
+        border: 1px solid #CBD5E1;
+        border-radius: 8px;
+        background: #FFFFFF;
+        color: #0F172A;
+        font-size: 0.85rem;
+        font-family: inherit;
+      }
+      .seg-input-search {
+        min-width: 240px;
+      }
+      .seg-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid #CBD5E1;
+        background: #FFFFFF;
+        color: #0F172A;
+        font-size: 0.84rem;
+        font-weight: 700;
+        white-space: nowrap;
+        transition: background-color 0.15s, border-color 0.15s;
+      }
+      .seg-btn:hover:not(:disabled) {
+        background: #F1F5F9;
+        border-color: #94A3B8;
+      }
+      .seg-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .seg-btn-primary {
+        background: #0B3D2E;
+        color: #FFFFFF;
+        border-color: #0B3D2E;
+      }
+      [data-theme="guinda"] .seg-btn-primary {
+        background: #691C32;
+        border-color: #691C32;
+      }
+      .seg-btn-primary:hover:not(:disabled) {
+        background: #16513F;
+        border-color: #16513F;
+      }
+      [data-theme="guinda"] .seg-btn-primary:hover:not(:disabled) {
+        background: #8C2744;
+        border-color: #8C2744;
+      }
+      .seg-btn-navy {
+        background: #0F172A;
+        color: #FFFFFF;
+        border-color: #0F172A;
+      }
+      .seg-btn-navy:hover:not(:disabled) {
+        background: #1E293B;
+      }
+
+      /* Uploader Drawer */
+      .seg-uploader {
+        padding: 18px 20px;
+        background: #F8FAFC;
+        border-bottom: 1px solid #CBD5E1;
+      }
+      .seg-uploader-grid {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 18px;
+        align-items: start;
+      }
+      @media (max-width: 960px) {
+        .seg-uploader-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .seg-dropzone {
+        border: 2px dashed #64748B;
+        border-radius: 12px;
+        background: #FFFFFF;
+        padding: 24px 18px;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color 0.15s, background-color 0.15s;
+      }
+      .seg-dropzone.dragover {
+        border-color: #0B3D2E;
+        background: #ECFDF5;
+      }
+      .seg-dropzone h3 {
+        margin: 0 0 6px;
+        font-size: 1rem;
+        color: #0F172A;
+      }
+      .seg-dropzone p {
+        margin: 0 0 12px;
+        font-size: 0.84rem;
+        color: #475569;
+      }
+      .seg-upload-controls {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 14px 16px;
+        display: grid;
+        gap: 10px;
+      }
+      .seg-field-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .seg-field label {
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #334155;
+        margin-bottom: 4px;
+      }
+      .seg-field select, .seg-field input {
+        width: 100%;
+      }
+      .seg-queue-table-wrap {
+        margin-top: 14px;
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        overflow-x: auto;
+      }
+
+      /* View Container */
+      .seg-view-body {
+        padding: 18px 20px 24px;
+      }
+      .seg-kpis {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(120px, 1fr));
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      @media (max-width: 1180px) {
+        .seg-kpis {
+          grid-template-columns: repeat(4, minmax(120px, 1fr));
+        }
+      }
+      @media (max-width: 640px) {
+        .seg-kpis {
+          grid-template-columns: repeat(2, minmax(120px, 1fr));
+        }
+      }
+      .seg-kpi {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        padding: 12px 13px;
+      }
+      .seg-kpi-lbl {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #475569;
+      }
+      .seg-kpi-val {
+        font-size: 1.55rem;
+        font-weight: 800;
+        color: #0F172A;
+        line-height: 1.2;
+        margin-top: 4px;
+      }
+      .seg-kpi-sub {
+        font-size: 0.72rem;
+        color: #64748B;
+        margin-top: 3px;
+      }
+      .seg-kpi.kpi-green .seg-kpi-val { color: #15803D; }
+      .seg-kpi.kpi-amber .seg-kpi-val { color: #B45309; }
+      .seg-kpi.kpi-red .seg-kpi-val { color: #B91C1C; }
+      .seg-kpi.kpi-blue .seg-kpi-val { color: #1D4ED8; }
+
+      .seg-exec-grid {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr;
+        gap: 18px;
+        margin-bottom: 20px;
+        align-items: start;
+      }
+      @media (max-width: 1040px) {
+        .seg-exec-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .seg-panel {
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        background: #FFFFFF;
+        padding: 16px;
+      }
+      .seg-panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+      }
+      .seg-panel-title {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 800;
+        color: #0F172A;
+      }
+      .seg-donut-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 20px;
+      }
+      .seg-donut-legend {
+        flex: 1;
+        min-width: 210px;
+        display: grid;
+        gap: 6px;
+      }
+      .seg-legend-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.82rem;
+        padding: 4px 6px;
+        border-radius: 6px;
+      }
+      .seg-legend-row:hover {
+        background: #F8FAFC;
+      }
+      .seg-legend-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg-swatch {
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        flex-shrink: 0;
+      }
+
+      /* Filter Bar & Tables with Sticky Headers */
+      .seg-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .seg-filter-group {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg-table-scroll {
+        width: 100%;
+        max-height: 62vh;
+        overflow: auto;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        background: #FFFFFF;
+      }
+      .seg-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 0.8rem;
+      }
+      .seg-table th, .seg-table td {
+        padding: 7px 10px;
+        border-bottom: 1px solid #E2E8F0;
+        border-right: 1px solid #F1F5F9;
+        text-align: left;
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+      .seg-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: #0F172A;
+        color: #FFFFFF;
+        font-weight: 700;
+        font-size: 0.76rem;
+        border-bottom: 1px solid #334155;
+        border-right: 1px solid #1E293B;
+      }
+      .seg-table thead tr.seg-head-row-2 th {
+        top: 31px;
+        z-index: 3;
+        background: #1E293B;
+        font-size: 0.72rem;
+        padding: 5px 7px;
+        text-align: center;
+      }
+      .seg-table tbody tr:hover td {
+        background: #F8FAFC;
+      }
+      .seg-sticky-col-1 {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        background: #FFFFFF;
+        min-width: 185px;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .seg-sticky-col-2 {
+        position: sticky;
+        left: 185px;
+        z-index: 2;
+        background: #FFFFFF;
+        min-width: 195px;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border-right: 2px solid #CBD5E1 !important;
+      }
+      .seg-table thead th.seg-sticky-col-1,
+      .seg-table thead th.seg-sticky-col-2 {
+        z-index: 5;
+        background: #0F172A;
+      }
+      .seg-table tbody tr:hover td.seg-sticky-col-1,
+      .seg-table tbody tr:hover td.seg-sticky-col-2 {
+        background: #F1F5F9;
+      }
+
+      /* Semantic Status Text Cells (color + text, zero decorative pills) */
+      .st-cell {
+        font-weight: 700;
+        font-size: 0.76rem;
+        padding: 3px 7px;
+        border-radius: 5px;
+        display: inline-block;
+      }
+      .st-activo { background: #DCFCE7; color: #166534; }
+      .st-riesgo { background: #FEF3C7; color: #92400E; }
+      .st-inactivo { background: #F1F5F9; color: #475569; }
+      .st-pendiente { background: #DBEAFE; color: #1E40AF; }
+      .st-ausente { background: #FFEDD5; color: #9A3412; }
+      .st-inconcluso { background: #EDE9FE; color: #5B21B6; }
+      .st-baja { background: #FEE2E2; color: #991B1B; }
+
+      .al-entiempo { background: #DCFCE7; color: #166534; }
+      .al-rezagado { background: #FEF3C7; color: #92400E; }
+      .al-critico { background: #FEE2E2; color: #991B1B; }
+
+      /* Matrix Compact Codes */
+      .mx-cell {
+        text-align: center !important;
+        font-weight: 800;
+        font-size: 0.73rem;
+        padding: 5px 6px !important;
+        min-width: 34px;
+      }
+      .mx-CC { background: #DCFCE7 !important; color: #166534 !important; }
+      .mx-IC { background: #FEF3C7 !important; color: #92400E !important; }
+      .mx-IV { background: #FFEDD5 !important; color: #9A3412 !important; }
+      .mx-DB { background: #FEE2E2 !important; color: #991B1B !important; }
+      .mx-none { color: #94A3B8 !important; font-weight: 500; }
+
+      /* Gradebook Traffic Light */
+      .gr-green { background: #DCFCE7 !important; color: #166534 !important; font-weight: 700; }
+      .gr-amber { background: #FEF3C7 !important; color: #92400E !important; font-weight: 700; }
+      .gr-red { background: #FEE2E2 !important; color: #991B1B !important; font-weight: 700; }
+
+      .seg-week-strip {
+        display: flex;
+        gap: 3px;
+        align-items: center;
+      }
+      .seg-wk-chip {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 21px;
+        border-radius: 4px;
+        font-size: 0.68rem;
+        font-weight: 800;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+      }
+
+      .seg-course-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      .seg-course-btn {
+        border: 1px solid #CBD5E1;
+        background: #F8FAFC;
+        color: #334155;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 0.8rem;
+        font-weight: 700;
+      }
+      .seg-course-btn.active {
+        background: #0F172A;
+        color: #FFFFFF;
+        border-color: #0F172A;
+      }
+
+      .seg-pager {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 0.82rem;
+        color: #475569;
+      }
+      .seg-empty {
+        text-align: center;
+        padding: 42px 20px;
+        color: #475569;
+      }
+      .seg-empty h3 {
+        margin: 0 0 6px;
+        color: #0F172A;
+      }
+      .seg-legend-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        font-size: 0.78rem;
+        color: #334155;
+        margin-bottom: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CIBERSEGURIDAD GRUPO 5
+    </div>
+
+    <main class="seg-shell">
+      <header class="seg-topbar">
+        <div class="seg-brand">
+          <div class="seg-brand-mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 3v18h18" />
+              <path d="M7 15l4-4 4 3 5-6" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="seg-title">Seguimiento de Alumnos · Concentrado Maestro</h1>
+            <p class="seg-sub">Ciberseguridad Grupo 5 · Historial Semanal Inmutable (24 Ago – 23 Dic 2026)</p>
+          </div>
+        </div>
+        <div class="seg-top-actions">
+          <div id="theme-switcher-seg"></div>
+          <button type="button" id="btn-seg-lock" class="btn btn-ghost btn-sm" hidden>🔒 Bloquear</button>
+          <a href="/actividades.html" class="btn btn-outline btn-sm">← Actividades</a>
+        </div>
+      </header>
+
+      <!-- Estado de verificación / 403 / Contraseña Super Admin -->
+      <section id="seg-gate" class="seg-gate-card">
+        <h2 id="gate-title">Verificando acceso...</h2>
+        <p id="gate-desc">Validando sesión de Super Administrador con el servidor.</p>
+        <div id="gate-msg" aria-live="polite"></div>
+
+        <form id="gate-setup-form" hidden novalidate>
+          <div class="form-field">
+            <label for="inp-setup-pw">Nueva contraseña de Super Administrador (mín. 8 caracteres)</label>
+            <input type="password" id="inp-setup-pw" class="form-input" minlength="8" maxlength="128" required autocomplete="new-password" />
+          </div>
+          <div class="form-field">
+            <label for="inp-setup-confirm">Confirmar contraseña</label>
+            <input type="password" id="inp-setup-confirm" class="form-input" minlength="8" maxlength="128" required autocomplete="new-password" />
+          </div>
+          <button type="submit" id="btn-setup-submit" class="btn btn-primary" style="width:100%;">Guardar contraseña y entrar</button>
+        </form>
+
+        <form id="gate-unlock-form" hidden novalidate>
+          <div class="form-field">
+            <label for="inp-unlock-pw">Contraseña de Super Administrador</label>
+            <input type="password" id="inp-unlock-pw" class="form-input" maxlength="128" required autocomplete="current-password" />
+          </div>
+          <button type="submit" id="btn-unlock-submit" class="btn btn-primary" style="width:100%;">Desbloquear Concentrado Maestro</button>
+        </form>
+
+        <div id="gate-denied-actions" hidden style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+          <a href="/actividades.html" class="btn btn-primary">← Volver a Actividades</a>
+          <a href="/index.html" class="btn btn-outline">Ir a Inicio</a>
+        </div>
+      </section>
+
+      <!-- Espacio de Trabajo Principal (Desbloqueado) -->
+      <section id="seg-workspace" class="seg-workspace" hidden>
+        <div class="seg-toolbar">
+          <nav class="seg-tabs" role="tablist" aria-label="Vistas de Seguimiento">
+            <button type="button" class="seg-tab active" data-seg-tab="ejecutivo" role="tab" aria-selected="true">1. Tablero Ejecutivo</button>
+            <button type="button" class="seg-tab" data-seg-tab="maestro" role="tab" aria-selected="false">2. Concentrado Maestro</button>
+            <button type="button" class="seg-tab" data-seg-tab="matriz" role="tab" aria-selected="false">3. Histórico de Estatus</button>
+            <button type="button" class="seg-tab" data-seg-tab="gradebooks" role="tab" aria-selected="false">4. Gradebooks C1–C7</button>
+            <button type="button" class="seg-tab" data-seg-tab="recuperados" role="tab" aria-selected="false">5. Alumnos Recuperados</button>
+          </nav>
+
+          <div class="seg-toolbar-right">
+            <label for="sel-active-week" style="font-size:0.78rem;font-weight:700;color:#475569;">Corte:</label>
+            <select id="sel-active-week" class="seg-select tabular-nums" title="Semana de corte visualizada"></select>
+            <button type="button" id="btn-toggle-upload" class="seg-btn seg-btn-primary">+ Cargar Semana</button>
+            <button type="button" id="btn-export-csv" class="seg-btn seg-btn-navy">Exportar Excel/CSV</button>
+          </div>
+        </div>
+
+        <!-- Módulo Cargar Semana (Drag & Drop CSV) -->
+        <div id="seg-uploader" class="seg-uploader" hidden>
+          <div class="seg-uploader-grid">
+            <div>
+              <div id="seg-dropzone" class="seg-dropzone" tabindex="0" role="button" aria-label="Zona para arrastrar o seleccionar archivos CSV">
+                <h3>Arrastra aquí tus CSVs de Cisco NetAcad</h3>
+                <p>Convención: <code>CS{curso}_{grupo}_{TIPO}_{ddmmaaaa}.csv</code> (ej. <code>CS1_5_ESTATUS_07122026.csv</code>, <code>CS7_5_GRADEBOOK_07122026.csv</code>)</p>
+                <input type="file" id="inp-csv-files" accept=".csv,text/csv" multiple hidden />
+                <button type="button" id="btn-pick-files" class="seg-btn">Seleccionar archivos CSV</button>
+              </div>
+              <div id="upload-msg" style="margin-top:10px;" aria-live="polite"></div>
+            </div>
+
+            <div class="seg-upload-controls">
+              <div class="seg-field-row">
+                <div class="seg-field">
+                  <label for="up-week">Semana de corte (Sem 1 – Sem 18)</label>
+                  <select id="up-week" class="seg-select tabular-nums"></select>
+                </div>
+                <div class="seg-field">
+                  <label for="up-cutoff">Fecha de corte (yyyy-mm-dd)</label>
+                  <input type="date" id="up-cutoff" class="seg-input tabular-nums" />
+                </div>
+              </div>
+
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:#334155;cursor:pointer;">
+                <input type="checkbox" id="up-replace-week" />
+                <span>Reemplazar archivos cargados previamente en esta misma semana</span>
+              </label>
+
+              <label id="up-past-lock-wrap" hidden style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:#991B1B;font-weight:600;cursor:pointer;">
+                <input type="checkbox" id="up-allow-past" />
+                <span>Desbloquear corrección en semana anterior (normalmente congelada)</span>
+              </label>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button type="button" id="btn-save-week" class="seg-btn seg-btn-primary" disabled>Guardar Semana en Historial</button>
+                <button type="button" id="btn-clear-queue" class="seg-btn">Limpiar lista</button>
+                <button type="button" id="btn-close-upload" class="seg-btn">Cerrar</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="up-queue-wrap" class="seg-queue-table-wrap" hidden>
+            <table class="seg-table">
+              <thead>
+                <tr>
+                  <th>Archivo</th>
+                  <th>Curso</th>
+                  <th>Tipo</th>
+                  <th>Registros válidos</th>
+                  <th>Detalle / Columnas</th>
+                  <th>Quitar</th>
+                </tr>
+              </thead>
+              <tbody id="up-queue-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Contenido dinámico de la pestaña activa -->
+        <div id="seg-view-body" class="seg-view-body"></div>
+      </section>
+    </main>
+
+    <script src="/js/jsencrypt.min.js"></script>
+    <script src="/js/common.js?v=20261208"></script>
+    <script src="/js/seguimiento.js?v=20261209"></script>
+  </body>
+</html>

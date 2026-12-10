@@ -160,6 +160,7 @@
     const clean = {
       id: user.id !== undefined ? user.id : null,
       alias: String(user.alias),
+      is_super_admin: Boolean(user.is_super_admin),
     };
     if (user.registered_at) {
       clean.registered_at = String(user.registered_at);
@@ -192,7 +193,17 @@
     localStorage.setItem(USER_KEY, JSON.stringify(clean));
   }
 
-  function logout() {
+  async function logout() {
+    try {
+      sessionStorage.removeItem('nd_preview_admin_session_v1');
+      sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+    } catch {}
+    try {
+      await Promise.race([
+        apiPost({ action: 'logout' }).catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 250)),
+      ]);
+    } catch {}
     localStorage.removeItem(USER_KEY);
     global.location.href = '/index.html';
   }
@@ -410,9 +421,15 @@
       const nextUser = { id: users.length + 1, alias, emailHash, registered_at: nowStr };
       users.push(nextUser);
       localStorage.setItem(PREVIEW_USERS_KEY, JSON.stringify(users));
+      const isSuperAdmin = emailHash === previewHashEmail('tutor.cpfia34@infotec.mx');
+      try {
+        sessionStorage.setItem('nd_preview_admin_session_v1', isSuperAdmin ? '1' : '0');
+        if (!isSuperAdmin) sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      } catch {}
       return Promise.resolve({
         ok: true,
-        user: { id: nextUser.id, alias: nextUser.alias, registered_at: nextUser.registered_at },
+        user: { id: nextUser.id, alias: nextUser.alias, registered_at: nextUser.registered_at, is_super_admin: isSuperAdmin },
+        is_super_admin: isSuperAdmin,
         server_time: nowStr,
       });
     }
@@ -428,11 +445,56 @@
       if (!found) {
         return Promise.reject(new Error('Alias o correo no coinciden en modo preview.'));
       }
+      const isSuperAdmin = emailHash === previewHashEmail('tutor.cpfia34@infotec.mx');
+      try {
+        sessionStorage.setItem('nd_preview_admin_session_v1', isSuperAdmin ? '1' : '0');
+        if (!isSuperAdmin) sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      } catch {}
       return Promise.resolve({
         ok: true,
-        user: { id: found.id, alias: found.alias, registered_at: found.registered_at },
+        user: { id: found.id, alias: found.alias, registered_at: found.registered_at, is_super_admin: isSuperAdmin },
+        is_super_admin: isSuperAdmin,
         server_time: nowStr,
       });
+    }
+
+    if (action === 'logout') {
+      try {
+        sessionStorage.removeItem('nd_preview_admin_session_v1');
+        sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      } catch {}
+      return Promise.resolve({ ok: true, server_time: nowStr });
+    }
+
+    if (action === 'admin_setup') {
+      if (sessionStorage.getItem('nd_preview_admin_session_v1') !== '1') {
+        return Promise.reject(new Error('Acceso denegado: exclusivo para Super Administrador.'));
+      }
+      const pw = String(params.password || '');
+      const cfm = String(params.confirm_password || '');
+      if (pw.length < 8) return Promise.reject(new Error('La contraseña debe tener al menos 8 caracteres.'));
+      if (pw !== cfm) return Promise.reject(new Error('Las contraseñas no coinciden.'));
+      localStorage.setItem('nd_preview_admin_auth_v1', previewHashEmail('nd_adm_' + pw));
+      sessionStorage.setItem('nd_preview_admin_unlocked_v1', '1');
+      return Promise.resolve({ ok: true, configured: true, unlocked: true, preview: true, server_time: nowStr });
+    }
+
+    if (action === 'admin_unlock') {
+      if (sessionStorage.getItem('nd_preview_admin_session_v1') !== '1') {
+        return Promise.reject(new Error('Acceso denegado: exclusivo para Super Administrador.'));
+      }
+      const saved = localStorage.getItem('nd_preview_admin_auth_v1') || '';
+      if (!saved) return Promise.reject(new Error('Aún no se ha configurado la contraseña de Super Administrador.'));
+      if (previewHashEmail('nd_adm_' + String(params.password || '')) !== saved) {
+        return Promise.reject(new Error('Contraseña de Super Administrador incorrecta.'));
+      }
+      sessionStorage.setItem('nd_preview_admin_unlocked_v1', '1');
+      return Promise.resolve({ ok: true, configured: true, unlocked: true, preview: true, server_time: nowStr });
+    }
+
+    if (action === 'admin_lock') {
+      sessionStorage.removeItem('nd_preview_admin_unlocked_v1');
+      return Promise.resolve({ ok: true, unlocked: false, preview: true, server_time: nowStr });
     }
 
     if (action === 'heartbeat') {
@@ -702,6 +764,40 @@
     const data = await apiPost({ action: 'login', alias, email });
     setUser(data.user);
     return data;
+  }
+
+  async function checkAdminSession() {
+    const ctx = await getSecurityContext(false);
+    if (ctx.previewMode) {
+      let isAdmin = false;
+      let configured = false;
+      let unlocked = false;
+      try {
+        isAdmin = sessionStorage.getItem('nd_preview_admin_session_v1') === '1';
+        configured = Boolean(localStorage.getItem('nd_preview_admin_auth_v1'));
+        unlocked = isAdmin && sessionStorage.getItem('nd_preview_admin_unlocked_v1') === '1';
+      } catch {}
+      return { ok: true, is_super_admin: isAdmin, configured, unlocked, preview: true };
+    }
+    try {
+      const res = await fetch(`${API_URL}?action=admin_status&_=${Date.now()}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const { parsed, isJson } = await parseJsonResponseSafe(res);
+      if (!res.ok || !isJson || !parsed) {
+        return { ok: false, is_super_admin: false, configured: false, unlocked: false };
+      }
+      const curUser = getUser();
+      if (curUser && Boolean(curUser.is_super_admin) !== Boolean(parsed.is_super_admin)) {
+        curUser.is_super_admin = Boolean(parsed.is_super_admin);
+        setUser(curUser);
+      }
+      return parsed;
+    } catch {
+      return { ok: false, is_super_admin: false, configured: false, unlocked: false };
+    }
   }
 
   function heartbeat(activity, title, step) {
@@ -1174,6 +1270,10 @@
     logout,
     register,
     login,
+    checkAdminSession,
+    apiPost,
+    getSecurityContext,
+    generateReqId,
     heartbeat,
     getLocalScores,
     setLocalScore,

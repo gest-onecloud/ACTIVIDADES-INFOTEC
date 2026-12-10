@@ -925,6 +925,9 @@
             <a href="/actividades.html" class="btn btn-primary" style="width:100%;" onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
               🚀 Ir a mis Actividades
             </a>
+            <a href="/seguimiento.html" id="nav-seguimiento-cover" class="btn btn-outline" style="width:100%;display:none;" hidden onclick="if(window.ND&&ND.SFX)ND.SFX.click();">
+              📊 Seguimiento de Alumnos
+            </a>
             <button type="button" id="btn-cover-logout" class="btn btn-outline" style="width:100%;">
               Cambiar cuenta / Cerrar sesión
             </button>
@@ -1158,6 +1161,13 @@
           setAuthMode('register');
         });
 
+        function syncCoverAdminLink(show) {
+          const el = document.getElementById('nav-seguimiento-cover');
+          if (!el) return;
+          el.hidden = !show;
+          el.style.display = show ? 'inline-flex' : 'none';
+        }
+
         function renderAuthCard() {
           const user = ND.getUser();
           if (user) {
@@ -1168,9 +1178,14 @@
             const entries = Object.values(localScores || {}).filter((x) => x && typeof x.points === 'number');
             const totalPts = entries.reduce((sum, x) => sum + x.points, 0);
             activeSummaryEl.textContent = `${entries.length} actividad${entries.length === 1 ? '' : 'es'} · ${totalPts} pts`;
+            syncCoverAdminLink(Boolean(user.is_super_admin));
+            if (ND.checkAdminSession) {
+              ND.checkAdminSession().then((st) => syncCoverAdminLink(Boolean(st && st.is_super_admin))).catch(() => {});
+            }
           } else {
             activeView.hidden = true;
             guestView.hidden = false;
+            syncCoverAdminLink(false);
           }
         }
 
@@ -1219,11 +1234,7 @@
 
         btnCoverLogout.addEventListener('click', () => {
           ND.SFX.click();
-          try {
-            localStorage.removeItem(ND.STORAGE_KEY);
-          } catch {}
-          setAuthMode('login');
-          renderAuthCard();
+          ND.logout();
         });
 
         renderAuthCard();

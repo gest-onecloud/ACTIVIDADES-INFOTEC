@@ -1,4 +1,4 @@
-name: Deploy a IONOS por SFTP
+name: Deploy a IONOS por FTP
 
 on:
   push:
@@ -11,20 +11,32 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Borrar carpetas que no se deben subir
-        run: |
-          rm -rf .git
-          rm -rf .github
-          rm -f .gitignore
-
-      - name: Subir a IONOS por SFTP
-        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
+      - name: Desplegar a IONOS protegiendo datos de producción
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
-          username: ${{ secrets.FTP_USERNAME }}
           server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          local_path: './'
-          remote_path: '/'
-          sftp_only: true
-          port: 22
-          delete_remote_files: false
+          local-dir: ./
+          server-dir: /
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/.github/**
+            **/node_modules/**
+            **/dist/**
+            **/src/**
+            **/*.csv
+            **/_private_data/**
+            **/nd_private_data/**
+            **/seguimiento_data/**
+            **/maraton/rooms/**
+            **/active_now.json
+            **/maraton_room.json
+            **/admin_auth.json
+            **/seguimiento_history.json
+            **/used_nonces.json
+            **/*.pem
+            **/*.key
+            **/*.hash

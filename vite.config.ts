@@ -31,7 +31,7 @@ export default defineConfig(() => {
               fs.cpSync(srcPath, destPath, {recursive: true, force: true});
             }
           }
-          const maratonFiles = ['maraton/cards.js', 'maraton/api.php', 'save_score.php', '.htaccess'];
+          const maratonFiles = ['maraton/cards.js', 'maraton/api.php', 'save_score.php', 'seguimiento_api.php', '.htaccess'];
           for (const relFile of maratonFiles) {
             const srcFile = path.resolve(import.meta.dirname, relFile);
             const destFile = path.resolve(distDir, relFile);
@@ -48,6 +48,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
           actividades: path.resolve(import.meta.dirname, 'actividades.html'),
+          seguimiento: path.resolve(import.meta.dirname, 'seguimiento.html'),
           tablero: path.resolve(import.meta.dirname, 'tablero.html'),
           actividad: path.resolve(import.meta.dirname, 'actividad.html'),
           m2_arcade: path.resolve(import.meta.dirname, 'm2_arcade.html'),

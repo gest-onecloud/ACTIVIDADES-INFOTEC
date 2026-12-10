@@ -10,6 +10,7 @@ const REQUIRE_ENCRYPTION = true;
 const ACTIVE_TTL = 90;
 const NONCE_TTL = 600;
 const MAX_ENC_CHUNKS = 64;
+const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
 
 const USERS_HEADER = ['id', 'alias', 'email_hmac', 'email_enc', 'registered_at'];
 const SCORES_HEADER = ['alias', 'activity', 'points', 'attempts', 'recorded_at', 'duration_sec'];
@@ -167,6 +168,28 @@ function ensure_rsa_keypair(string $dataDir): array {
 
 function compute_email_hmac(string $emailLower, string $appSecret): string {
     return hash_hmac('sha256', $emailLower, $appSecret);
+}
+
+function is_super_admin_email_hmac(string $emailHmac, string $appSecret): bool {
+    $adminHmac = compute_email_hmac(mb_strtolower(SUPER_ADMIN_EMAIL, 'UTF-8'), $appSecret);
+    return $emailHmac !== '' && hash_equals($adminHmac, $emailHmac);
+}
+
+function admin_auth_file(string $dataDir): string {
+    return $dataDir . '/admin_auth.json';
+}
+
+function read_admin_auth(string $dataDir): ?array {
+    $file = admin_auth_file($dataDir);
+    if (!file_exists($file)) {
+        return null;
+    }
+    $raw = @file_get_contents($file);
+    $parsed = $raw ? json_decode($raw, true) : null;
+    if (!is_array($parsed) || empty($parsed['password_hash'])) {
+        return null;
+    }
+    return $parsed;
 }
 
 function encrypt_email_gcm(string $emailLower, string $appSecret): string {
@@ -460,13 +483,15 @@ function start_nd_session(): void {
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
     session_name('ND_CYBER_SESS');
     session_set_cookie_params([
         'lifetime' => 7200,
         'path' => '/',
         'httponly' => true,
-        'samesite' => 'Lax',
-        'secure' => false,
+        'samesite' => $isHttps ? 'None' : 'Lax',
+        'secure' => $isHttps,
     ]);
     session_start();
 }
@@ -527,6 +552,20 @@ if ($method === 'GET') {
             'ok' => true,
             'pubkey' => $rsaKeys['public'],
             'token' => $_SESSION['nd_token'],
+            'server_time' => now_cdmx(),
+        ]);
+    }
+
+    if ($action === 'admin_status') {
+        start_nd_session();
+        $isSuperAdmin = !empty($_SESSION['is_super_admin']);
+        $configured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
+        $unlocked = $isSuperAdmin && !empty($_SESSION['admin_unlocked']);
+        respond([
+            'ok' => true,
+            'is_super_admin' => $isSuperAdmin,
+            'configured' => $configured,
+            'unlocked' => $unlocked,
             'server_time' => now_cdmx(),
         ]);
     }
@@ -854,13 +893,25 @@ if ($action === 'register') {
     flock($fp, LOCK_UN);
     fclose($fp);
 
+    $isSuperAdmin = is_super_admin_email_hmac($emailHmac, $appSecret);
+    $_SESSION['is_super_admin'] = $isSuperAdmin;
+    $_SESSION['user_alias'] = $alias;
+    if (!$isSuperAdmin) {
+        $_SESSION['admin_unlocked'] = false;
+    }
+    $adminConfigured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
+
     respond([
         'ok' => true,
         'user' => [
             'id' => $nextId,
             'alias' => $alias,
             'registered_at' => $registeredAt,
+            'is_super_admin' => $isSuperAdmin,
         ],
+        'is_super_admin' => $isSuperAdmin,
+        'admin_configured' => $adminConfigured,
+        'admin_unlocked' => $isSuperAdmin && !empty($_SESSION['admin_unlocked']),
         'server_time' => $registeredAt,
     ]);
 }
@@ -884,18 +935,122 @@ if ($action === 'login') {
             && $u['email_hmac'] !== ''
             && hash_equals($u['email_hmac'], $emailHmac)
         ) {
+            $isSuperAdmin = is_super_admin_email_hmac($emailHmac, $appSecret);
+            $_SESSION['is_super_admin'] = $isSuperAdmin;
+            $_SESSION['user_alias'] = $uAlias;
+            if (!$isSuperAdmin) {
+                $_SESSION['admin_unlocked'] = false;
+            }
+            $adminConfigured = $isSuperAdmin ? (read_admin_auth($dataDir) !== null) : false;
+
             respond([
                 'ok' => true,
                 'user' => [
                     'id' => (int)$u['id'],
                     'alias' => $uAlias,
                     'registered_at' => $u['registered_at'],
+                    'is_super_admin' => $isSuperAdmin,
                 ],
+                'is_super_admin' => $isSuperAdmin,
+                'admin_configured' => $adminConfigured,
+                'admin_unlocked' => $isSuperAdmin && !empty($_SESSION['admin_unlocked']),
                 'server_time' => now_cdmx(),
             ]);
         }
     }
     respond(['ok' => false, 'error' => 'Alias o correo no coinciden con una cuenta registrada.'], 401);
+}
+
+if ($action === 'logout') {
+    $_SESSION['is_super_admin'] = false;
+    $_SESSION['admin_unlocked'] = false;
+    unset($_SESSION['user_alias']);
+    respond([
+        'ok' => true,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'admin_setup') {
+    if (empty($_SESSION['is_super_admin'])) {
+        respond(['ok' => false, 'error' => 'Acceso denegado: exclusivo para Super Administrador.', 'code' => 'FORBIDDEN'], 403);
+    }
+    $password = (string)($input['password'] ?? '');
+    $confirm = (string)($input['confirm_password'] ?? '');
+    if (mb_strlen($password, 'UTF-8') < 8 || mb_strlen($password, 'UTF-8') > 128) {
+        respond(['ok' => false, 'error' => 'La contraseña debe tener entre 8 y 128 caracteres.'], 400);
+    }
+    if (!hash_equals($password, $confirm)) {
+        respond(['ok' => false, 'error' => 'Las contraseñas no coinciden.'], 400);
+    }
+    $authFile = admin_auth_file($dataDir);
+    $lockFp = fopen($dataDir . '/admin_auth.lock', 'c+');
+    if ($lockFp) {
+        flock($lockFp, LOCK_EX);
+    }
+    try {
+        if (read_admin_auth($dataDir) !== null) {
+            respond(['ok' => false, 'error' => 'La contraseña de Super Administrador ya fue configurada previamente.'], 409);
+        }
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        if (!$hash) {
+            respond(['ok' => false, 'error' => 'No se pudo generar el hash de la contraseña.'], 500);
+        }
+        $payload = [
+            'password_hash' => $hash,
+            'created_at' => now_cdmx(),
+            'updated_at' => now_cdmx(),
+        ];
+        if (file_put_contents($authFile, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX) === false) {
+            respond(['ok' => false, 'error' => 'No se pudo guardar admin_auth.json.'], 500);
+        }
+        @chmod($authFile, 0600);
+    } finally {
+        if ($lockFp) {
+            flock($lockFp, LOCK_UN);
+            fclose($lockFp);
+        }
+    }
+    $_SESSION['admin_unlocked'] = true;
+    respond([
+        'ok' => true,
+        'configured' => true,
+        'unlocked' => true,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'admin_unlock') {
+    if (empty($_SESSION['is_super_admin'])) {
+        respond(['ok' => false, 'error' => 'Acceso denegado: exclusivo para Super Administrador.', 'code' => 'FORBIDDEN'], 403);
+    }
+    $password = (string)($input['password'] ?? '');
+    if ($password === '') {
+        respond(['ok' => false, 'error' => 'Ingresa tu contraseña de Super Administrador.'], 400);
+    }
+    $auth = read_admin_auth($dataDir);
+    if ($auth === null) {
+        respond(['ok' => false, 'error' => 'Aún no se ha configurado la contraseña de Super Administrador.', 'code' => 'ADMIN_NOT_CONFIGURED'], 400);
+    }
+    if (!password_verify($password, (string)$auth['password_hash'])) {
+        respond(['ok' => false, 'error' => 'Contraseña de Super Administrador incorrecta.'], 401);
+    }
+    $_SESSION['admin_unlocked'] = true;
+    respond([
+        'ok' => true,
+        'configured' => true,
+        'unlocked' => true,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'admin_lock') {
+    $_SESSION['admin_unlocked'] = false;
+    respond([
+        'ok' => true,
+        'unlocked' => false,
+        'server_time' => now_cdmx(),
+    ]);
 }
 
 if ($action === 'heartbeat') {
