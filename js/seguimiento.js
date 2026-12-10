@@ -64,7 +64,7 @@
     matriz: { q: '', code: 'all', weekSlice: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     gradebooks: { course: 'C1', traffic: 'all', q: '', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     recuperados: { q: '', week: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
-    ranking: { scope: 'general', minFilter: 'all', q: '', projector: false, page: 1, pageSize: 50 },
+    ranking: { scope: 'general', minFilter: 'all', q: '', projector: false, page: 1, pageSize: 'all' },
   };
 
   // DOM helpers
@@ -292,6 +292,42 @@
     return Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
   }
 
+  function getEffectiveCourseGrade(c) {
+    if (!c) return null;
+    const clamp = (v) => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return null;
+      return Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
+    };
+    const cg = clamp(c.class_grade);
+    const av = clamp(c.average);
+    const fe = clamp(c.final_exam);
+
+    const modVals = [];
+    let modMax = null;
+    if (c.modules) {
+      for (const mVal of Object.values(c.modules)) {
+        const mn = clamp(mVal);
+        if (mn !== null) {
+          modVals.push(mn);
+          if (modMax === null || mn > modMax) modMax = mn;
+        }
+      }
+    }
+    const modAvg = modVals.length > 0 ? Math.round((modVals.reduce((a, b) => a + b, 0) / modVals.length) * 10) / 10 : null;
+
+    if (cg !== null && cg > 0) return cg;
+    if (av !== null && av > 0) return av;
+    if (fe !== null && fe > 0) return fe;
+    if (modAvg !== null && modMax !== null && modMax > 0) return modAvg;
+    if (cg !== null) return cg;
+    if (av !== null) return av;
+    if (fe !== null) return fe;
+    if (modAvg !== null) return modAvg;
+    return null;
+  }
+
   function classifyStudentWeekClient(st, cutoffDate) {
     const courses = st.courses || {};
     const verified = String(st.verified || '');
@@ -352,7 +388,7 @@
         hasNonCCPositiveActivity = true;
       }
 
-      const grade = cg ?? av ?? fe;
+      const grade = getEffectiveCourseGrade(c);
       if (grade !== null) {
         gradeSum += grade;
         evaluatedCount++;
@@ -451,6 +487,9 @@
         if (evalRes.promote) {
           c.code = 'CC';
           c.status_raw = 'CURSO COMPLETADO';
+        } else if ((!c.code || c.code === '-') && getEffectiveCourseGrade(c) !== null) {
+          c.code = 'IC';
+          if (!c.status_raw) c.status_raw = 'INSCRITO';
         }
       }
     }
@@ -500,9 +539,8 @@
           courseCounts[ck][c.code]++;
           courseCounts[ck].assigned++;
         }
-        const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
-        if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
-          const gf = Number(g);
+        const gf = getEffectiveCourseGrade(c);
+        if (gf !== null) {
           courseCounts[ck].grade_sum += gf;
           courseCounts[ck].grade_cnt++;
           if (gf > 0) {
@@ -1118,9 +1156,15 @@
     }
     if (avgIdx !== -1) picked.add(avgIdx);
 
+    const finalExamIdx = findCol(
+      ['examen final del curso', 'curso examen final', 'course final exam', 'examen final', 'final exam', 'final assessment', 'evaluacion final'],
+      { exclude: picked, skipBooleanCols: true }
+    );
+    if (finalExamIdx !== -1) picked.add(finalExamIdx);
+
     let detectedType = meta.type;
     if (!detectedType) {
-      if (classGradeIdx !== -1 || avgIdx !== -1) detectedType = 'GRADEBOOK';
+      if (classGradeIdx !== -1 || avgIdx !== -1 || finalExamIdx !== -1) detectedType = 'GRADEBOOK';
       else if (statusColIdx !== -1) detectedType = 'ESTATUS';
       else detectedType = 'ESTATUS';
     }
@@ -1139,12 +1183,6 @@
     if (invDateIdx !== -1) picked.add(invDateIdx);
     const enrDateIdx = findCol(['fecha de inscripcion', 'enrollment date'], { exclude: picked });
     if (enrDateIdx !== -1) picked.add(enrDateIdx);
-
-    const finalExamIdx = findCol(
-      ['examen final del curso', 'curso examen final', 'course final exam', 'examen final', 'final exam', 'final assessment', 'evaluacion final'],
-      { exclude: picked, skipBooleanCols: true }
-    );
-    if (finalExamIdx !== -1) picked.add(finalExamIdx);
 
     const completedColIdx = findCol(
       ['curso completado', 'course completed', 'course completion', 'completado', 'completed', 'curso aprobado', 'aprobado', 'finalizado'],
@@ -1440,21 +1478,57 @@
     const roster = state.history.roster || {};
     const studentsMap = weekObj?.students || {};
     const emails = new Set([...Object.keys(roster), ...Object.keys(studentsMap)]);
+    const numericModulesByCourse = weekObj ? getCourseNumericModulesMapClient(weekObj) : {};
+    const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
+    const wkLabel = weekObj?.week ? `Sem ${weekObj.week}` : '';
     const list = [];
     for (const email of emails) {
       const r = roster[email] || {};
       const st = studentsMap[email] || null;
+      const evalCourses = {};
+      const compWeeks = Object.assign({}, r.completion_weeks || {});
+
+      if (st && st.courses) {
+        for (const ck of COURSE_KEYS) {
+          const origC = st.courses[ck];
+          if (!origC) continue;
+          const evalRes = shouldPromoteCourseToCC(origC, numericModulesByCourse[ck] || []);
+          const promoteCode = evalRes.promote ? 'CC' : (!origC.code || origC.code === '-') && getEffectiveCourseGrade(origC) !== null ? 'IC' : origC.code;
+          evalCourses[ck] =
+            evalRes.needsBackfill || evalRes.promote || promoteCode !== origC.code
+              ? Object.assign({}, origC, {
+                  class_grade: evalRes.needsBackfill ? evalRes.backfilledCg : origC.class_grade,
+                  code: promoteCode,
+                  status_raw: evalRes.promote ? 'CURSO COMPLETADO' : promoteCode === 'IC' && !origC.status_raw ? 'INSCRITO' : origC.status_raw,
+                })
+              : origC;
+          if (evalCourses[ck].code === 'CC' && wkLabel && !compWeeks[ck]) {
+            compWeeks[ck] = wkLabel;
+          }
+        }
+      }
+
+      const liveMetrics = st
+        ? classifyStudentWeekClient(
+            {
+              verified: st.verified || r.verified || '',
+              courses: evalCourses,
+            },
+            cutoffDate
+          )
+        : null;
+
       list.push({
         email,
         name: st?.name || r.name || email,
         academy_id: st?.academy_id || r.academy_id || '',
         verified: st?.verified || r.verified || '',
-        status_operativo: st?.status_operativo || 'Ausente',
-        alert: st?.alert || 'Crítico',
-        evaluated_count: st?.evaluated_count ?? 0,
-        avg_grade: st?.avg_grade ?? 0,
-        courses: st?.courses || {},
-        completion_weeks: r.completion_weeks || {},
+        status_operativo: liveMetrics ? liveMetrics.status_operativo : 'Ausente',
+        alert: liveMetrics ? liveMetrics.alert : 'Crítico',
+        evaluated_count: liveMetrics ? liveMetrics.evaluated_count : 0,
+        avg_grade: liveMetrics ? liveMetrics.avg_grade : 0,
+        courses: evalCourses,
+        completion_weeks: compWeeks,
       });
     }
     list.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
@@ -1514,13 +1588,15 @@
   }
 
   function renderPaginationHtml(totalItems, page, pageSize, prefix) {
-    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-    const safePage = Math.min(Math.max(1, page), totalPages);
-    const startIdx = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
-    const endIdx = Math.min(totalItems, safePage * pageSize);
+    const isAll = pageSize === 'all' || Number(pageSize) <= 0;
+    const effectiveSize = isAll ? Math.max(1, totalItems) : Number(pageSize);
+    const totalPages = isAll ? 1 : Math.max(1, Math.ceil(totalItems / effectiveSize));
+    const safePage = isAll ? 1 : Math.min(Math.max(1, page), totalPages);
+    const startIdx = totalItems === 0 ? 0 : (safePage - 1) * effectiveSize + 1;
+    const endIdx = isAll ? totalItems : Math.min(totalItems, safePage * effectiveSize);
     return `
       <div class="seg-pager">
-        <div>Mostrando <strong class="tabular-nums">${startIdx}–${endIdx}</strong> de <strong class="tabular-nums">${totalItems}</strong> registros</div>
+        <div>Mostrando <strong class="tabular-nums">${startIdx}–${endIdx}</strong> de <strong class="tabular-nums">${totalItems}</strong> registros${isAll && totalItems > 0 ? ' (Todos visibles)' : ''}</div>
         <div style="display:flex;align-items:center;gap:6px;">
           <button type="button" class="seg-btn" data-page-act="${prefix}:prev" ${safePage <= 1 ? 'disabled' : ''}>← Anterior</button>
           <span class="tabular-nums">Página <strong>${safePage}</strong> / ${totalPages}</span>
@@ -1615,6 +1691,7 @@
     const numericModulesByCourse = getCourseNumericModulesMapClient(weekObj);
     let pendingPromotions = 0;
     let missingBackfill = 0;
+    let staleStudentMetrics = 0;
 
     const courseStats = {};
     for (const ck of COURSE_KEYS) {
@@ -1629,17 +1706,26 @@
         const evalRes = shouldPromoteCourseToCC(origC, numericModulesByCourse[ck] || []);
         if (evalRes.needsBackfill) missingBackfill++;
         if (evalRes.promote) pendingPromotions++;
+        const promoteCode = evalRes.promote ? 'CC' : (!origC.code || origC.code === '-') && getEffectiveCourseGrade(origC) !== null ? 'IC' : origC.code;
+        if (promoteCode !== origC.code && !evalRes.promote) pendingPromotions++;
         evalCourses[ck] =
-          evalRes.needsBackfill || evalRes.promote
+          evalRes.needsBackfill || evalRes.promote || promoteCode !== origC.code
             ? Object.assign({}, origC, {
                 class_grade: evalRes.needsBackfill ? evalRes.backfilledCg : origC.class_grade,
-                code: evalRes.promote ? 'CC' : origC.code,
-                status_raw: evalRes.promote ? 'CURSO COMPLETADO' : origC.status_raw,
+                code: promoteCode,
+                status_raw: evalRes.promote ? 'CURSO COMPLETADO' : promoteCode === 'IC' && !origC.status_raw ? 'INSCRITO' : origC.status_raw,
               })
             : origC;
       }
 
       const m = classifyStudentWeekClient(Object.assign({}, st, { courses: evalCourses }), cutoffDate);
+      if (
+        Number(st.evaluated_count ?? -1) !== m.evaluated_count ||
+        Math.round(Number(st.avg_grade ?? -1) * 10) !== Math.round(m.avg_grade * 10) ||
+        st.status_operativo !== m.status_operativo
+      ) {
+        staleStudentMetrics++;
+      }
       statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
       if (m.has_cc) withCC++;
       if (m.has_class_grade_gt0) withClassGradeGt0++;
@@ -1661,9 +1747,8 @@
         if (code === 'CC' || code === 'IC' || code === 'IV' || code === 'DB') {
           courseStats[ck][code]++;
         }
-        const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
-        if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
-          const gf = Number(g);
+        const gf = getEffectiveCourseGrade(c);
+        if (gf !== null) {
           courseStats[ck].globalSum += gf;
           courseStats[ck].globalCnt++;
           if (gf > 0) {
@@ -1688,6 +1773,7 @@
       total > 0 &&
       (pendingPromotions > 0 ||
         missingBackfill > 0 ||
+        staleStudentMetrics > 0 ||
         savedHasLegacy ||
         savedSummary.activos_en_tiempo === undefined ||
         Number(savedSummary.activos ?? -1) !== statusCounts.Activo ||
@@ -2648,15 +2734,11 @@
         kind: 'grade',
         getDisplay: (st) => {
           const c = st.courses?.[ck];
-          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
+          const g = getEffectiveCourseGrade(c);
           const code = c?.code || '-';
-          return g !== null && g !== undefined ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
+          return g !== null ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
         },
-        getNum: (st) => {
-          const c = st.courses?.[ck];
-          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
-          return g !== null && g !== undefined && Number.isFinite(Number(g)) ? Number(g) : null;
-        },
+        getNum: (st) => getEffectiveCourseGrade(st.courses?.[ck]),
         getCode: (st) => st.courses?.[ck]?.code || '-',
       });
     }
@@ -2736,10 +2818,10 @@
 
         const courseGradeCells = COURSE_KEYS.map((ck) => {
           const c = st.courses?.[ck];
-          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
+          const g = getEffectiveCourseGrade(c);
           const code = c?.code || '-';
-          const gText = g !== null && g !== undefined ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
-          const cls = g !== null && g !== undefined ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const gText = g !== null ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
+          const cls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
           return `<td class="tabular-nums ${cls}" style="text-align:center;">${ND.esc(gText)}</td>`;
         }).join('');
 
@@ -3113,14 +3195,8 @@
         key: 'class_grade',
         label: `Class Grade % (Sem ${state.activeWeek})`,
         kind: 'numeric',
-        getDisplay: (st) => {
-          const c = st.courses?.[course] || {};
-          return numDisp(c.class_grade ?? c.average ?? c.final_exam ?? null);
-        },
-        getNum: (st) => {
-          const c = st.courses?.[course] || {};
-          return numVal(c.class_grade ?? c.average ?? c.final_exam ?? null);
-        },
+        getDisplay: (st) => numDisp(getEffectiveCourseGrade(st.courses?.[course])),
+        getNum: (st) => numVal(getEffectiveCourseGrade(st.courses?.[course])),
       }
     );
 
@@ -3134,11 +3210,11 @@
         extraStyle: `text-align:center;${has ? '' : 'opacity:0.55;'}`,
         getDisplay: (st) => {
           const wkC = state.history.weeks?.[String(w.week)]?.students?.[st.email]?.courses?.[course];
-          return numDisp(wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null);
+          return numDisp(getEffectiveCourseGrade(wkC));
         },
         getNum: (st) => {
           const wkC = state.history.weeks?.[String(w.week)]?.students?.[st.email]?.courses?.[course];
-          return numVal(wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null);
+          return numVal(getEffectiveCourseGrade(wkC));
         },
       });
     }
@@ -3156,8 +3232,7 @@
 
     const base = all.filter((st) => {
       if (q && !st.name.toLowerCase().includes(q) && !st.email.toLowerCase().includes(q)) return false;
-      const c = st.courses?.[course];
-      const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
+      const g = getEffectiveCourseGrade(st.courses?.[course]);
       if (traffic === 'green' && !(g !== null && g >= 70)) return false;
       if (traffic === 'amber' && !(g !== null && g > 0 && g < 70)) return false;
       if (traffic === 'red' && !(g !== null && g === 0)) return false;
@@ -3216,12 +3291,12 @@
 
         const fe = c.final_exam;
         const avg = c.average;
-        const cg = c.class_grade ?? avg ?? fe ?? null;
+        const cg = getEffectiveCourseGrade(c);
 
         const wkTds = WEEKS_CALENDAR.map((w) => {
           const wkSt = state.history.weeks?.[String(w.week)]?.students?.[st.email];
           const wkC = wkSt?.courses?.[course];
-          const val = wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null;
+          const val = getEffectiveCourseGrade(wkC);
           if (val === null || val === undefined) {
             return `<td class="tabular-nums" style="text-align:center;color:#94A3B8;">—</td>`;
           }
@@ -3497,11 +3572,7 @@
   // VISTA 6: Ranking y Podio Olímpico (Super Admin · Modo Proyector)
   // =========================================================================
   function getCourseNumericGrade(st, ck) {
-    const c = st.courses?.[ck];
-    if (!c) return null;
-    const raw = c.class_grade ?? c.average ?? c.final_exam ?? null;
-    if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return null;
-    return Math.round(Math.max(0, Math.min(100, Number(raw))) * 10) / 10;
+    return getEffectiveCourseGrade(st.courses?.[ck]);
   }
 
   function isCourseApproved(st, ck) {
@@ -3655,7 +3726,29 @@
       })
       .join('');
 
-    return `<section class="seg-podium-stage" aria-label="Podio Top 3">${cardsHtml}</section>`;
+    const extraTop3 = ranked.slice(3).filter((r) => r.rank <= 3);
+    const extraHtml =
+      extraTop3.length > 0
+        ? `
+          <div class="seg-pod-ties-strip">
+            <span class="seg-pod-ties-lbl">Empates adicionales en Top 3 (${extraTop3.length}):</span>
+            ${extraTop3
+              .map((r) => {
+                const sc =
+                  scope === 'general'
+                    ? `${r.avgRounded.toFixed(1)}%`
+                    : r.courseGrade !== null
+                    ? `${r.courseGrade.toFixed(1)}%`
+                    : r.courseCode || '—';
+                const icon = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉';
+                return `<span class="seg-pod-tie-pill">${icon} #${r.rank} <strong>${ND.esc(r.name)}</strong> <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
+    return `<section class="seg-podium-stage" aria-label="Podio Top 3">${cardsHtml}</section>${extraHtml}`;
   }
 
   function renderVistaRanking(container) {
@@ -3670,11 +3763,13 @@
     const isProj = Boolean(state.ranking.projector);
     const { eligibleCount, ranked, filtered } = computeRankingData(weekObj);
 
-    const pageSize = state.ranking.pageSize;
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-    state.ranking.page = Math.min(Math.max(1, state.ranking.page), totalPages);
-    const start = (state.ranking.page - 1) * pageSize;
-    const slice = filtered.slice(start, start + pageSize);
+    const rawPageSize = state.ranking.pageSize;
+    const isShowAll = rawPageSize === 'all' || Number(rawPageSize) <= 0;
+    const pageSize = isShowAll ? 'all' : Number(rawPageSize);
+    const totalPages = isShowAll ? 1 : Math.max(1, Math.ceil(filtered.length / pageSize));
+    state.ranking.page = isShowAll ? 1 : Math.min(Math.max(1, state.ranking.page), totalPages);
+    const start = isShowAll ? 0 : (state.ranking.page - 1) * pageSize;
+    const slice = isShowAll ? filtered : filtered.slice(start, start + pageSize);
 
     const scopeOpts = [`<option value="general" ${scope === 'general' ? 'selected' : ''}>Ranking General (Programa Completo)</option>`]
       .concat(
@@ -3737,9 +3832,15 @@
         <div class="seg-filter-group">
           <select id="rk-scope" class="seg-select" aria-label="Selector de Ranking">${scopeOpts}</select>
           <select id="rk-min" class="seg-select" aria-label="Filtro mínimo">
-            <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos</option>
+            <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos (${eligibleCount})</option>
             <option value="active" ${minFilter === 'active' ? 'selected' : ''}>Solo Activos</option>
             <option value="min3" ${minFilter === 'min3' ? 'selected' : ''}>Mínimo 3 cursos evaluados</option>
+          </select>
+          <select id="rk-pagesize" class="seg-select" aria-label="Alumnos visibles">
+            <option value="all" ${isShowAll ? 'selected' : ''}>Mostrar: Todos (${filtered.length})</option>
+            <option value="50" ${pageSize === 50 ? 'selected' : ''}>50 por página</option>
+            <option value="100" ${pageSize === 100 ? 'selected' : ''}>100 por página</option>
+            <option value="200" ${pageSize === 200 ? 'selected' : ''}>200 por página</option>
           </select>
           <input type="search" id="rk-q" class="seg-input seg-input-search" placeholder="Buscar alumno o #posición..." value="${ND.esc(state.ranking.q)}" />
         </div>
@@ -3753,7 +3854,7 @@
 
       <div class="seg-legend-bar" style="justify-content:space-between;">
         <span><strong>Corte Sem ${state.activeWeek}</strong> · ${ND.esc(scopeDesc)}</span>
-        <span class="tabular-nums" style="color:#475569;">Mostrando <strong>${filtered.length}</strong> de <strong>${eligibleCount}</strong> elegibles</span>
+        <span class="tabular-nums" style="color:#475569;">Mostrando <strong>${filtered.length}</strong> de <strong>${eligibleCount}</strong> alumnos</span>
       </div>
 
       ${podiumHtml}
@@ -3793,6 +3894,11 @@
     });
     $('rk-min').addEventListener('change', (e) => {
       state.ranking.minFilter = e.target.value;
+      state.ranking.page = 1;
+      rerender();
+    });
+    $('rk-pagesize').addEventListener('change', (e) => {
+      state.ranking.pageSize = e.target.value === 'all' ? 'all' : Number(e.target.value);
       state.ranking.page = 1;
       rerender();
     });
@@ -4280,8 +4386,8 @@
         Number(st.avg_grade || 0).toFixed(1),
         ...COURSE_KEYS.map((ck) => {
           const c = st.courses?.[ck];
-          const g = c ? (c.class_grade ?? c.average ?? c.final_exam ?? null) : null;
-          return g !== null && g !== undefined ? Number(g).toFixed(1) : c?.code || '';
+          const g = getEffectiveCourseGrade(c);
+          return g !== null ? Number(g).toFixed(1) : c?.code || '';
         }),
         ...WEEKS_CALENDAR.map((w) => state.history.weeks?.[String(w.week)]?.students?.[st.email]?.status_operativo || ''),
         ...COURSE_KEYS.map((ck) => st.completion_weeks?.[ck] || ''),
@@ -4325,6 +4431,7 @@
       ];
       const rows = rowsData.map((st) => {
         const c = st.courses?.[course] || {};
+        const effCg = getEffectiveCourseGrade(c);
         return [
           st.name,
           st.email,
@@ -4332,13 +4439,11 @@
           ...modHeaders.map((mh) => (c.modules?.[mh] !== null && c.modules?.[mh] !== undefined ? Number(c.modules[mh]).toFixed(1) : '')),
           c.final_exam !== null && c.final_exam !== undefined ? Number(c.final_exam).toFixed(1) : '',
           c.average !== null && c.average !== undefined ? Number(c.average).toFixed(1) : '',
-          (c.class_grade ?? c.average ?? c.final_exam) !== null && (c.class_grade ?? c.average ?? c.final_exam) !== undefined
-            ? Number(c.class_grade ?? c.average ?? c.final_exam).toFixed(1)
-            : '',
+          effCg !== null ? Number(effCg).toFixed(1) : '',
           ...WEEKS_CALENDAR.map((w) => {
             const wkC = state.history.weeks?.[String(w.week)]?.students?.[st.email]?.courses?.[course];
-            const val = wkC ? (wkC.class_grade ?? wkC.average ?? wkC.final_exam ?? null) : null;
-            return val !== null && val !== undefined ? Number(val).toFixed(1) : '';
+            const val = getEffectiveCourseGrade(wkC);
+            return val !== null ? Number(val).toFixed(1) : '';
           }),
         ];
       });

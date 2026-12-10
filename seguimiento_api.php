@@ -276,6 +276,42 @@ function normalize_grade($val): ?float {
     return round(max(0.0, min(100.0, (float)$str)), 1);
 }
 
+function get_effective_course_grade(?array $c): ?float {
+    if (!is_array($c)) return null;
+    $clamp = static function ($v): ?float {
+        if ($v === null || !is_numeric($v)) return null;
+        return round(max(0.0, min(100.0, (float)$v)), 1);
+    };
+    $cg = $clamp($c['class_grade'] ?? null);
+    $av = $clamp($c['average'] ?? null);
+    $fe = $clamp($c['final_exam'] ?? null);
+
+    $modVals = [];
+    $modMax = null;
+    if (isset($c['modules']) && is_array($c['modules'])) {
+        foreach ($c['modules'] as $mVal) {
+            $mn = $clamp($mVal);
+            if ($mn !== null) {
+                $modVals[] = $mn;
+                if ($modMax === null || $mn > $modMax) {
+                    $modMax = $mn;
+                }
+            }
+        }
+    }
+    $modAvg = count($modVals) > 0 ? round(array_sum($modVals) / count($modVals), 1) : null;
+
+    if ($cg !== null && $cg > 0.0) return $cg;
+    if ($av !== null && $av > 0.0) return $av;
+    if ($fe !== null && $fe > 0.0) return $fe;
+    if ($modAvg !== null && $modMax !== null && $modMax > 0.0) return $modAvg;
+    if ($cg !== null) return $cg;
+    if ($av !== null) return $av;
+    if ($fe !== null) return $fe;
+    if ($modAvg !== null) return $modAvg;
+    return null;
+}
+
 function classify_student_week(array $studentRecord, string $cutoffDate): array {
     $courses = $studentRecord['courses'] ?? [];
     $verified = (string)($studentRecord['verified'] ?? '');
@@ -349,7 +385,7 @@ function classify_student_week(array $studentRecord, string $cutoffDate): array 
             $hasNonCCPositiveActivity = true;
         }
 
-        $grade = $cg ?? ($av ?? $fe);
+        $grade = get_effective_course_grade($c);
         if ($grade !== null) {
             $gradeSum += $grade;
             $evaluatedCount++;
@@ -464,6 +500,11 @@ function promote_gradebook_completion(array &$weekData): void {
             if ($gbCompleted || $passedWithExam || $allModsCompleted) {
                 $c['code'] = 'CC';
                 $c['status_raw'] = 'CURSO COMPLETADO';
+            } elseif (($code === '-' || $code === '') && get_effective_course_grade($c) !== null) {
+                $c['code'] = 'IC';
+                if (empty($c['status_raw'])) {
+                    $c['status_raw'] = 'INSCRITO';
+                }
             }
             unset($c);
         }
@@ -528,8 +569,8 @@ function recompute_week_aggregates(array &$weekData): void {
                 $courseCounts[$cKey][$code]++;
                 $courseCounts[$cKey]['assigned']++;
             }
-            $g = $c['class_grade'] ?? ($c['average'] ?? ($c['final_exam'] ?? null));
-            if ($g !== null && is_numeric($g)) {
+            $g = get_effective_course_grade($c);
+            if ($g !== null) {
                 $gf = (float)$g;
                 $courseCounts[$cKey]['grade_sum'] += $gf;
                 $courseCounts[$cKey]['grade_cnt']++;

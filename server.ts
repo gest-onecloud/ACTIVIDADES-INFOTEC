@@ -2085,6 +2085,42 @@ interface SegStudentWeek {
   avg_grade?: number;
 }
 
+function segGetEffectiveCourseGrade(c?: SegCourseEntry | null): number | null {
+  if (!c) return null;
+  const clamp = (v: unknown): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
+  };
+  const cg = clamp(c.class_grade);
+  const av = clamp(c.average);
+  const fe = clamp(c.final_exam);
+
+  const modVals: number[] = [];
+  let modMax: number | null = null;
+  if (c.modules) {
+    for (const mVal of Object.values(c.modules)) {
+      const mn = clamp(mVal);
+      if (mn !== null) {
+        modVals.push(mn);
+        if (modMax === null || mn > modMax) modMax = mn;
+      }
+    }
+  }
+  const modAvg = modVals.length > 0 ? Math.round((modVals.reduce((a, b) => a + b, 0) / modVals.length) * 10) / 10 : null;
+
+  if (cg !== null && cg > 0) return cg;
+  if (av !== null && av > 0) return av;
+  if (fe !== null && fe > 0) return fe;
+  if (modAvg !== null && modMax !== null && modMax > 0) return modAvg;
+  if (cg !== null) return cg;
+  if (av !== null) return av;
+  if (fe !== null) return fe;
+  if (modAvg !== null) return modAvg;
+  return null;
+}
+
 function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   const courses = student.courses || {};
   const verified = String(student.verified || '');
@@ -2145,7 +2181,7 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
       hasNonCCPositiveActivity = true;
     }
 
-    const grade = cg ?? av ?? fe;
+    const grade = segGetEffectiveCourseGrade(c);
     if (grade !== null) {
       gradeSum += grade;
       evaluatedCount++;
@@ -2261,6 +2297,9 @@ function segPromoteGradebookCompletion(weekData: SegWeekData): void {
       if (c.gradebook_completed || passedWithExam || allModsCompleted) {
         c.code = 'CC';
         c.status_raw = 'CURSO COMPLETADO';
+      } else if ((!c.code || c.code === '-') && segGetEffectiveCourseGrade(c) !== null) {
+        c.code = 'IC';
+        if (!c.status_raw) c.status_raw = 'INSCRITO';
       }
     }
   }
@@ -2321,9 +2360,8 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
         courseCounts[cKey][code] = Number(courseCounts[cKey][code] || 0) + 1;
         courseCounts[cKey].assigned = Number(courseCounts[cKey].assigned || 0) + 1;
       }
-      const g = c.class_grade ?? c.average ?? c.final_exam ?? null;
-      if (g !== null && g !== undefined && Number.isFinite(Number(g))) {
-        const gf = Number(g);
+      const gf = segGetEffectiveCourseGrade(c);
+      if (gf !== null) {
         gradeSums[cKey] += gf;
         courseCounts[cKey].grade_cnt = Number(courseCounts[cKey].grade_cnt || 0) + 1;
         if (gf > 0) {
