@@ -2073,6 +2073,8 @@ interface SegCourseEntry {
   gradebook_completed?: boolean;
 }
 
+const SEG_CURRENT_RULES_VERSION = 2;
+
 interface SegStudentWeek {
   email: string;
   name: string;
@@ -2083,6 +2085,9 @@ interface SegStudentWeek {
   alert?: string;
   evaluated_count?: number;
   avg_grade?: number;
+  concluidos_count?: number;
+  global_sum_7?: number;
+  global_avg_7?: number;
 }
 
 function segGetEffectiveCourseGrade(c?: SegCourseEntry | null): number | null {
@@ -2171,7 +2176,8 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
     if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
     const modules = c.modules || {};
     for (const mVal of Object.values(modules)) {
-      if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
+      const rawVal: unknown = mVal;
+      if (rawVal !== null && rawVal !== undefined && rawVal !== '' && typeof rawVal !== 'boolean' && Number.isFinite(Number(rawVal)) && Number(rawVal) > 0) {
         hasPartialGt0 = true;
         coursePositive = true;
         break;
@@ -2199,7 +2205,7 @@ function segClassifyStudentWeek(student: SegStudentWeek, cutoffDate: string) {
   const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
   let status = 'Ausente';
-  if (countDB > 0 && countIC === 0 && countCC === 0) {
+  if (countDB > 0 && countCC === 0 && !hasPositiveActivity) {
     status = 'Baja temporal o definitiva';
   } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveActivity) {
     status = 'Ausente';
@@ -2234,10 +2240,15 @@ interface SegWeekData {
   status_counts: Record<string, number>;
   course_counts: Record<string, Record<string, number | null>>;
   summary: Record<string, number>;
+  rules_version?: number;
+  integrity_migrated?: number;
+  migrated_at?: string;
 }
 
 interface SegHistory {
   version: number;
+  rules_version?: number;
+  integrity_migrated?: number;
   roster: Record<
     string,
     {
@@ -2261,10 +2272,11 @@ function segPromoteGradebookCompletion(weekData: SegWeekData): void {
   for (const cKey of SEG_COURSE_KEYS) {
     const cols = new Set<string>();
     for (const st of Object.values(students)) {
-      const mods = st.courses?.[cKey]?.modules;
+      const mods = st?.courses?.[cKey]?.modules;
       if (!mods) continue;
       for (const [mName, mVal] of Object.entries(mods)) {
-        if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal))) {
+        const rawVal: unknown = mVal;
+        if (rawVal !== null && rawVal !== undefined && rawVal !== '' && typeof rawVal !== 'boolean' && Number.isFinite(Number(rawVal))) {
           cols.add(mName);
         }
       }
@@ -2273,18 +2285,26 @@ function segPromoteGradebookCompletion(weekData: SegWeekData): void {
   }
 
   for (const st of Object.values(students)) {
-    if (!st.courses) continue;
+    if (!st.courses) st.courses = {};
     for (const cKey of SEG_COURSE_KEYS) {
       const c = st.courses[cKey];
       if (!c) continue;
-      const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade)) ? Number(c.class_grade) : null;
-      const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average)) ? Number(c.average) : null;
-      if (cg === null && av !== null) {
-        c.class_grade = Math.round(Math.max(0, Math.min(100, av)) * 10) / 10;
+      c.class_grade = segNormalizeGrade(c.class_grade);
+      c.average = segNormalizeGrade(c.average);
+      c.final_exam = segNormalizeGrade(c.final_exam);
+      const cleanMods: Record<string, number | null> = {};
+      if (c.modules && typeof c.modules === 'object') {
+        for (const [mName, mVal] of Object.entries(c.modules)) {
+          cleanMods[mName] = segNormalizeGrade(mVal);
+        }
+      }
+      c.modules = cleanMods;
+      if (c.class_grade === null && c.average !== null) {
+        c.class_grade = c.average;
       }
       if (c.code === 'CC' || c.code === 'DB') continue;
-      const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam)) ? Number(c.final_exam) : null;
-      const effectiveGrade = c.class_grade ?? av;
+      const fe = c.final_exam;
+      const effectiveGrade = c.class_grade ?? c.average;
       const passedWithExam = fe !== null && fe >= 70 && effectiveGrade !== null && effectiveGrade >= 70;
       const reqMods = numericModulesByCourse[cKey] || [];
       let allModsCompleted = false;
@@ -2340,6 +2360,9 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
   let activosEnRiesgo = 0;
   const cutoffDate = weekData.cutoff_date || '2026-12-09';
   const students = weekData.students || {};
+  if (!Array.isArray(weekData.files_meta)) weekData.files_meta = [];
+  if (!weekData.course_module_headers || typeof weekData.course_module_headers !== 'object') weekData.course_module_headers = {};
+
   for (const st of Object.values(students)) {
     const metrics = segClassifyStudentWeek(st, cutoffDate);
     st.status_operativo = metrics.status_operativo;
@@ -2352,6 +2375,8 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
       else activosEnRiesgo++;
     }
 
+    let globalSum7 = 0;
+    let concluidosCount = 0;
     for (const cKey of SEG_COURSE_KEYS) {
       const c = st.courses?.[cKey];
       if (!c) continue;
@@ -2361,7 +2386,11 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
         courseCounts[cKey].assigned = Number(courseCounts[cKey].assigned || 0) + 1;
       }
       const gf = segGetEffectiveCourseGrade(c);
+      if (code === 'CC' || (gf !== null && gf >= 70)) {
+        concluidosCount++;
+      }
       if (gf !== null) {
+        globalSum7 += gf;
         gradeSums[cKey] += gf;
         courseCounts[cKey].grade_cnt = Number(courseCounts[cKey].grade_cnt || 0) + 1;
         if (gf > 0) {
@@ -2370,6 +2399,9 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
         }
       }
     }
+    st.concluidos_count = concluidosCount;
+    st.global_sum_7 = Math.round(globalSum7 * 10) / 10;
+    st.global_avg_7 = Math.round((globalSum7 / SEG_COURSE_KEYS.length) * 10) / 10;
   }
 
   for (const cKey of SEG_COURSE_KEYS) {
@@ -2384,6 +2416,9 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
 
   weekData.status_counts = statusCounts;
   weekData.course_counts = courseCounts;
+  weekData.rules_version = SEG_CURRENT_RULES_VERSION;
+  weekData.integrity_migrated = SEG_CURRENT_RULES_VERSION;
+  weekData.migrated_at = nowCdmx();
   weekData.summary = {
     total_assigned: Object.keys(students).length,
     activos: statusCounts.Activo,
@@ -2800,7 +2835,7 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
     return;
   }
 
-  if (action === 'recalculate_weeks') {
+  if (action === 'recalculate_all' || action === 'recalculate_weeks') {
     const result = await withFileLock('seguimiento_history', async () => {
       const history = await readSegHistory();
       const weekEntries = Object.entries(history.weeks || {});
@@ -2808,10 +2843,14 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
         return { status: 400, body: { ok: false, error: 'Aún no hay semanas guardadas para recalcular.' } };
       }
       let recalculatedWeeks = 0;
-      for (const [, wkObj] of weekEntries) {
-        if (!wkObj || !wkObj.students) continue;
+      const updatedWeeks: number[] = [];
+      for (const [wkKey, wkObj] of weekEntries) {
+        if (!wkObj) continue;
+        if (!wkObj.students) wkObj.students = {};
+        if (!wkObj.week) wkObj.week = Number(wkKey);
         segRecomputeWeekAggregates(wkObj);
         recalculatedWeeks++;
+        updatedWeeks.push(Number(wkKey));
       }
 
       const sortedWeeks: Record<string, SegWeekData> = {};
@@ -2819,6 +2858,7 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
         sortedWeeks[k] = history.weeks[k];
       }
       history.weeks = sortedWeeks;
+      updatedWeeks.sort((a, b) => a - b);
 
       for (const r of Object.values(history.roster || {})) {
         r.completion_weeks = {};
@@ -2835,6 +2875,8 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
         }
       }
 
+      history.rules_version = SEG_CURRENT_RULES_VERSION;
+      history.integrity_migrated = SEG_CURRENT_RULES_VERSION;
       history.updated_at = nowCdmx();
       const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
       await fs.writeFile(tmp, JSON.stringify(history), 'utf8');
@@ -2842,7 +2884,14 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
 
       return {
         status: 200,
-        body: { ok: true, recalculated_weeks: recalculatedWeeks, history, server_time: nowCdmx() },
+        body: {
+          ok: true,
+          rules_version: SEG_CURRENT_RULES_VERSION,
+          recalculated_weeks: recalculatedWeeks,
+          updated_weeks: updatedWeeks,
+          history,
+          server_time: nowCdmx(),
+        },
       };
     });
 

@@ -7,6 +7,7 @@
   const SEG_API = '/seguimiento_api.php';
   const PREVIEW_HISTORY_KEY = 'nd_preview_seg_history_v1';
   const RSA_CHUNK_SIZE = 200;
+  const CURRENT_RULES_VERSION = 2;
 
   const COURSE_KEYS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
   const COURSE_INFO = {
@@ -92,12 +93,28 @@
   }
 
   async function parseJsonSafe(res) {
-    const text = await res.text();
+    const rawText = await res.text();
     try {
-      return { parsed: JSON.parse(text), isJson: true };
+      return { parsed: JSON.parse(rawText), isJson: true, rawText };
     } catch {
-      return { parsed: null, isJson: false };
+      return { parsed: null, isJson: false, rawText };
     }
+  }
+
+  function isStaticPreviewFallback(res, rawText) {
+    if (res && res.status === 404) return true;
+    const trimmed = String(rawText || '').trimStart();
+    return trimmed.startsWith('<?php') || trimmed.startsWith('<?=');
+  }
+
+  function formatNonJsonServerError(res, rawText, fallback) {
+    const status = res?.status ? `HTTP ${res.status}` : 'Error de red';
+    const plain = String(rawText || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 160);
+    return plain ? `${fallback} (${status}: ${plain})` : `${fallback} (${status})`;
   }
 
   async function fetchSegSecurityContext(forceRefresh) {
@@ -109,13 +126,18 @@
       credentials: 'same-origin',
       cache: 'no-store',
     });
-    const { parsed, isJson } = await parseJsonSafe(res);
+    const { parsed, isJson, rawText } = await parseJsonSafe(res);
     if (!isJson || !parsed) {
-      state.previewMode = true;
-      return null;
+      if (isStaticPreviewFallback(res, rawText)) {
+        state.previewMode = true;
+        return null;
+      }
+      const err = new Error(formatNonJsonServerError(res, rawText, 'No se pudo obtener el contexto de seguridad.'));
+      err.status = res.status;
+      throw err;
     }
     if (!res.ok || !parsed.ok) {
-      const err = new Error(parsed.error || 'No se pudo obtener el contexto de seguridad.');
+      const err = new Error(parsed.error || `No se pudo obtener el contexto de seguridad (HTTP ${res.status}).`);
       err.status = res.status;
       throw err;
     }
@@ -156,10 +178,15 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enc: encChunks }),
       });
-      const { parsed, isJson } = await parseJsonSafe(res);
+      const { parsed, isJson, rawText } = await parseJsonSafe(res);
       if (!isJson || !parsed) {
-        state.previewMode = true;
-        return ND.apiPost(payload);
+        if (isStaticPreviewFallback(res, rawText)) {
+          state.previewMode = true;
+          return ND.apiPost(payload);
+        }
+        const err = new Error(formatNonJsonServerError(res, rawText, 'Respuesta inválida del servidor.'));
+        err.status = res.status;
+        throw err;
       }
       if (res.status === 403 && attempt === 0 && (parsed.code === 'TOKEN_INVALID' || parsed.code === 'RSA_DECRYPT_FAILED' || parsed.code === 'NONCE_REPLAY')) {
         state.token = null;
@@ -167,7 +194,7 @@
         continue;
       }
       if (!res.ok || !parsed.ok) {
-        const err = new Error(parsed.error || 'Solicitud rechazada.');
+        const err = new Error(parsed.error || `Solicitud rechazada (HTTP ${res.status}).`);
         err.status = res.status;
         err.code = parsed.code;
         throw err;
@@ -179,7 +206,7 @@
 
   async function segPostJson(payload) {
     const runPreviewFallback = () =>
-      payload && payload.action === 'recalculate_weeks'
+      payload && (payload.action === 'recalculate_all' || payload.action === 'recalculate_weeks')
         ? previewRecalculateWeeks()
         : previewSaveWeek(payload);
 
@@ -200,17 +227,22 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const { parsed, isJson } = await parseJsonSafe(res);
+      const { parsed, isJson, rawText } = await parseJsonSafe(res);
       if (!isJson || !parsed) {
-        state.previewMode = true;
-        return runPreviewFallback();
+        if (isStaticPreviewFallback(res, rawText)) {
+          state.previewMode = true;
+          return runPreviewFallback();
+        }
+        const err = new Error(formatNonJsonServerError(res, rawText, 'El servidor devolvió una respuesta no válida.'));
+        err.status = res.status;
+        throw err;
       }
       if (res.status === 403 && attempt === 0 && (parsed.code === 'TOKEN_INVALID' || parsed.code === 'NONCE_REPLAY')) {
         state.token = null;
         continue;
       }
       if (!res.ok || !parsed.ok) {
-        const err = new Error(parsed.error || 'No se pudo guardar la semana.');
+        const err = new Error(parsed.error || `Error del servidor (HTTP ${res.status}).`);
         err.status = res.status;
         err.code = parsed.code;
         throw err;
@@ -230,6 +262,8 @@
       if (parsed && typeof parsed === 'object') {
         return {
           version: parsed.version || 1,
+          rules_version: parsed.rules_version || 0,
+          integrity_migrated: parsed.integrity_migrated || 0,
           roster: parsed.roster || {},
           weeks: parsed.weeks || {},
           updated_at: parsed.updated_at || '',
@@ -330,6 +364,12 @@
     return null;
   }
 
+  function toFiniteNumeric(v) {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
   function classifyStudentWeekClient(st, cutoffDate) {
     const courses = st.courses || {};
     const verified = String(st.verified || '');
@@ -365,22 +405,20 @@
       else if (code === 'IV') countIV++;
       else if (code === 'DB') countDB++;
 
-      const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade))
-        ? Math.round(Math.max(0, Math.min(100, Number(c.class_grade))) * 10) / 10
-        : null;
-      const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average))
-        ? Math.round(Math.max(0, Math.min(100, Number(c.average))) * 10) / 10
-        : null;
-      const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam))
-        ? Math.round(Math.max(0, Math.min(100, Number(c.final_exam))) * 10) / 10
-        : null;
+      const cgNum = toFiniteNumeric(c.class_grade);
+      const avNum = toFiniteNumeric(c.average);
+      const feNum = toFiniteNumeric(c.final_exam);
+      const cg = cgNum !== null ? Math.round(Math.max(0, Math.min(100, cgNum)) * 10) / 10 : null;
+      const av = avNum !== null ? Math.round(Math.max(0, Math.min(100, avNum)) * 10) / 10 : null;
+      const fe = feNum !== null ? Math.round(Math.max(0, Math.min(100, feNum)) * 10) / 10 : null;
 
       let coursePositive = (cg !== null && cg > 0) || (av !== null && av > 0) || (fe !== null && fe > 0);
       if (cg !== null && cg > 0) hasClassGradeGt0 = true;
       if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
       const modules = c.modules || {};
       for (const mVal of Object.values(modules)) {
-        if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal)) && Number(mVal) > 0) {
+        const mNum = toFiniteNumeric(mVal);
+        if (mNum !== null && mNum > 0) {
           hasPartialGt0 = true;
           coursePositive = true;
           break;
@@ -405,7 +443,7 @@
     const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
 
     let status = 'Ausente';
-    if (countDB > 0 && countIC === 0 && countCC === 0) {
+    if (countDB > 0 && countCC === 0 && !hasPositiveActivity) {
       status = 'Baja temporal o definitiva';
     } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveActivity) {
       status = 'Ausente';
@@ -438,10 +476,10 @@
     for (const cKey of COURSE_KEYS) {
       const cols = new Set();
       for (const st of Object.values(students)) {
-        const mods = st.courses?.[cKey]?.modules;
+        const mods = st?.courses?.[cKey]?.modules;
         if (!mods) continue;
         for (const [mName, mVal] of Object.entries(mods)) {
-          if (mVal !== null && mVal !== undefined && Number.isFinite(Number(mVal))) {
+          if (toFiniteNumeric(mVal) !== null) {
             cols.add(mName);
           }
         }
@@ -453,22 +491,22 @@
 
   function shouldPromoteCourseToCC(c, reqMods) {
     if (!c) return { needsBackfill: false, promote: false, backfilledCg: null };
-    const cg = c.class_grade !== null && c.class_grade !== undefined && Number.isFinite(Number(c.class_grade)) ? Number(c.class_grade) : null;
-    const av = c.average !== null && c.average !== undefined && Number.isFinite(Number(c.average)) ? Number(c.average) : null;
+    const cgRaw = toFiniteNumeric(c.class_grade);
+    const avRaw = toFiniteNumeric(c.average);
+    const cg = cgRaw !== null ? Math.round(Math.max(0, Math.min(100, cgRaw)) * 10) / 10 : null;
+    const av = avRaw !== null ? Math.round(Math.max(0, Math.min(100, avRaw)) * 10) / 10 : null;
     const needsBackfill = cg === null && av !== null;
-    const effectiveCg = needsBackfill ? Math.round(Math.max(0, Math.min(100, av)) * 10) / 10 : cg;
+    const effectiveCg = needsBackfill ? av : cg;
     if (c.code === 'CC' || c.code === 'DB') {
       return { needsBackfill, promote: false, backfilledCg: effectiveCg };
     }
-    const fe = c.final_exam !== null && c.final_exam !== undefined && Number.isFinite(Number(c.final_exam)) ? Number(c.final_exam) : null;
+    const feRaw = toFiniteNumeric(c.final_exam);
+    const fe = feRaw !== null ? Math.round(Math.max(0, Math.min(100, feRaw)) * 10) / 10 : null;
     const effectiveGrade = effectiveCg ?? av;
     const passedWithExam = fe !== null && fe >= 70 && effectiveGrade !== null && effectiveGrade >= 70;
     let allModsCompleted = false;
     if (fe === null && effectiveGrade !== null && effectiveGrade >= 70 && Array.isArray(reqMods) && reqMods.length > 0) {
-      allModsCompleted = reqMods.every((mKey) => {
-        const mv = c.modules?.[mKey];
-        return mv !== null && mv !== undefined && Number.isFinite(Number(mv));
-      });
+      allModsCompleted = reqMods.every((mKey) => toFiniteNumeric(c.modules?.[mKey]) !== null);
     }
     const promote = Boolean(c.gradebook_completed || passedWithExam || allModsCompleted);
     return { needsBackfill, promote, backfilledCg: effectiveCg };
@@ -477,11 +515,23 @@
   function promoteGradebookCompletionClient(weekData) {
     const students = weekData?.students || {};
     const numericModulesByCourse = getCourseNumericModulesMapClient(weekData);
-    for (const st of Object.values(students)) {
-      if (!st.courses) continue;
+    for (const [emailKey, st] of Object.entries(students)) {
+      if (!st || typeof st !== 'object') continue;
+      if (!st.email) st.email = emailKey;
+      if (!st.courses || typeof st.courses !== 'object') st.courses = {};
       for (const cKey of COURSE_KEYS) {
         const c = st.courses[cKey];
-        if (!c) continue;
+        if (!c || typeof c !== 'object') continue;
+        c.class_grade = normalizeGrade(c.class_grade);
+        c.average = normalizeGrade(c.average);
+        c.final_exam = normalizeGrade(c.final_exam);
+        const cleanMods = {};
+        if (c.modules && typeof c.modules === 'object') {
+          for (const [mName, mVal] of Object.entries(c.modules)) {
+            cleanMods[mName] = normalizeGrade(mVal);
+          }
+        }
+        c.modules = cleanMods;
         const evalRes = shouldPromoteCourseToCC(c, numericModulesByCourse[cKey] || []);
         if (evalRes.needsBackfill) {
           c.class_grade = evalRes.backfilledCg;
@@ -523,6 +573,10 @@
     let activosEnTiempo = 0;
     let activosEnRiesgo = 0;
     const students = weekData.students || {};
+    if (!Array.isArray(weekData.files_meta)) weekData.files_meta = [];
+    if (!weekData.course_module_headers || typeof weekData.course_module_headers !== 'object') {
+      weekData.course_module_headers = {};
+    }
     for (const st of Object.values(students)) {
       const m = classifyStudentWeekClient(st, cutoffDate);
       st.status_operativo = m.status_operativo;
@@ -534,6 +588,8 @@
         if (m.alert === 'En tiempo') activosEnTiempo++;
         else activosEnRiesgo++;
       }
+      let globalSum7 = 0;
+      let concluidosCount = 0;
       for (const ck of COURSE_KEYS) {
         const c = st.courses?.[ck];
         if (!c) continue;
@@ -542,7 +598,11 @@
           courseCounts[ck].assigned++;
         }
         const gf = getEffectiveCourseGrade(c);
+        if (c.code === 'CC' || (gf !== null && gf >= 70)) {
+          concluidosCount++;
+        }
         if (gf !== null) {
+          globalSum7 += gf;
           courseCounts[ck].grade_sum += gf;
           courseCounts[ck].grade_cnt++;
           if (gf > 0) {
@@ -551,6 +611,9 @@
           }
         }
       }
+      st.concluidos_count = concluidosCount;
+      st.global_sum_7 = Math.round(globalSum7 * 10) / 10;
+      st.global_avg_7 = Math.round((globalSum7 / COURSE_KEYS.length) * 10) / 10;
     }
     for (const ck of COURSE_KEYS) {
       const cc = courseCounts[ck];
@@ -564,6 +627,9 @@
     }
     weekData.status_counts = statusCounts;
     weekData.course_counts = courseCounts;
+    weekData.rules_version = CURRENT_RULES_VERSION;
+    weekData.integrity_migrated = CURRENT_RULES_VERSION;
+    weekData.migrated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
     weekData.summary = {
       total_assigned: Object.keys(students).length,
       activos: statusCounts['Activo'],
@@ -718,16 +784,21 @@
       return Promise.reject(new Error('Aún no hay semanas guardadas para recalcular.'));
     }
     let recalculatedWeeks = 0;
-    for (const [, wkObj] of weekEntries) {
-      if (!wkObj || !wkObj.students) continue;
+    const updatedWeeks = [];
+    for (const [wkKey, wkObj] of weekEntries) {
+      if (!wkObj) continue;
+      if (!wkObj.students) wkObj.students = {};
+      if (!wkObj.week) wkObj.week = Number(wkKey);
       recomputeWeekAggregatesClient(wkObj);
       recalculatedWeeks++;
+      updatedWeeks.push(Number(wkKey));
     }
     const sorted = {};
     Object.keys(history.weeks)
       .sort((a, b) => Number(a) - Number(b))
       .forEach((k) => (sorted[k] = history.weeks[k]));
     history.weeks = sorted;
+    updatedWeeks.sort((a, b) => a - b);
 
     Object.values(history.roster || {}).forEach((r) => (r.completion_weeks = {}));
     for (const [k, wkObj] of Object.entries(history.weeks)) {
@@ -741,9 +812,18 @@
         }
       }
     }
+    history.rules_version = CURRENT_RULES_VERSION;
+    history.integrity_migrated = CURRENT_RULES_VERSION;
     history.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
     localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(history));
-    return Promise.resolve({ ok: true, recalculated_weeks: recalculatedWeeks, history, preview: true });
+    return Promise.resolve({
+      ok: true,
+      rules_version: CURRENT_RULES_VERSION,
+      recalculated_weeks: recalculatedWeeks,
+      updated_weeks: updatedWeeks,
+      history,
+      preview: true,
+    });
   }
 
   // =========================================================================
@@ -792,11 +872,19 @@
         credentials: 'same-origin',
         cache: 'no-store',
       });
-      const { parsed, isJson } = await parseJsonSafe(res);
+      const { parsed, isJson, rawText } = await parseJsonSafe(res);
       if (!isJson || !parsed) {
-        state.previewMode = true;
-        await ND.getSecurityContext(false);
-        statusData = await ND.checkAdminSession(scopeCheck, curUser.alias);
+        if (isStaticPreviewFallback(res, rawText)) {
+          state.previewMode = true;
+          await ND.getSecurityContext(false);
+          statusData = await ND.checkAdminSession(scopeCheck, curUser.alias);
+        } else {
+          workspace.hidden = true;
+          lockBtn.hidden = true;
+          gateBox.hidden = false;
+          showMsg(msgEl, formatNonJsonServerError(res, rawText, 'Error al verificar el estado del panel.'), 'error');
+          return;
+        }
       } else if (res.status === 403 && parsed.code === 'FORBIDDEN') {
         if (curUser.alias.toLowerCase() === 'tutor34') {
           try {
@@ -852,29 +940,39 @@
     await loadHistory();
   }
 
-  async function loadHistory() {
+  async function fetchHistoryIntoState() {
     if (state.previewMode || ND.isPreviewMode()) {
       state.history = readPreviewHistory();
-    } else {
-      const res = await fetch(`${SEG_API}?action=get_data&_=${Date.now()}`, {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const { parsed, isJson } = await parseJsonSafe(res);
-      if (!isJson || !parsed) {
+      return true;
+    }
+    const res = await fetch(`${SEG_API}?action=get_data&_=${Date.now()}`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    const { parsed, isJson, rawText } = await parseJsonSafe(res);
+    if (!isJson || !parsed) {
+      if (isStaticPreviewFallback(res, rawText)) {
         state.previewMode = true;
         state.history = readPreviewHistory();
-      } else if (!res.ok || !parsed.ok) {
-        if (parsed.code === 'ADMIN_LOCKED' || parsed.code === 'FORBIDDEN') {
-          await checkGate();
-          return;
-        }
-        throw new Error(parsed.error || 'Error al cargar historial.');
-      } else {
-        state.history = parsed.history || { version: 1, roster: {}, weeks: {}, updated_at: '' };
+        return true;
       }
+      throw new Error(formatNonJsonServerError(res, rawText, 'Error al leer el historial desde el servidor.'));
     }
+    if (!res.ok || !parsed.ok) {
+      if (parsed.code === 'ADMIN_LOCKED' || parsed.code === 'FORBIDDEN') {
+        await checkGate();
+        return false;
+      }
+      throw new Error(parsed.error || `Error al cargar historial (HTTP ${res.status}).`);
+    }
+    state.history = parsed.history || { version: 1, roster: {}, weeks: {}, updated_at: '' };
+    return true;
+  }
+
+  async function loadHistory() {
+    const loaded = await fetchHistoryIntoState();
+    if (!loaded) return;
 
     syncWeekSelectors({ forceLatest: !state.userSelectedWeek });
     renderActiveView();
@@ -884,8 +982,12 @@
       state._autoRecalcAttempted = true;
       try {
         await applyWeeksRecalculation({ autoTriggered: true });
-      } catch {
-        // Keep top recalculation banner available if automatic sync could not finish
+      } catch (err) {
+        showMsg(
+          $('seg-global-msg'),
+          `❌ Error al migrar automáticamente los cortes guardados: ${err?.message || 'Error desconocido.'}`,
+          'error'
+        );
       }
     }
   }
@@ -1793,16 +1895,14 @@
     const savedSummary = weekObj?.summary || {};
     const savedCounts = weekObj?.status_counts || {};
     const savedHasLegacy = Number(savedCounts['En riesgo / Rezagado'] || 0) > 0;
+    const isRulesMigrated =
+      Number(weekObj?.rules_version || 0) >= CURRENT_RULES_VERSION ||
+      Number(weekObj?.integrity_migrated || 0) >= CURRENT_RULES_VERSION;
     const needsRecalc =
       total > 0 &&
-      (pendingPromotions > 0 ||
-        missingBackfill > 0 ||
-        staleStudentMetrics > 0 ||
+      (!isRulesMigrated ||
         savedHasLegacy ||
-        savedSummary.activos_en_tiempo === undefined ||
-        Number(savedSummary.activos ?? -1) !== statusCounts.Activo ||
-        Number(savedSummary.inactivos ?? -1) !== statusCounts.Inactivo ||
-        Number(savedSummary.inconclusos ?? -1) !== statusCounts.Inconcluso);
+        savedSummary.activos_en_tiempo === undefined);
 
     return {
       total,
@@ -4067,10 +4167,17 @@
     return { savedNums, pendingWeeks, totalPendingPromos };
   }
 
+  function formatWeekRangeSummary(weekNums) {
+    const nums = (weekNums || []).map(Number).filter((n) => n >= 1 && n <= 18).sort((a, b) => a - b);
+    if (nums.length === 0) return '';
+    if (nums.length === 1) return `Sem ${nums[0]}`;
+    return `Sem ${nums[0]}..${nums[nums.length - 1]}`;
+  }
+
   async function applyWeeksRecalculation(options) {
     const opts = options || {};
-    const savedCount = getSavedWeekNumbers().length;
-    if (savedCount === 0) {
+    const savedNumsBefore = getSavedWeekNumbers();
+    if (savedNumsBefore.length === 0) {
       throw new Error('Aún no hay semanas guardadas para recalcular.');
     }
     const toolbarBtn = $('btn-recalc-weeks');
@@ -4081,16 +4188,40 @@
       topBtn.textContent = 'Recalculando...';
     }
     try {
-      const res = await segPostJson({ action: 'recalculate_weeks' });
-      if (res && res.history) {
-        state.history = res.history;
+      // Lightweight server-side migration command (no RSA chunking, no giant history upload)
+      const res = await segPostJson({ action: 'recalculate_all' });
+      if (!res || !res.ok) {
+        throw new Error(res?.error || 'El servidor no confirmó la migración de los cortes.');
       }
-      syncWeekSelectors();
+
+      if (state.previewMode || ND.isPreviewMode()) {
+        state.history = res.history || readPreviewHistory();
+      } else {
+        const reloaded = await fetchHistoryIntoState();
+        if (!reloaded && res.history) {
+          state.history = res.history;
+        }
+      }
+
+      const migratedNums = Array.isArray(res.updated_weeks) && res.updated_weeks.length > 0 ? res.updated_weeks : getSavedWeekNumbers();
+      for (const wNum of migratedNums) {
+        const wkObj = state.history.weeks?.[String(wNum)];
+        if (wkObj) {
+          if (!wkObj.rules_version || Number(wkObj.rules_version) < CURRENT_RULES_VERSION) {
+            wkObj.rules_version = Number(res.rules_version || CURRENT_RULES_VERSION);
+          }
+          if (!wkObj.integrity_migrated || Number(wkObj.integrity_migrated) < CURRENT_RULES_VERSION) {
+            wkObj.integrity_migrated = Number(res.rules_version || CURRENT_RULES_VERSION);
+          }
+        }
+      }
+
+      syncWeekSelectors({ forceLatest: !state.userSelectedWeek });
       renderActiveView();
-      const count = res?.recalculated_weeks || savedCount;
+      const rangeLbl = formatWeekRangeSummary(migratedNums);
       const msg = opts.autoTriggered
-        ? `Cortes guardados actualizados automáticamente (${count} semana(s)) con las reglas vigentes, conservando fechas y padrones originales.`
-        : `Métricas recalculadas en ${count} corte(s) semanal(es) conservando fechas y padrones originales.`;
+        ? `✅ Cortes recalculados y migrados automáticamente (${rangeLbl}).`
+        : `✅ Cortes recalculados y migrados correctamente (${rangeLbl}).`;
       showMsg($('seg-global-msg'), msg, 'ok');
       return res;
     } finally {
@@ -4143,7 +4274,11 @@
             try {
               await applyWeeksRecalculation({ autoTriggered: false });
             } catch (err) {
-              showMsg($('seg-global-msg'), err.message || 'No se pudieron recalcular las métricas.', 'error');
+              showMsg(
+                $('seg-global-msg'),
+                `❌ Error al recalcular cortes guardados: ${err?.message || 'No se pudieron recalcular las métricas.'}`,
+                'error'
+              );
             }
           });
         }
@@ -4388,7 +4523,11 @@
         closeRecalcModal();
       } catch (err) {
         closeRecalcModal();
-        showMsg($('seg-global-msg'), err.message || 'No se pudieron recalcular las métricas.', 'error');
+        showMsg(
+          $('seg-global-msg'),
+          `❌ Error al recalcular cortes guardados: ${err?.message || 'No se pudieron recalcular las métricas.'}`,
+          'error'
+        );
       }
     });
   }
