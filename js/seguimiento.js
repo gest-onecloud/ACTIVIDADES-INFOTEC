@@ -10,6 +10,7 @@
   const CURRENT_RULES_VERSION = 2;
 
   const COURSE_KEYS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'];
+  const COURSE_KEYS_NO_C7 = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'];
   const COURSE_INFO = {
     C1: { code: 'C1', fileTag: 'CS1', short: 'C1', name: 'Introducción a Ciberseguridad', start: '2026-08-24', end: '2026-08-30', weeksLabel: '24 Ago – 30 Ago 2026' },
     C2: { code: 'C2', fileTag: 'CS2', short: 'C2', name: 'Conceptos básicos de redes', start: '2026-08-31', end: '2026-09-20', weeksLabel: '31 Ago – 20 Sep 2026' },
@@ -60,6 +61,7 @@
     activeTab: 'ejecutivo',
     activeWeek: 0,
     userSelectedWeek: false,
+    includeC7: true,
     _autoRecalcAttempted: false,
     uploadQueue: [],
     // View-specific filters, column filters, sort & pagination
@@ -69,6 +71,48 @@
     recuperados: { q: '', week: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     ranking: { scope: 'general', minFilter: 'all', q: '', projector: false, page: 1, pageSize: 'all' },
   };
+
+  function isIncludeC7() {
+    return state.includeC7 !== false;
+  }
+
+  function getActiveCourseKeys(includeC7Override) {
+    const inc = includeC7Override === undefined ? isIncludeC7() : Boolean(includeC7Override);
+    return inc ? COURSE_KEYS : COURSE_KEYS_NO_C7;
+  }
+
+  function syncCalcModeControls() {
+    const inc = isIncludeC7();
+    document.querySelectorAll('.seg-mode-toggle').forEach((group) => {
+      group.querySelectorAll('[data-c7-mode]').forEach((btn) => {
+        const mode = btn.getAttribute('data-c7-mode');
+        const active = (mode === 'with' && inc) || (mode === 'without' && !inc);
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    });
+  }
+
+  function setCalcModeIncludeC7(includeC7) {
+    const next = Boolean(includeC7);
+    if (state.includeC7 === next) return;
+    state.includeC7 = next;
+    state.maestro.page = 1;
+    state.ranking.page = 1;
+    closeColumnPopover();
+    syncCalcModeControls();
+    renderActiveView();
+  }
+
+  function renderCalcModeToggleHtml(id) {
+    const inc = isIncludeC7();
+    return `
+      <div id="${ND.esc(id)}" class="seg-mode-toggle" role="group" aria-label="Modo de cálculo de promedios y ranking">
+        <button type="button" class="seg-mode-btn${inc ? ' is-active' : ''}" data-c7-mode="with" aria-pressed="${inc ? 'true' : 'false'}" title="Calcular promedios globales sobre 7 cursos (C1–C6 + Examen Final CS7)">📊 Con Examen (C1–C7)</button>
+        <button type="button" class="seg-mode-btn${!inc ? ' is-active' : ''}" data-c7-mode="without" aria-pressed="${!inc ? 'true' : 'false'}" title="Calcular promedios globales sobre 6 cursos (C1–C6), excluyendo CS7 del promedio y del ranking">📊 Sin Examen (C1–C6)</button>
+      </div>
+    `;
+  }
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
@@ -370,7 +414,9 @@
     return Number.isFinite(n) ? n : null;
   }
 
-  function classifyStudentWeekClient(st, cutoffDate) {
+  function classifyStudentWeekClient(st, cutoffDate, options) {
+    const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? true : Boolean(opts.includeC7);
     const courses = st.courses || {};
     const verified = String(st.verified || '');
     let countCC = 0;
@@ -428,10 +474,12 @@
         hasNonCCPositiveActivity = true;
       }
 
-      const grade = getEffectiveCourseGrade(c);
-      if (grade !== null) {
-        gradeSum += grade;
-        evaluatedCount++;
+      if (includeC7 || cKey !== 'C7') {
+        const grade = getEffectiveCourseGrade(c);
+        if (grade !== null) {
+          gradeSum += grade;
+          evaluatedCount++;
+        }
       }
       if (code === 'IC' && endedCourses.includes(cKey)) icOnlyInCurrentOrFuture = false;
     }
@@ -1592,6 +1640,7 @@
 
   function getMasterSortedStudents(weekObj, options) {
     const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
     const roster = state.history.roster || {};
     const studentsMap = weekObj?.students || {};
     const emails = opts.snapshotOnly
@@ -1633,11 +1682,12 @@
               verified: st.verified || r.verified || '',
               courses: evalCourses,
             },
-            cutoffDate
+            cutoffDate,
+            { includeC7 }
           )
         : null;
 
-      const globalStats = computeGlobalProgramStats({ courses: evalCourses });
+      const globalStats = computeGlobalProgramStats({ courses: evalCourses }, includeC7);
 
       list.push({
         email,
@@ -1648,8 +1698,12 @@
         alert: liveMetrics ? liveMetrics.alert : 'Crítico',
         evaluated_count: liveMetrics ? liveMetrics.evaluated_count : 0,
         avg_grade: liveMetrics ? liveMetrics.avg_grade : 0,
+        global_sum: globalStats.sumaTotal,
+        global_avg: globalStats.promGlobal,
         global_sum_7: globalStats.sumaTotal,
-        global_avg_7: globalStats.promGlobal7,
+        global_avg_7: globalStats.promGlobal,
+        calc_divisor: globalStats.divisor,
+        max_pts: globalStats.maxPts,
         concluidos_count: globalStats.concluidosCount,
         started_count: globalStats.startedCount,
         c7_concluded: globalStats.c7Concluded,
@@ -1792,7 +1846,9 @@
     `;
   }
 
-  function computeWeekAuditData(weekObj) {
+  function computeWeekAuditData(weekObj, options) {
+    const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
     const studentsMap = weekObj?.students || {};
     const studentsList = Object.values(studentsMap);
     const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
@@ -1813,6 +1869,8 @@
     let withCC = 0;
     let withClassGradeGt0 = 0;
     let withPartialGt0 = 0;
+    let globalSumAcc = 0;
+    let concluidosTotal = 0;
 
     const numericModulesByCourse = getCourseNumericModulesMapClient(weekObj);
     let pendingPromotions = 0;
@@ -1844,7 +1902,11 @@
             : origC;
       }
 
-      const m = classifyStudentWeekClient(Object.assign({}, st, { courses: evalCourses }), cutoffDate);
+      const m = classifyStudentWeekClient(Object.assign({}, st, { courses: evalCourses }), cutoffDate, { includeC7 });
+      const gs = computeGlobalProgramStats({ courses: evalCourses }, includeC7);
+      globalSumAcc += gs.promGlobal;
+      concluidosTotal += gs.concluidosCount;
+
       if (
         Number(st.evaluated_count ?? -1) !== m.evaluated_count ||
         Math.round(Number(st.avg_grade ?? -1) * 10) !== Math.round(m.avg_grade * 10) ||
@@ -1906,11 +1968,15 @@
 
     return {
       total,
+      includeC7,
+      divisor: includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length,
       cutoffDate,
       statusCounts,
       activosTotal: statusCounts.Activo,
       activosEnTiempo,
       activosEnRiesgo,
+      avgGlobalMean: total > 0 ? Math.round((globalSumAcc / total) * 10) / 10 : 0,
+      concluidosTotal,
       inactivos: statusCounts.Inactivo,
       inscritosPendientes: statusCounts['Inscrito pendiente'],
       ausentes: statusCounts.Ausente,
@@ -1943,7 +2009,10 @@
       return;
     }
 
-    const audit = computeWeekAuditData(weekObj);
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const modeLabel = includeC7 ? 'Con Examen (C1–C7)' : 'Sin Examen (C1–C6)';
+    const audit = computeWeekAuditData(weekObj, { includeC7 });
     const total = audit.total;
     const cutoffDate = audit.cutoffDate;
     const savedWeeks = getSavedWeekNumbers();
@@ -1953,7 +2022,7 @@
         <div class="seg-kpi">
           <div class="seg-kpi-lbl">Total Asignados</div>
           <div class="seg-kpi-val tabular-nums">${total}</div>
-          <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} (${ND.esc(cutoffDate)})</div>
+          <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} · Prom. Global (${divisor}): <strong class="tabular-nums">${audit.avgGlobalMean.toFixed(1)}%</strong></div>
         </div>
         <div class="seg-kpi kpi-green">
           <div class="seg-kpi-lbl">Activos</div>
@@ -1968,7 +2037,7 @@
         <div class="seg-kpi" style="border-color:#DDD6FE;">
           <div class="seg-kpi-lbl">Inconclusos</div>
           <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${audit.inconclusos}</div>
-          <div class="seg-kpi-sub">Avance parcial pendiente</div>
+          <div class="seg-kpi-sub">Concluidos acum. (${modeLabel}): <strong class="tabular-nums">${audit.concluidosTotal}</strong></div>
         </div>
         <div class="seg-kpi kpi-amber">
           <div class="seg-kpi-lbl">Ausentes</div>
@@ -2017,6 +2086,7 @@
     const cronoRows = COURSE_KEYS.map((ck) => {
       const c = COURSE_INFO[ck];
       const cs = audit.courseStats[ck] || {};
+      const isExcludedC7 = !includeC7 && ck === 'C7';
       let dynamicState = 'En curso';
       let badgeCls = 'al-entiempo';
       if (cutoffDate < c.start) {
@@ -2039,9 +2109,11 @@
           ? `0.0%<div style="font-size:0.7rem;color:#64748B;">0 eval. &gt;0% · Global: ${cs.globalAvg.toFixed(1)}%</div>`
           : '—';
 
+      const exclBadge = isExcludedC7 ? '<span class="seg-c7-excl-badge">Excluido del promedio</span>' : '';
+
       return `
-        <tr>
-          <td><strong>${ND.esc(c.short)}</strong> · ${ND.esc(c.name)}</td>
+        <tr class="${isExcludedC7 ? 'seg-row-c7-excluded' : ''}">
+          <td><strong>${ND.esc(c.short)}</strong> · ${ND.esc(c.name)}${exclBadge}</td>
           <td class="tabular-nums">${ND.esc(c.weeksLabel)}</td>
           <td><span class="st-cell ${badgeCls}">${dynamicState}</span></td>
           <td class="tabular-nums">${Number(cs.CC || 0)}</td>
@@ -2055,8 +2127,8 @@
       .map((wNum) => {
         const w = state.history.weeks[String(wNum)];
         const s = w.summary || {};
-        const useSaved = s.activos_en_tiempo !== undefined;
-        const wAudit = useSaved ? null : computeWeekAuditData(w);
+        const useSaved = includeC7 && s.activos_en_tiempo !== undefined;
+        const wAudit = useSaved ? null : computeWeekAuditData(w, { includeC7 });
         const tot = useSaved ? Number(s.total_assigned || Object.keys(w.students || {}).length || 0) : wAudit.total;
         const actVal = useSaved ? Number(s.activos || 0) : wAudit.activosTotal;
         const riskVal = useSaved ? Number(s.activos_en_riesgo || s.en_riesgo || 0) : wAudit.activosEnRiesgo;
@@ -2092,7 +2164,7 @@
           <div class="seg-panel-head">
             <div>
               <h2 class="seg-panel-title">Distribución actual · Semana ${state.activeWeek}</h2>
-              <span style="font-size:0.76rem;color:#64748B;">Total Activos: <strong>${audit.activosTotal}</strong> (${audit.activosEnTiempo} en tiempo + ${audit.activosEnRiesgo} en riesgo)</span>
+              <span style="font-size:0.76rem;color:#64748B;">Total Activos: <strong>${audit.activosTotal}</strong> (${audit.activosEnTiempo} en tiempo + ${audit.activosEnRiesgo} en riesgo) · Modo: <strong>${ND.esc(modeLabel)}</strong></span>
             </div>
             <button type="button" id="btn-audit-activos" class="seg-btn" style="height:30px;padding:0 10px;font-size:0.78rem;">🔍 Auditar Activos vs Inactivos</button>
           </div>
@@ -2105,7 +2177,7 @@
         <section class="seg-panel">
           <div class="seg-panel-head">
             <h2 class="seg-panel-title">Cronograma Oficial 2026 (24 Ago – 23 Dic)</h2>
-            <span style="font-size:0.78rem;color:#64748B;">Evaluado al corte ${ND.esc(cutoffDate)}</span>
+            <span style="font-size:0.78rem;color:#64748B;">Evaluado al corte ${ND.esc(cutoffDate)} · ${ND.esc(modeLabel)}</span>
           </div>
           <div class="seg-table-scroll" style="max-height:300px;">
             <table class="seg-table">
@@ -2128,7 +2200,7 @@
       <section class="seg-panel">
         <div class="seg-panel-head">
           <h2 class="seg-panel-title">Conteo Histórico Semanal (Sem 1 – Sem 18 · Snapshots Inmutables)</h2>
-          <span style="font-size:0.78rem;color:#64748B;">Cierre final del programa: 23 Dic 2026</span>
+          <span style="font-size:0.78rem;color:#64748B;">Cierre final del programa: 23 Dic 2026 · Alertas calculadas: <strong>${ND.esc(modeLabel)}</strong></span>
         </div>
         <div class="seg-table-scroll">
           <table class="seg-table">
@@ -2361,9 +2433,10 @@
     const btnCls = `th-filter-btn${isFiltered ? ' is-filtered' : ''}${isSorted ? ' is-sorted' : ''}`;
     const clsAttr = thClass ? ` class="${thClass}"` : '';
     const attrStr = extraAttrs ? ` ${extraAttrs}` : '';
+    const subHtml = col.subHtml ? col.subHtml : '';
     return `<th${clsAttr}${attrStr} title="${ND.esc(col.title || col.label)}">
       <div class="th-cell-wrap">
-        <span class="th-label">${ND.esc(col.shortLabel || col.label)}</span>
+        <span class="th-label">${ND.esc(col.shortLabel || col.label)}${subHtml}</span>
         <button type="button" class="${btnCls}" data-col-filter="${ND.esc(col.key)}" aria-label="Filtrar u ordenar ${ND.esc(col.label)}" aria-haspopup="dialog">${icon}</button>
       </div>
     </th>`;
@@ -2828,6 +2901,8 @@
   }
 
   function buildMaestroColumnMap() {
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const cols = [
       { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (st) => st.name || '—' },
       { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (st) => st.email || '—' },
@@ -2838,6 +2913,7 @@
       {
         key: 'evaluated_count',
         label: 'Eval.',
+        subHtml: `<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">Concl. /${divisor}</span>`,
         kind: 'numeric',
         getDisplay: (st) => String(st.evaluated_count ?? 0),
         getNum: (st) => (Number.isFinite(Number(st.evaluated_count)) ? Number(st.evaluated_count) : null),
@@ -2845,6 +2921,10 @@
       {
         key: 'avg_grade',
         label: 'Prom. Gral %',
+        subHtml: `<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">${includeC7 ? 'Con C7' : 'Sin C7'}</span>`,
+        title: includeC7
+          ? 'Prom. Gral % calculado Con Examen Final (C1–C7)'
+          : 'Prom. Gral % calculado Sin Examen Final (C1–C6)',
         kind: 'numeric',
         getDisplay: (st) => `${Number(st.avg_grade || 0).toFixed(1)}%`,
         getNum: (st) => (Number.isFinite(Number(st.avg_grade)) ? Number(st.avg_grade) : 0),
@@ -2852,9 +2932,13 @@
     ];
 
     for (const ck of COURSE_KEYS) {
+      const isExcludedC7 = !includeC7 && ck === 'C7';
       cols.push({
         key: `course_${ck}`,
         label: COURSE_INFO[ck].short,
+        subHtml: isExcludedC7 ? '<span class="seg-c7-excl-tag">Excluido del promedio</span>' : '',
+        thClass: isExcludedC7 ? 'seg-col-c7-excluded' : '',
+        title: isExcludedC7 ? `${COURSE_INFO[ck].name} · Excluido del promedio actual (Sin Examen C1–C6)` : COURSE_INFO[ck].name,
         kind: 'grade',
         getDisplay: (st) => {
           const c = st.courses?.[ck];
@@ -2875,9 +2959,11 @@
     });
 
     for (const ck of COURSE_KEYS) {
+      const isExcludedC7 = !includeC7 && ck === 'C7';
       cols.push({
         key: `comp_${ck}`,
         label: `Term. ${COURSE_INFO[ck].short}`,
+        thClass: isExcludedC7 ? 'seg-col-c7-excluded' : '',
         kind: 'text',
         getDisplay: (st) => st.completion_weeks?.[ck] || '—',
       });
@@ -2921,6 +3007,9 @@
       return;
     }
 
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const maxPts = divisor * 100;
     const { cols, colMap } = buildMaestroColumnMap();
     const { all, base } = getBaseMaestroRows(weekObj);
     const filtered = applyColumnFiltersAndSort(base, 'maestro', colMap);
@@ -2945,8 +3034,11 @@
           const g = getEffectiveCourseGrade(c);
           const code = c?.code || '-';
           const gText = g !== null ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
-          const cls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
-          return `<td class="tabular-nums ${cls}" style="text-align:center;">${ND.esc(gText)}</td>`;
+          const isExcludedC7 = !includeC7 && ck === 'C7';
+          const cls = isExcludedC7 ? 'seg-col-c7-excluded' : g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const titleAttr = isExcludedC7 ? ' title="CS7 · Excluido del promedio actual (Sin Examen C1–C6)"' : '';
+          const exclSub = isExcludedC7 ? '<span class="seg-c7-excl-inline">Excl. prom.</span>' : '';
+          return `<td class="tabular-nums ${cls}" style="text-align:center;"${titleAttr}><div>${ND.esc(gText)}</div>${exclSub}</td>`;
         }).join('');
 
         const weekChips = WEEKS_CALENDAR.map((w) => {
@@ -2967,8 +3059,12 @@
 
         const compCells = COURSE_KEYS.map((ck) => {
           const wk = st.completion_weeks?.[ck] || '—';
-          return `<td class="tabular-nums" style="text-align:center;${wk !== '—' ? 'color:#166534;font-weight:700;' : 'color:#94A3B8;'}">${ND.esc(wk)}</td>`;
+          const isExcludedC7 = !includeC7 && ck === 'C7';
+          const cls = isExcludedC7 ? ' seg-col-c7-excluded' : '';
+          return `<td class="tabular-nums${cls}" style="text-align:center;${!isExcludedC7 && wk !== '—' ? 'color:#166534;font-weight:700;' : 'color:#94A3B8;'}">${ND.esc(wk)}</td>`;
         }).join('');
+
+        const promTitle = `Prom. Cursados (${includeC7 ? 'Con C7' : 'Sin C7'}): ${Number(st.avg_grade || 0).toFixed(1)}% · Prom. Global (${divisor}): ${Number(st.global_avg || 0).toFixed(1)}% (${formatPts(st.global_sum || 0)} / ${maxPts} pts)`;
 
         return `
           <tr>
@@ -2978,10 +3074,13 @@
             <td style="text-align:center;">${ND.esc(st.verified || '—')}</td>
             <td><span class="st-cell ${stMeta.cls}">${ND.esc(st.status_operativo)}</span></td>
             <td><span class="st-cell ${alCls}">${ND.esc(st.alert)}</span></td>
-            <td class="tabular-nums" style="text-align:center;">${st.evaluated_count}</td>
-            <td class="tabular-nums ${getTrafficClass(st.avg_grade)}" style="text-align:center;" title="${ND.esc(`Prom. Cursados: ${Number(st.avg_grade || 0).toFixed(1)}% · Prom. Global (7): ${Number(st.global_avg_7 || 0).toFixed(1)}% (${formatPts(st.global_sum_7 || 0)} / 700 pts)`)}">
+            <td class="tabular-nums" style="text-align:center;">
+              <div>${st.evaluated_count}</div>
+              <div class="seg-maestro-sub">Concl: ${st.concluidos_count}/${divisor}</div>
+            </td>
+            <td class="tabular-nums ${getTrafficClass(st.avg_grade)}" style="text-align:center;" title="${ND.esc(promTitle)}">
               <div>${Number(st.avg_grade || 0).toFixed(1)}%</div>
-              <div class="seg-maestro-sub">Global (7): ${Number(st.global_avg_7 || 0).toFixed(1)}%</div>
+              <div class="seg-maestro-sub">Global (${divisor}): ${Number(st.global_avg || 0).toFixed(1)}%</div>
             </td>
             ${courseGradeCells}
             <td><div class="seg-week-strip">${weekChips}</div></td>
@@ -3718,11 +3817,15 @@
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   }
 
-  function computeGlobalProgramStats(st) {
+  function computeGlobalProgramStats(st, includeC7Override) {
+    const includeC7 = includeC7Override === undefined ? isIncludeC7() : Boolean(includeC7Override);
+    const activeKeys = getActiveCourseKeys(includeC7);
+    const divisor = activeKeys.length;
+    const maxPts = divisor * 100;
     let rawSum = 0;
     let concluidosCount = 0;
     let startedCount = 0;
-    for (const ck of COURSE_KEYS) {
+    for (const ck of activeKeys) {
       const g = getCourseNumericGrade(st, ck);
       const val = g !== null && Number.isFinite(Number(g)) ? Number(g) : 0;
       rawSum += val;
@@ -3735,12 +3838,16 @@
     const c7Started = c7Grade !== null && c7Grade > 0;
     const c7Tier = c7Concluded ? 2 : c7Started ? 1 : 0;
     const sumaTotal = Math.round(rawSum * 10) / 10;
-    const promGlobal7 = Math.round((rawSum / COURSE_KEYS.length) * 10) / 10;
+    const promGlobal = Math.round((rawSum / divisor) * 10) / 10;
     return {
+      includeC7,
+      divisor,
+      maxPts,
       concluidosCount,
       startedCount,
       sumaTotal,
-      promGlobal7,
+      promGlobal,
+      promGlobal7: promGlobal,
       c7Grade,
       c7Code,
       c7Concluded,
@@ -3750,10 +3857,11 @@
   }
 
   function computeRankingData(weekObj) {
+    const includeC7 = isIncludeC7();
     const scope = state.ranking.scope || 'general';
     const minFilter = state.ranking.minFilter || 'all';
     const q = (state.ranking.q || '').trim().toLowerCase();
-    const all = getMasterSortedStudents(weekObj, { snapshotOnly: true });
+    const all = getMasterSortedStudents(weekObj, { snapshotOnly: true, includeC7 });
 
     const eligible = all.filter((st) => {
       if (minFilter === 'active' && st.status_operativo !== 'Activo') return false;
@@ -3762,18 +3870,22 @@
     });
 
     const enriched = eligible.map((st) => {
-      const gs = computeGlobalProgramStats(st);
+      const gs = computeGlobalProgramStats(st, includeC7);
       const promCursados = Math.round(Number(st.avg_grade || 0) * 10) / 10;
       const courseGrade = scope !== 'general' ? getCourseNumericGrade(st, scope) : null;
       const courseCode = scope !== 'general' ? (st.courses?.[scope]?.code || '-') : '-';
       return Object.assign({}, st, {
+        includeC7,
+        divisor: gs.divisor,
+        maxPts: gs.maxPts,
         concluidosCount: gs.concluidosCount,
         approvedCount: gs.concluidosCount,
         startedCount: gs.startedCount,
         sumaTotal: gs.sumaTotal,
-        promGlobal7: gs.promGlobal7,
+        promGlobal: gs.promGlobal,
+        promGlobal7: gs.promGlobal,
         promCursados,
-        avgRounded: gs.promGlobal7,
+        avgRounded: gs.promGlobal,
         c7Grade: gs.c7Grade,
         c7Concluded: gs.c7Concluded,
         c7Started: gs.c7Started,
@@ -3789,7 +3901,7 @@
         if (b.concluidosCount !== a.concluidosCount) return b.concluidosCount - a.concluidosCount;
         const sumDiff = Math.round(b.sumaTotal * 10) - Math.round(a.sumaTotal * 10);
         if (sumDiff !== 0) return sumDiff;
-        if (b.c7Tier !== a.c7Tier) return b.c7Tier - a.c7Tier;
+        if (includeC7 && b.c7Tier !== a.c7Tier) return b.c7Tier - a.c7Tier;
         if (b.startedCount !== a.startedCount) return b.startedCount - a.startedCount;
         return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
       }
@@ -3813,7 +3925,9 @@
     const tieCounts = {};
     for (const row of enriched) {
       if (scope === 'general') {
-        row._tieKey = `${row.concluidosCount}|${Math.round(row.sumaTotal * 10)}|${row.c7Tier}|${row.startedCount}`;
+        row._tieKey = includeC7
+          ? `${row.concluidosCount}|${Math.round(row.sumaTotal * 10)}|${row.c7Tier}|${row.startedCount}`
+          : `${row.concluidosCount}|${Math.round(row.sumaTotal * 10)}|${row.startedCount}`;
       } else {
         row._tieKey =
           row.courseGrade !== null
@@ -3843,7 +3957,7 @@
         })
       : enriched;
 
-    return { allCount: all.length, eligibleCount: eligible.length, ranked: enriched, filtered };
+    return { allCount: all.length, eligibleCount: eligible.length, ranked: enriched, filtered, includeC7 };
   }
 
   function renderC7BadgeHtml(row) {
@@ -3864,10 +3978,13 @@
     return `#${rank} Lugar${suffix}`;
   }
 
-  function renderRankingPodiumHtml(ranked, scope) {
+  function renderRankingPodiumHtml(ranked, scope, includeC7Override) {
     if (!ranked || ranked.length === 0) {
       return '';
     }
+    const includeC7 = includeC7Override === undefined ? isIncludeC7() : Boolean(includeC7Override);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const maxPts = divisor * 100;
     const slots = [];
     if (ranked[1]) slots.push({ row: ranked[1], cls: 'is-rank-2' });
     if (ranked[0]) slots.push({ row: ranked[0], cls: 'is-rank-1' });
@@ -3877,26 +3994,30 @@
       .map(({ row, cls }) => {
         const mainScore =
           scope === 'general'
-            ? `${row.promGlobal7.toFixed(1)}%`
+            ? `${row.promGlobal.toFixed(1)}%`
             : row.courseGrade !== null
             ? `${row.courseGrade.toFixed(1)}%`
             : row.courseCode || '—';
 
-        const c7Badge = renderC7BadgeHtml(row);
-        const ptsText = `${formatPts(row.sumaTotal)} / 700 pts`;
+        const c7Badge = includeC7 ? renderC7BadgeHtml(row) : '';
+        const ptsText = `${formatPts(row.sumaTotal)} / ${maxPts} pts`;
 
         const subLines =
           scope === 'general'
-            ? `<div>Concluidos: <strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div><div><strong>${ND.esc(ptsText)}</strong> · Inic: ${row.startedCount}/7</div>`
-            : `<div>Prom. Global: <strong>${row.promGlobal7.toFixed(1)}%</strong> (${ND.esc(ptsText)})</div><div>Concluidos: <strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div>`;
+            ? `<div>Concluidos: <strong>${row.concluidosCount} / ${divisor}</strong> ${c7Badge}</div><div><strong>${ND.esc(ptsText)}</strong> · Inic: ${row.startedCount}/${divisor}</div>`
+            : `<div>Prom. Global (${divisor}): <strong>${row.promGlobal.toFixed(1)}%</strong> (${ND.esc(ptsText)})</div><div>Concluidos: <strong>${row.concluidosCount} / ${divisor}</strong> ${c7Badge}</div>`;
 
         const miniCourses = COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
           const code = row.courses?.[ck]?.code || '-';
           const txt = g !== null ? `${Math.round(g)}%` : code !== '-' ? code : '—';
+          const isExcludedC7 = !includeC7 && ck === 'C7';
           const colorCls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
           const focusCls = scope === ck ? ' is-focus' : '';
-          return `<div class="seg-pod-cbox ${colorCls}${focusCls}" title="${ND.esc(COURSE_INFO[ck].name)}"><strong>${ND.esc(COURSE_INFO[ck].short)}</strong><span class="tabular-nums">${ND.esc(txt)}</span></div>`;
+          const exclCls = isExcludedC7 ? ' is-excluded' : '';
+          const exclMini = isExcludedC7 ? '<span class="seg-pod-excl-mini">Excl.</span>' : '';
+          const titleText = isExcludedC7 ? `${COURSE_INFO[ck].name} · Excluido del promedio` : COURSE_INFO[ck].name;
+          return `<div class="seg-pod-cbox ${colorCls}${focusCls}${exclCls}" title="${ND.esc(titleText)}"><strong>${ND.esc(COURSE_INFO[ck].short)}</strong><span class="tabular-nums">${ND.esc(txt)}</span>${exclMini}</div>`;
         }).join('');
 
         const tieHtml = row.isTie
@@ -3904,7 +4025,10 @@
           : `<span class="tabular-nums" style="font-size:0.74rem;font-weight:700;color:#64748B;">#${row.rank}</span>`;
         const displayMedal = getPodiumRankLabel(row.rank, row.isTie);
         const medalStyle = row.rank === 1 ? ' style="color:#854D0E;"' : '';
-        const scoreCaption = scope === 'general' ? '<div style="font-size:0.68rem;font-weight:700;color:#64748B;margin-top:3px;">Prom. Global</div>' : '';
+        const scoreCaption =
+          scope === 'general'
+            ? `<div style="font-size:0.68rem;font-weight:700;color:#64748B;margin-top:3px;">Prom. Global (${divisor})</div>`
+            : '';
 
         return `
           <article class="seg-podium-card ${cls}">
@@ -3943,12 +4067,12 @@
               .map((r) => {
                 const sc =
                   scope === 'general'
-                    ? `${r.promGlobal7.toFixed(1)}% · ${r.concluidosCount}/7 · ${formatPts(r.sumaTotal)}/700 pts`
+                    ? `${r.promGlobal.toFixed(1)}% · ${r.concluidosCount}/${divisor} · ${formatPts(r.sumaTotal)}/${maxPts} pts`
                     : r.courseGrade !== null
                     ? `${r.courseGrade.toFixed(1)}%`
                     : r.courseCode || '—';
                 const rankLbl = getPodiumRankLabel(r.rank, true);
-                const c7Pill = r.c7Concluded ? ' <span class="seg-c7-badge">🎓 C7</span>' : '';
+                const c7Pill = includeC7 && r.c7Concluded ? ' <span class="seg-c7-badge">🎓 C7</span>' : '';
                 return `<span class="seg-pod-tie-pill">${ND.esc(rankLbl)} · <strong>${ND.esc(r.name)}</strong>${c7Pill} <span class="tabular-nums">(${ND.esc(sc)})</span></span>`;
               })
               .join('')}
@@ -3966,6 +4090,9 @@
       return;
     }
 
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const maxPts = divisor * 100;
     const scope = state.ranking.scope || 'general';
     const minFilter = state.ranking.minFilter || 'all';
     const isProj = Boolean(state.ranking.projector);
@@ -3988,25 +4115,28 @@
       )
       .join('');
 
-    const podiumHtml = renderRankingPodiumHtml(ranked, scope);
+    const podiumHtml = renderRankingPodiumHtml(ranked, scope, includeC7);
 
     const rowsHtml = slice
       .map((row) => {
         const stMeta = getStatusMeta(row.status_operativo);
         const medal = row.rank === 1 ? '🥇 ' : row.rank === 2 ? '🥈 ' : row.rank === 3 ? '🥉 ' : '';
         const tieTag = row.isTie ? '<div style="margin-top:2px;"><span class="seg-pod-tie">Empate</span></div>' : '';
-        const fillCls = row.promGlobal7 >= 70 ? 'is-green' : row.promGlobal7 > 0 ? 'is-amber' : 'is-red';
-        const pctW = Math.max(0, Math.min(100, row.promGlobal7));
-        const c7Badge = renderC7BadgeHtml(row);
-        const ptsText = `${formatPts(row.sumaTotal)} / 700 pts`;
+        const fillCls = row.promGlobal >= 70 ? 'is-green' : row.promGlobal > 0 ? 'is-amber' : 'is-red';
+        const pctW = Math.max(0, Math.min(100, row.promGlobal));
+        const c7Badge = includeC7 ? renderC7BadgeHtml(row) : '';
+        const ptsText = `${formatPts(row.sumaTotal)} / ${maxPts} pts`;
 
         const courseCells = COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
           const code = row.courses?.[ck]?.code || '-';
           const txt = g !== null ? `${g.toFixed(1)}%` : code !== '-' ? code : '—';
-          const cls = g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const isExcludedC7 = !includeC7 && ck === 'C7';
+          const cls = isExcludedC7 ? 'seg-col-c7-excluded' : g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
           const focusCls = scope === ck ? ' seg-rk-col-focus' : '';
-          return `<td class="tabular-nums ${cls}${focusCls}" style="text-align:center;">${ND.esc(txt)}</td>`;
+          const titleAttr = isExcludedC7 ? ' title="CS7 · Excluido del promedio actual (Sin Examen C1–C6)"' : '';
+          const exclSub = isExcludedC7 ? '<span class="seg-c7-excl-inline">Excl. prom.</span>' : '';
+          return `<td class="tabular-nums ${cls}${focusCls}" style="text-align:center;"${titleAttr}><div>${ND.esc(txt)}</div>${exclSub}</td>`;
         }).join('');
 
         return `
@@ -4016,13 +4146,13 @@
             <td class="seg-rk-email-wrap" title="${ND.esc(row.email)}">${ND.esc(row.email)}</td>
             <td><span class="st-cell ${stMeta.cls}">${ND.esc(row.status_operativo)}</span></td>
             <td class="tabular-nums" style="text-align:center;">
-              <div><strong>${row.concluidosCount} / 7</strong> ${c7Badge}</div>
-              <div class="seg-rk-pts-sub">${row.startedCount}/7 inic. (${row.evaluated_count || 0} eval.)</div>
+              <div><strong>${row.concluidosCount} / ${divisor}</strong> ${c7Badge}</div>
+              <div class="seg-rk-pts-sub">${row.startedCount}/${divisor} inic. (${row.evaluated_count || 0} eval.)</div>
             </td>
-            <td class="tabular-nums ${getTrafficClass(row.promGlobal7)}">
+            <td class="tabular-nums ${getTrafficClass(row.promGlobal)}">
               <div class="seg-rk-prog-wrap">
                 <div class="seg-rk-prog-track"><div class="seg-rk-prog-fill ${fillCls}" style="width:${pctW.toFixed(1)}%;"></div></div>
-                <strong>${row.promGlobal7.toFixed(1)}%</strong>
+                <strong>${row.promGlobal.toFixed(1)}%</strong>
               </div>
               <div class="seg-rk-pts-sub"><strong>${ND.esc(ptsText)}</strong> · Cursados: ${row.promCursados.toFixed(1)}%</div>
             </td>
@@ -4032,18 +4162,26 @@
       })
       .join('');
 
-    const courseHeadersHtml = COURSE_KEYS.map(
-      (ck) => `<th style="text-align:center;" class="${scope === ck ? 'seg-rk-col-focus' : ''}">${ND.esc(COURSE_INFO[ck].short)}</th>`
-    ).join('');
+    const courseHeadersHtml = COURSE_KEYS.map((ck) => {
+      const isExcludedC7 = !includeC7 && ck === 'C7';
+      const thClasses = [];
+      if (scope === ck) thClasses.push('seg-rk-col-focus');
+      if (isExcludedC7) thClasses.push('seg-col-c7-excluded');
+      const exclTag = isExcludedC7 ? '<div><span class="seg-c7-excl-tag">Excluido del promedio</span></div>' : '';
+      return `<th style="text-align:center;" class="${thClasses.join(' ')}" title="${ND.esc(isExcludedC7 ? `${COURSE_INFO[ck].name} · Excluido del promedio actual` : COURSE_INFO[ck].name)}">${ND.esc(COURSE_INFO[ck].short)}${exclTag}</th>`;
+    }).join('');
 
     const scopeDesc =
       scope === 'general'
-        ? 'Ordenado por: 1) Cursos concluidos (/7), 2) Prom. Global sobre 7 (pts / 700), 3) Examen Final C7, 4) Cursos iniciados'
-        : `Ordenado por calificación numérica en ${COURSE_INFO[scope].short} y desempate por Prom. Global sobre 7 (pts / 700)`;
+        ? includeC7
+          ? 'Modo Con Examen (C1–C7) · Ordenado por: 1) Concluidos (/7), 2) Prom. Global (7) (pts / 700), 3) Examen Final C7, 4) Cursos iniciados'
+          : 'Modo Sin Examen (C1–C6) · Ordenado por: 1) Concluidos (/6), 2) Prom. Global (6) (pts / 600), 3) Cursos iniciados en C1–C6 (sin C7)'
+        : `Ordenado por calificación numérica en ${COURSE_INFO[scope].short} y desempate por Prom. Global (${divisor}) (pts / ${maxPts})`;
 
     container.innerHTML = `
       <div class="seg-filter-bar">
         <div class="seg-filter-group">
+          ${renderCalcModeToggleHtml('rk-c7-toggle')}
           <select id="rk-scope" class="seg-select" aria-label="Selector de Ranking">${scopeOpts}</select>
           <select id="rk-min" class="seg-select" aria-label="Filtro mínimo">
             <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos (${eligibleCount})</option>
@@ -4086,8 +4224,8 @@
                 <th class="seg-rk-sticky-name">Nombre Completo</th>
                 <th class="seg-rk-email-wrap">Correo Electrónico</th>
                 <th>Estatus Operativo</th>
-                <th style="text-align:center;">Concluidos / Eval.</th>
-                <th>Prom. Global (7)</th>
+                <th style="text-align:center;">Concluidos (/${divisor}) / Eval.</th>
+                <th>Prom. Global (${divisor})</th>
                 ${courseHeadersHtml}
               </tr>
             </thead>
@@ -4101,6 +4239,14 @@
     `;
 
     const rerender = () => renderVistaRanking(container);
+    const rkToggle = $('rk-c7-toggle');
+    if (rkToggle) {
+      rkToggle.querySelectorAll('[data-c7-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setCalcModeIncludeC7(btn.getAttribute('data-c7-mode') !== 'without');
+        });
+      });
+    }
     $('rk-scope').addEventListener('change', (e) => {
       state.ranking.scope = e.target.value;
       state.ranking.page = 1;
@@ -4610,14 +4756,31 @@
     const weekObj = getActiveWeekObj();
     const wkTag = `Sem${state.activeWeek || 0}`;
     const suffix = !ignoreAll && hasAnyActiveFilter(state.activeTab) ? '_Filtrado' : '';
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const maxPts = divisor * 100;
+    const modeTag = includeC7 ? 'Con C7' : 'Sin C7';
+    const fileMode = includeC7 ? 'ConC7' : 'SinC7';
 
     if (state.activeTab === 'ejecutivo') {
-      const headers = ['Semana', 'Fecha Corte', 'Total Asignados', 'Activos', 'En Tiempo (>=70%)', 'En Riesgo (<70%)', 'Inactivos', 'Inscritos Pendientes', 'Ausentes', 'Inconclusos', 'Con Baja'];
+      const headers = [
+        'Semana',
+        'Fecha Corte',
+        'Total Asignados',
+        'Activos',
+        `En Tiempo (>=70% ${modeTag})`,
+        `En Riesgo (<70% ${modeTag})`,
+        'Inactivos',
+        'Inscritos Pendientes',
+        'Ausentes',
+        'Inconclusos',
+        'Con Baja',
+      ];
       const rows = getSavedWeekNumbers().map((wNum) => {
         const w = state.history.weeks[String(wNum)];
         const s = w.summary || {};
-        const useSaved = s.activos_en_tiempo !== undefined;
-        const wAudit = useSaved ? null : computeWeekAuditData(w);
+        const useSaved = includeC7 && s.activos_en_tiempo !== undefined;
+        const wAudit = useSaved ? null : computeWeekAuditData(w, { includeC7 });
         return [
           `Sem ${wNum}`,
           w.cutoff_date || '',
@@ -4632,7 +4795,7 @@
           useSaved ? s.con_baja || 0 : wAudit.conBaja,
         ];
       });
-      downloadCsv(`Seguimiento_Resumen_Ejecutivo_${wkTag}.csv`, headers, rows);
+      downloadCsv(`Seguimiento_Resumen_Ejecutivo_${wkTag}_${fileMode}.csv`, headers, rows);
       return;
     }
 
@@ -4644,18 +4807,19 @@
         'ID Academy',
         'Verificado',
         'Estatus Operativo',
-        'Alerta Automatica',
-        'Cursos Evaluados',
-        'Promedio Cursados %',
-        'Promedio Global (7) %',
-        'Puntaje Total (/700)',
+        `Alerta Automatica (${modeTag})`,
+        `Cursos Evaluados (${modeTag})`,
+        `Cursos Concluidos (/${divisor} ${modeTag})`,
+        `Promedio Cursados % (${modeTag})`,
+        `Promedio Global (${divisor}) % (${modeTag})`,
+        `Puntaje Total (/${maxPts} ${modeTag})`,
         'C1 %',
         'C2 %',
         'C3 %',
         'C4 %',
         'C5 %',
         'C6 %',
-        'CS7 %',
+        includeC7 ? 'CS7 %' : 'CS7 % (Excluido del promedio)',
         ...WEEKS_CALENDAR.map((w) => w.label),
         'Term C1',
         'Term C2',
@@ -4673,9 +4837,10 @@
         st.status_operativo,
         st.alert,
         st.evaluated_count,
+        st.concluidos_count,
         Number(st.avg_grade || 0).toFixed(1),
-        Number(st.global_avg_7 || 0).toFixed(1),
-        formatPts(st.global_sum_7 || 0),
+        Number(st.global_avg ?? st.global_avg_7 ?? 0).toFixed(1),
+        formatPts(st.global_sum ?? st.global_sum_7 ?? 0),
         ...COURSE_KEYS.map((ck) => {
           const c = st.courses?.[ck];
           const g = getEffectiveCourseGrade(c);
@@ -4684,7 +4849,7 @@
         ...WEEKS_CALENDAR.map((w) => state.history.weeks?.[String(w.week)]?.students?.[st.email]?.status_operativo || ''),
         ...COURSE_KEYS.map((ck) => st.completion_weeks?.[ck] || ''),
       ]);
-      downloadCsv(`Concentrado_Maestro_${wkTag}${suffix}.csv`, headers, rows);
+      downloadCsv(`Concentrado_Maestro_${wkTag}_${fileMode}${suffix}.csv`, headers, rows);
       return;
     }
 
@@ -4761,20 +4926,20 @@
         'Nombre Completo',
         'Correo Electronico',
         'Estatus Operativo',
-        'Cursos Concluidos (/7)',
+        `Cursos Concluidos (/${divisor} ${modeTag})`,
         'C7 Concluido',
-        'Cursos Iniciados (/7)',
-        'Cursos Evaluados',
-        'Puntaje Total (/700)',
-        'Prom. Global (7) %',
-        'Prom. Cursados %',
+        `Cursos Iniciados (/${divisor} ${modeTag})`,
+        `Cursos Evaluados (${modeTag})`,
+        `Puntaje Total (/${maxPts} ${modeTag})`,
+        `Prom. Global (${divisor}) % (${modeTag})`,
+        `Prom. Cursados % (${modeTag})`,
         'C1 %',
         'C2 %',
         'C3 %',
         'C4 %',
         'C5 %',
         'C6 %',
-        'CS7 %',
+        includeC7 ? 'CS7 %' : 'CS7 % (Excluido del promedio)',
       ];
       const rows = filtered.map((row) => [
         row.rank,
@@ -4787,7 +4952,7 @@
         row.startedCount,
         row.evaluated_count || 0,
         formatPts(row.sumaTotal),
-        row.promGlobal7.toFixed(1),
+        row.promGlobal.toFixed(1),
         row.promCursados.toFixed(1),
         ...COURSE_KEYS.map((ck) => {
           const g = getCourseNumericGrade(row, ck);
@@ -4795,7 +4960,7 @@
         }),
       ]);
       const scopeTag = scope === 'general' ? 'General' : COURSE_INFO[scope].fileTag;
-      downloadCsv(`Ranking_Podio_${scopeTag}_${wkTag}.csv`, headers, rows);
+      downloadCsv(`Ranking_Podio_${scopeTag}_${wkTag}_${fileMode}.csv`, headers, rows);
     }
   }
 
@@ -4884,6 +5049,15 @@
       state.ranking.page = 1;
       renderActiveView();
     });
+
+    const topC7Toggle = $('seg-c7-toggle');
+    if (topC7Toggle) {
+      topC7Toggle.querySelectorAll('[data-c7-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setCalcModeIncludeC7(btn.getAttribute('data-c7-mode') !== 'without');
+        });
+      });
+    }
 
     $('btn-toggle-upload').addEventListener('click', () => {
       const box = $('seg-uploader');

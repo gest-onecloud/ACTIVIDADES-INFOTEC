@@ -1239,6 +1239,116 @@
         line-height: 1.15;
         margin-top: 2px;
       }
+
+      /* Toggle segmentado Con Examen (C1-C7) vs Sin Examen (C1-C6) */
+      .seg-mode-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        background: #E2E8F0;
+        border: 1px solid #CBD5E1;
+        border-radius: 9px;
+      }
+      .seg-mode-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 30px;
+        padding: 0 11px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: #334155;
+        font-size: 0.78rem;
+        font-weight: 700;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+      }
+      .seg-mode-btn:hover:not(.is-active) {
+        color: #0F172A;
+        background: rgba(255, 255, 255, 0.55);
+      }
+      .seg-mode-btn.is-active {
+        background: #0B3D2E;
+        color: #FFFFFF;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+      }
+      [data-theme="guinda"] .seg-mode-btn.is-active {
+        background: #691C32;
+      }
+      .seg-mode-btn[data-c7-mode="without"].is-active {
+        background: #B45309;
+        color: #FFFFFF;
+      }
+      .seg-th-sub {
+        display: block;
+        font-size: 0.64rem;
+        font-weight: 700;
+        color: #93C5FD;
+        line-height: 1.1;
+        margin-top: 1px;
+      }
+      .seg-th-sub.is-no-c7 {
+        color: #FDE68A;
+      }
+      .seg-table thead th.seg-col-c7-excluded {
+        background: #334155 !important;
+        color: #CBD5E1 !important;
+      }
+      .seg-table tbody td.seg-col-c7-excluded,
+      .seg-table tbody tr.seg-row-c7-excluded td {
+        opacity: 0.58;
+        background-color: #F8FAFC !important;
+        color: #64748B !important;
+      }
+      .seg-c7-excl-tag {
+        display: inline-block;
+        margin-top: 2px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(254, 243, 199, 0.18);
+        border: 1px solid rgba(253, 230, 138, 0.45);
+        color: #FDE68A;
+        font-size: 0.61rem;
+        font-weight: 700;
+        line-height: 1.15;
+        white-space: nowrap;
+      }
+      .seg-c7-excl-inline {
+        display: block;
+        font-size: 0.62rem;
+        font-weight: 700;
+        color: #92400E;
+        line-height: 1.1;
+        margin-top: 2px;
+      }
+      .seg-c7-excl-badge {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: #FEF3C7;
+        border: 1px solid #FCD34D;
+        color: #92400E;
+        font-size: 0.66rem;
+        font-weight: 700;
+        vertical-align: middle;
+      }
+      .seg-pod-cbox.is-excluded {
+        opacity: 0.45;
+        background: #F1F5F9 !important;
+        border-style: dashed;
+      }
+      .seg-pod-excl-mini {
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 700;
+        color: #64748B;
+        line-height: 1;
+        margin-top: 1px;
+      }
     </style>
   </head>
   <body>
@@ -1314,6 +1424,10 @@
           <div class="seg-toolbar-right">
             <label for="sel-active-week" style="font-size:0.78rem;font-weight:700;color:#475569;">Corte:</label>
             <select id="sel-active-week" class="seg-select tabular-nums" title="Semana de corte visualizada"></select>
+            <div id="seg-c7-toggle" class="seg-mode-toggle" role="group" aria-label="Modo de cálculo de promedios y ranking">
+              <button type="button" class="seg-mode-btn is-active" data-c7-mode="with" aria-pressed="true" title="Calcular promedios globales sobre 7 cursos (C1–C6 + Examen Final CS7)">📊 Con Examen (C1–C7)</button>
+              <button type="button" class="seg-mode-btn" data-c7-mode="without" aria-pressed="false" title="Calcular promedios globales sobre 6 cursos (C1–C6), excluyendo CS7 del promedio y del ranking">📊 Sin Examen (C1–C6)</button>
+            </div>
             <button type="button" id="btn-toggle-upload" class="seg-btn seg-btn-primary">+ Cargar Semana</button>
             <button type="button" id="btn-recalc-weeks" class="seg-btn" title="Recalcular estatus y promedios en todas las semanas guardadas sin alterar fechas ni padrones">♻️ Recalcular métricas</button>
             <button type="button" id="btn-export-csv" class="seg-btn seg-btn-navy">Exportar Excel/CSV</button>
@@ -1389,6 +1503,6 @@
 
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js?v=20261209"></script>
-    <script src="/js/seguimiento.js?v=20261209i"></script>
+    <script src="/js/seguimiento.js?v=20261210a"></script>
   </body>
 </html>
