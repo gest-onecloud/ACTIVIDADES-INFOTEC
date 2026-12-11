@@ -102,6 +102,9 @@
     closeColumnPopover();
     syncCalcModeControls();
     renderActiveView();
+    if (kpiOverlayEl && !kpiOverlayEl.hidden && kpiModalState.key) {
+      openKpiDetailModal(kpiModalState.key, { preserveSearch: true });
+    }
   }
 
   function renderCalcModeToggleHtml(id) {
@@ -1679,7 +1682,7 @@
       const liveMetrics = st
         ? classifyStudentWeekClient(
             {
-              verified: st.verified || r.verified || '',
+              verified: opts.snapshotOnly ? st.verified || '' : st.verified || r.verified || '',
               courses: evalCourses,
             },
             cutoffDate,
@@ -1693,7 +1696,7 @@
         email,
         name: st?.name || r.name || email,
         academy_id: st?.academy_id || r.academy_id || '',
-        verified: st?.verified || r.verified || '',
+        verified: opts.snapshotOnly ? st?.verified || '' : st?.verified || r.verified || '',
         status_operativo: liveMetrics ? liveMetrics.status_operativo : 'Ausente',
         alert: liveMetrics ? liveMetrics.alert : 'Crítico',
         evaluated_count: liveMetrics ? liveMetrics.evaluated_count : 0,
@@ -1827,11 +1830,12 @@
       const frac = val / total;
       const len = frac * circ;
       const gap = positiveSegs.length > 1 ? 1.5 : 0;
+      const keyAttr = seg.key ? ` data-kpi-key="${ND.esc(seg.key)}" style="cursor:pointer;"` : '';
       arcs.push(
         `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${strokeW}" ` +
           `stroke-dasharray="${Math.max(0.5, len - gap).toFixed(2)} ${circ.toFixed(2)}" ` +
-          `stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})">` +
-          `<title>${ND.esc(seg.label)}: ${val} (${(frac * 100).toFixed(1)}%)</title></circle>`
+          `stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"${keyAttr}>` +
+          `<title>${ND.esc(seg.label)}: ${val} (${(frac * 100).toFixed(1)}%) — Haz clic para ver lista</title></circle>`
       );
       offset += len;
     }
@@ -2019,52 +2023,73 @@
 
     const kpisHtml = `
       <div class="seg-kpis">
-        <div class="seg-kpi">
-          <div class="seg-kpi-lbl">Total Asignados</div>
-          <div class="seg-kpi-val tabular-nums">${total}</div>
-          <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} · Prom. Global (${divisor}): <strong class="tabular-nums">${audit.avgGlobalMean.toFixed(1)}%</strong></div>
-        </div>
-        <div class="seg-kpi kpi-green">
-          <div class="seg-kpi-lbl">Activos</div>
-          <div class="seg-kpi-val tabular-nums">${audit.activosTotal}</div>
-          <div class="seg-kpi-sub">En tiempo (≥70%): <strong class="tabular-nums">${audit.activosEnTiempo}</strong> · En riesgo (&lt;70%): <strong class="tabular-nums">${audit.activosEnRiesgo}</strong></div>
-        </div>
-        <div class="seg-kpi kpi-amber">
-          <div class="seg-kpi-lbl">Inactivos</div>
-          <div class="seg-kpi-val tabular-nums">${audit.inactivos}</div>
-          <div class="seg-kpi-sub">0 CC y 0.0% en todo · ${total ? ((audit.inactivos / total) * 100).toFixed(1) : '0.0'}%</div>
-        </div>
-        <div class="seg-kpi" style="border-color:#DDD6FE;">
-          <div class="seg-kpi-lbl">Inconclusos</div>
-          <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${audit.inconclusos}</div>
-          <div class="seg-kpi-sub">Concluidos acum. (${modeLabel}): <strong class="tabular-nums">${audit.concluidosTotal}</strong></div>
-        </div>
-        <div class="seg-kpi kpi-amber">
-          <div class="seg-kpi-lbl">Ausentes</div>
-          <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${audit.ausentes}</div>
-          <div class="seg-kpi-sub">Solo invitados sin acceso</div>
-        </div>
-        <div class="seg-kpi kpi-red">
-          <div class="seg-kpi-lbl">Con Baja</div>
-          <div class="seg-kpi-val tabular-nums">${audit.conBaja}</div>
-          <div class="seg-kpi-sub">Baja temporal/definitiva</div>
-        </div>
-        <div class="seg-kpi kpi-blue">
-          <div class="seg-kpi-lbl">Inscritos pendientes</div>
-          <div class="seg-kpi-val tabular-nums">${audit.inscritosPendientes}</div>
-          <div class="seg-kpi-sub">Sin verificación/actividad</div>
-        </div>
+        <button type="button" class="seg-kpi" data-kpi-key="all" title="Haz clic para ver los ${total} alumnos asignados">
+          <div>
+            <div class="seg-kpi-lbl">Total Asignados</div>
+            <div class="seg-kpi-val tabular-nums">${total}</div>
+            <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} · Prom. Global (${divisor}): <strong class="tabular-nums">${audit.avgGlobalMean.toFixed(1)}%</strong></div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi kpi-green" data-kpi-key="Activo" title="Haz clic para ver los ${audit.activosTotal} alumnos activos">
+          <div>
+            <div class="seg-kpi-lbl">Activos</div>
+            <div class="seg-kpi-val tabular-nums">${audit.activosTotal}</div>
+            <div class="seg-kpi-sub">En tiempo (≥70%): <strong class="tabular-nums">${audit.activosEnTiempo}</strong> · En riesgo (&lt;70%): <strong class="tabular-nums">${audit.activosEnRiesgo}</strong></div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Inactivo" title="Haz clic para ver los ${audit.inactivos} alumnos inactivos">
+          <div>
+            <div class="seg-kpi-lbl">Inactivos</div>
+            <div class="seg-kpi-val tabular-nums">${audit.inactivos}</div>
+            <div class="seg-kpi-sub">0 CC y 0.0% en todo · ${total ? ((audit.inactivos / total) * 100).toFixed(1) : '0.0'}%</div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi" data-kpi-key="Inconcluso" style="border-color:#DDD6FE;" title="Haz clic para ver los ${audit.inconclusos} alumnos inconclusos">
+          <div>
+            <div class="seg-kpi-lbl">Inconclusos</div>
+            <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${audit.inconclusos}</div>
+            <div class="seg-kpi-sub">Concluidos acum. (${modeLabel}): <strong class="tabular-nums">${audit.concluidosTotal}</strong></div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Ausente" title="Haz clic para ver los ${audit.ausentes} alumnos ausentes">
+          <div>
+            <div class="seg-kpi-lbl">Ausentes</div>
+            <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${audit.ausentes}</div>
+            <div class="seg-kpi-sub">Solo invitados sin acceso</div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi kpi-red" data-kpi-key="Baja temporal o definitiva" title="Haz clic para ver los ${audit.conBaja} alumnos con baja">
+          <div>
+            <div class="seg-kpi-lbl">Con Baja</div>
+            <div class="seg-kpi-val tabular-nums">${audit.conBaja}</div>
+            <div class="seg-kpi-sub">Baja temporal/definitiva</div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
+        <button type="button" class="seg-kpi kpi-blue" data-kpi-key="Inscrito pendiente" title="Haz clic para ver los ${audit.inscritosPendientes} inscritos pendientes">
+          <div>
+            <div class="seg-kpi-lbl">Inscritos pendientes</div>
+            <div class="seg-kpi-val tabular-nums">${audit.inscritosPendientes}</div>
+            <div class="seg-kpi-sub">Sin verificación/actividad</div>
+          </div>
+          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+        </button>
       </div>
     `;
 
     const donutSegments = [
-      { label: 'Activos (En tiempo ≥70%)', color: '#16A34A', count: audit.activosEnTiempo },
-      { label: 'Activos (En riesgo <70%)', color: '#D97706', count: audit.activosEnRiesgo },
-      { label: 'Inactivos', color: '#64748B', count: audit.inactivos },
-      { label: 'Inscrito pendiente', color: '#2563EB', count: audit.inscritosPendientes },
-      { label: 'Ausente', color: '#EA580C', count: audit.ausentes },
-      { label: 'Inconcluso', color: '#7C3AED', count: audit.inconclusos },
-      { label: 'Baja temporal o definitiva', color: '#DC2626', count: audit.conBaja },
+      { key: 'Activo_entiempo', label: 'Activos (En tiempo ≥70%)', color: '#16A34A', count: audit.activosEnTiempo },
+      { key: 'Activo_riesgo', label: 'Activos (En riesgo <70%)', color: '#D97706', count: audit.activosEnRiesgo },
+      { key: 'Inactivo', label: 'Inactivos', color: '#64748B', count: audit.inactivos },
+      { key: 'Inscrito pendiente', label: 'Inscrito pendiente', color: '#2563EB', count: audit.inscritosPendientes },
+      { key: 'Ausente', label: 'Ausente', color: '#EA580C', count: audit.ausentes },
+      { key: 'Inconcluso', label: 'Inconcluso', color: '#7C3AED', count: audit.inconclusos },
+      { key: 'Baja temporal o definitiva', label: 'Baja temporal o definitiva', color: '#DC2626', count: audit.conBaja },
     ];
 
     const legendHtml = donutSegments
@@ -2072,13 +2097,13 @@
         const cnt = Number(seg.count || 0);
         const pct = total > 0 ? ((cnt / total) * 100).toFixed(1) : '0.0';
         return `
-          <div class="seg-legend-row">
+          <button type="button" class="seg-legend-row" data-kpi-key="${ND.esc(seg.key)}" title="Haz clic para ver los ${cnt} alumnos de ${ND.esc(seg.label)}">
             <div class="seg-legend-left">
               <span class="seg-swatch" style="background:${seg.color};"></span>
               <span>${ND.esc(seg.label)}</span>
             </div>
             <div class="tabular-nums"><strong>${cnt}</strong> <span style="color:#64748B;">(${pct}%)</span></div>
-          </div>
+          </button>
         `;
       })
       .join('');
@@ -2229,6 +2254,13 @@
     if (auditBtn) {
       auditBtn.addEventListener('click', () => openAuditModal(weekObj, audit));
     }
+
+    container.querySelectorAll('[data-kpi-key]').forEach((trigger) => {
+      trigger.addEventListener('click', () => {
+        const kpiKey = trigger.getAttribute('data-kpi-key');
+        if (kpiKey) openKpiDetailModal(kpiKey);
+      });
+    });
   }
 
   // =========================================================================
@@ -2254,6 +2286,7 @@
         closeExportModal();
         closeAuditModal();
         closeRecalcModal();
+        closeKpiDetailModal();
       }
     });
     global.addEventListener('resize', () => {
@@ -4481,6 +4514,56 @@
   let exportOverlayEl = null;
   let auditOverlayEl = null;
   let recalcOverlayEl = null;
+  let kpiOverlayEl = null;
+  const kpiModalState = { key: null, q: '' };
+
+  const KPI_DRILLDOWN_DEFS = {
+    all: {
+      title: 'Total Asignados',
+      fileTag: 'Total_Asignados',
+      maestroFilter: { status: 'all', alert: 'all', alertValues: null },
+    },
+    Activo: {
+      title: 'Activos',
+      fileTag: 'Activos',
+      maestroFilter: { status: 'Activo', alert: 'all', alertValues: null },
+    },
+    Activo_entiempo: {
+      title: 'Activos (En tiempo ≥70%)',
+      fileTag: 'Activos_En_Tiempo',
+      maestroFilter: { status: 'Activo', alert: 'En tiempo', alertValues: null },
+    },
+    Activo_riesgo: {
+      title: 'Activos (En riesgo <70%)',
+      fileTag: 'Activos_En_Riesgo',
+      maestroFilter: { status: 'Activo', alert: 'all', alertValues: ['Rezagado', 'Crítico'] },
+    },
+    Inactivo: {
+      title: 'Inactivos',
+      fileTag: 'Inactivos',
+      maestroFilter: { status: 'Inactivo', alert: 'all', alertValues: null },
+    },
+    Inconcluso: {
+      title: 'Inconclusos',
+      fileTag: 'Inconclusos',
+      maestroFilter: { status: 'Inconcluso', alert: 'all', alertValues: null },
+    },
+    Ausente: {
+      title: 'Ausentes',
+      fileTag: 'Ausentes',
+      maestroFilter: { status: 'Ausente', alert: 'all', alertValues: null },
+    },
+    'Baja temporal o definitiva': {
+      title: 'Con Baja',
+      fileTag: 'Con_Baja',
+      maestroFilter: { status: 'Baja temporal o definitiva', alert: 'all', alertValues: null },
+    },
+    'Inscrito pendiente': {
+      title: 'Inscritos pendientes',
+      fileTag: 'Inscritos_Pendientes',
+      maestroFilter: { status: 'Inscrito pendiente', alert: 'all', alertValues: null },
+    },
+  };
 
   function closeExportModal() {
     if (exportOverlayEl) exportOverlayEl.hidden = true;
@@ -4492,6 +4575,265 @@
 
   function closeRecalcModal() {
     if (recalcOverlayEl) recalcOverlayEl.hidden = true;
+  }
+
+  function closeKpiDetailModal() {
+    if (kpiOverlayEl) kpiOverlayEl.hidden = true;
+    kpiModalState.key = null;
+  }
+
+  function getKpiDetailStudents(weekObj, kpiKey, options) {
+    if (!weekObj) return [];
+    const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
+    const snapshotStudents = getMasterSortedStudents(weekObj, { snapshotOnly: true, includeC7 });
+    if (!kpiKey || kpiKey === 'all') return snapshotStudents;
+    if (kpiKey === 'Activo_entiempo') {
+      return snapshotStudents.filter((st) => st.status_operativo === 'Activo' && st.alert === 'En tiempo');
+    }
+    if (kpiKey === 'Activo_riesgo') {
+      return snapshotStudents.filter((st) => st.status_operativo === 'Activo' && st.alert !== 'En tiempo');
+    }
+    return snapshotStudents.filter((st) => st.status_operativo === kpiKey);
+  }
+
+  function filterKpiModalStudents(rows, qRaw) {
+    const q = String(qRaw || '').trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (st) =>
+        String(st.name || '').toLowerCase().includes(q) ||
+        String(st.email || '').toLowerCase().includes(q) ||
+        String(st.academy_id || '').toLowerCase().includes(q)
+    );
+  }
+
+  function renderKpiDetailTableBody(visibleRows, includeC7) {
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const maxPts = divisor * 100;
+    if (visibleRows.length === 0) {
+      return '<tr><td colspan="14" style="text-align:center;padding:28px;color:#64748B;">No hay alumnos que coincidan con la búsqueda en este grupo.</td></tr>';
+    }
+    return visibleRows
+      .map((st, idx) => {
+        const stMeta = getStatusMeta(st.status_operativo);
+        const alCls = getAlertClass(st.alert);
+        const courseCells = COURSE_KEYS.map((ck) => {
+          const c = st.courses?.[ck];
+          const g = getEffectiveCourseGrade(c);
+          const code = c?.code || '-';
+          const gText = g !== null ? `${Number(g).toFixed(1)}%` : code !== '-' ? code : '—';
+          const isExcludedC7 = !includeC7 && ck === 'C7';
+          const cls = isExcludedC7 ? 'seg-col-c7-excluded' : g !== null ? getTrafficClass(g) : code === 'CC' ? 'mx-CC' : '';
+          const titleAttr = isExcludedC7 ? ' title="CS7 · Excluido del promedio actual (Sin Examen C1–C6)"' : '';
+          const exclSub = isExcludedC7 ? '<span class="seg-c7-excl-inline">Excluido del promedio</span>' : '';
+          return `<td class="tabular-nums ${cls}" style="text-align:center;"${titleAttr}><div>${ND.esc(gText)}</div>${exclSub}</td>`;
+        }).join('');
+        const promTitle = `Prom. Global (${divisor}): ${Number(st.global_avg || 0).toFixed(1)}% (${formatPts(st.global_sum || 0)} / ${maxPts} pts) · Prom. Cursados: ${Number(st.avg_grade || 0).toFixed(1)}%`;
+
+        return `
+          <tr>
+            <td class="tabular-nums" style="color:#64748B;font-weight:700;">${idx + 1}</td>
+            <td title="${ND.esc(st.name)}"><strong>${ND.esc(st.name)}</strong></td>
+            <td title="${ND.esc(st.email)}">${ND.esc(st.email)}</td>
+            <td class="tabular-nums">${ND.esc(st.academy_id || '—')}</td>
+            <td>
+              <span class="st-cell ${stMeta.cls}">${ND.esc(st.status_operativo)}</span>
+              <span class="st-cell ${alCls}" style="margin-left:4px;">${ND.esc(st.alert)}</span>
+            </td>
+            <td class="tabular-nums" style="text-align:center;font-weight:700;">${st.concluidos_count}/${divisor}</td>
+            <td class="tabular-nums ${getTrafficClass(st.global_avg)}" style="text-align:center;" title="${ND.esc(promTitle)}">
+              <div><strong>${Number(st.global_avg || 0).toFixed(1)}%</strong></div>
+              <div class="seg-maestro-sub">Cursados: ${Number(st.avg_grade || 0).toFixed(1)}%</div>
+            </td>
+            ${courseCells}
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function navigateKpiToMaestro(kpiKey) {
+    const def = KPI_DRILLDOWN_DEFS[kpiKey] || KPI_DRILLDOWN_DEFS.all;
+    const mf = def.maestroFilter || { status: 'all', alert: 'all', alertValues: null };
+    clearAllFilters('maestro');
+    state.maestro.status = mf.status || 'all';
+    state.maestro.alert = mf.alert || 'all';
+    if (Array.isArray(mf.alertValues) && mf.alertValues.length > 0) {
+      state.maestro.colFilters = {
+        alert: { values: new Set(mf.alertValues) },
+      };
+    }
+    state.maestro.page = 1;
+    closeKpiDetailModal();
+    state.activeTab = 'maestro';
+    renderActiveView();
+  }
+
+  function openKpiDetailModal(kpiKey, options) {
+    const weekObj = getActiveWeekObj();
+    if (!weekObj) return;
+    const opts = options || {};
+    ensurePopoverGlobalListeners();
+
+    if (!kpiOverlayEl) {
+      kpiOverlayEl = document.createElement('div');
+      kpiOverlayEl.id = 'seg-kpi-overlay';
+      kpiOverlayEl.className = 'seg-export-overlay';
+      kpiOverlayEl.setAttribute('role', 'dialog');
+      kpiOverlayEl.setAttribute('aria-modal', 'true');
+      kpiOverlayEl.hidden = true;
+      document.body.appendChild(kpiOverlayEl);
+      kpiOverlayEl.addEventListener('click', (e) => {
+        if (e.target === kpiOverlayEl) closeKpiDetailModal();
+      });
+    }
+
+    const def = KPI_DRILLDOWN_DEFS[kpiKey] || {
+      title: kpiKey || 'Alumnos',
+      fileTag: String(kpiKey || 'Alumnos').replace(/[^A-Za-z0-9]+/g, '_'),
+      maestroFilter: { status: kpiKey || 'all', alert: 'all', alertValues: null },
+    };
+
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const modeLabel = includeC7 ? 'Con Examen (C1–C7)' : 'Sin Examen (C1–C6)';
+    const modeTag = includeC7 ? 'Con_C7' : 'Sin_C7';
+    const wkNum = weekObj.week || state.activeWeek;
+    const cutoffDate = weekObj.cutoff_date || '';
+    const allRows = getKpiDetailStudents(weekObj, kpiKey, { includeC7 });
+
+    if (!opts.preserveSearch) kpiModalState.q = '';
+    kpiModalState.key = kpiKey;
+    const visibleRows = filterKpiModalStudents(allRows, kpiModalState.q);
+
+    const courseHeadersHtml = COURSE_KEYS.map((ck) => {
+      const isExcludedC7 = !includeC7 && ck === 'C7';
+      const thCls = isExcludedC7 ? ' class="seg-col-c7-excluded"' : '';
+      const subTag = isExcludedC7 ? '<span class="seg-c7-excl-tag">Excluido del promedio</span>' : '';
+      const titleAttr = isExcludedC7
+        ? `${COURSE_INFO[ck].name} · Excluido del promedio actual (Sin Examen C1–C6)`
+        : COURSE_INFO[ck].name;
+      return `<th${thCls} style="text-align:center;" title="${ND.esc(titleAttr)}"><div>${ND.esc(COURSE_INFO[ck].short)}</div>${subTag}</th>`;
+    }).join('');
+
+    const countWord = allRows.length === 1 ? 'alumno' : 'alumnos';
+    kpiOverlayEl.innerHTML = `
+      <div class="seg-export-modal seg-kpi-modal">
+        <div class="seg-kpi-modal-head">
+          <div>
+            <h3>📋 Alumnos en "${ND.esc(def.title)}" · <span class="tabular-nums">${allRows.length}</span> ${countWord} · Corte Sem ${wkNum}</h3>
+            <p style="margin:4px 0 0;">Fecha de corte: <strong>${ND.esc(cutoffDate)}</strong> · Modo activo: <strong>${ND.esc(modeLabel)}</strong></p>
+          </div>
+          <button type="button" id="seg-kpi-close-x" class="seg-btn" style="height:32px;padding:0 11px;" aria-label="Cerrar modal">✕</button>
+        </div>
+
+        <div class="seg-kpi-modal-tools">
+          <div class="seg-filter-group">
+            <input type="search" id="seg-kpi-modal-q" class="seg-input seg-input-search" placeholder="Buscar por nombre, correo o ID Academy..." value="${ND.esc(kpiModalState.q)}" autocomplete="off" />
+            <span id="seg-kpi-modal-showing" style="font-size:0.78rem;color:#64748B;" class="tabular-nums">Mostrando <strong>${visibleRows.length}</strong> de <strong>${allRows.length}</strong> alumnos</span>
+          </div>
+          <div class="seg-kpi-modal-actions">
+            <button type="button" id="seg-kpi-btn-export" class="seg-btn">📥 Exportar esta lista (Excel/CSV)</button>
+            <button type="button" id="seg-kpi-btn-maestro" class="seg-btn seg-btn-primary">🔎 Ver en Concentrado Maestro</button>
+          </div>
+        </div>
+
+        <div class="seg-kpi-modal-scroll">
+          <table class="seg-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Nombre Completo</th>
+                <th>Correo Electrónico</th>
+                <th>ID Academy</th>
+                <th>Estatus Operativo</th>
+                <th style="text-align:center;">Concluidos<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">/${divisor}</span></th>
+                <th style="text-align:center;">Prom. Gral %<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">${includeC7 ? 'Con C7' : 'Sin C7'}</span></th>
+                ${courseHeadersHtml}
+              </tr>
+            </thead>
+            <tbody id="seg-kpi-modal-tbody">
+              ${renderKpiDetailTableBody(visibleRows, includeC7)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    kpiOverlayEl.hidden = false;
+
+    const searchInput = $('seg-kpi-modal-q');
+    const tbodyEl = $('seg-kpi-modal-tbody');
+    const showingEl = $('seg-kpi-modal-showing');
+
+    const updateFilteredTable = () => {
+      const nextVisible = filterKpiModalStudents(allRows, kpiModalState.q);
+      if (tbodyEl) tbodyEl.innerHTML = renderKpiDetailTableBody(nextVisible, includeC7);
+      if (showingEl) {
+        showingEl.innerHTML = `Mostrando <strong>${nextVisible.length}</strong> de <strong>${allRows.length}</strong> alumnos`;
+      }
+      return nextVisible;
+    };
+
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        kpiModalState.q = e.target.value;
+        updateFilteredTable();
+      });
+      if (!opts.preserveSearch) searchInput.focus();
+    }
+
+    const closeBtn = $('seg-kpi-close-x');
+    if (closeBtn) closeBtn.addEventListener('click', closeKpiDetailModal);
+
+    const maestroBtn = $('seg-kpi-btn-maestro');
+    if (maestroBtn) {
+      maestroBtn.addEventListener('click', () => navigateKpiToMaestro(kpiKey));
+    }
+
+    const exportBtn = $('seg-kpi-btn-export');
+    if (exportBtn) {
+      exportBtn.addEventListener('click', () => {
+        const currentRows = filterKpiModalStudents(allRows, kpiModalState.q);
+        const headers = [
+          '#',
+          'Nombre Completo',
+          'Correo Electronico',
+          'ID Academy',
+          'Estatus Operativo',
+          'Alerta',
+          `Concluidos (/${divisor} ${modeTag})`,
+          `Prom. Global (${divisor}) % (${modeTag})`,
+          `Prom. Cursados % (${modeTag})`,
+          'C1 %',
+          'C2 %',
+          'C3 %',
+          'C4 %',
+          'C5 %',
+          'C6 %',
+          includeC7 ? 'CS7 %' : 'CS7 % (Excluido del promedio)',
+        ];
+        const csvRows = currentRows.map((st, idx) => [
+          idx + 1,
+          st.name,
+          st.email,
+          st.academy_id || '',
+          st.status_operativo,
+          st.alert,
+          `${st.concluidos_count}/${divisor}`,
+          Number(st.global_avg || 0).toFixed(1),
+          Number(st.avg_grade || 0).toFixed(1),
+          ...COURSE_KEYS.map((ck) => {
+            const c = st.courses?.[ck];
+            const g = getEffectiveCourseGrade(c);
+            return g !== null ? Number(g).toFixed(1) : c?.code || '';
+          }),
+        ]);
+        const filterSuffix = kpiModalState.q.trim() ? '_filtrado' : '';
+        downloadCsv(`KPI_${def.fileTag}_Sem${wkNum}_${modeTag}${filterSuffix}.csv`, headers, csvRows);
+      });
+    }
   }
 
   function openAuditModal(weekObj, audit) {
@@ -5033,6 +5375,7 @@
 
     document.querySelectorAll('.seg-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
+        closeKpiDetailModal();
         state.activeTab = tab.getAttribute('data-seg-tab') || 'ejecutivo';
         renderActiveView();
       });
@@ -5040,6 +5383,7 @@
 
     $('sel-active-week').addEventListener('change', (e) => {
       closeColumnPopover();
+      closeKpiDetailModal();
       state.activeWeek = Number(e.target.value || 0);
       state.userSelectedWeek = true;
       state.maestro.page = 1;

@@ -299,7 +299,31 @@
         border: 1px solid #E2E8F0;
         border-radius: 10px;
         padding: 12px 13px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        text-align: left;
+        width: 100%;
+        font-family: inherit;
+        cursor: pointer;
+        transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
       }
+      .seg-kpi:hover,
+      .seg-kpi:focus-visible {
+        transform: translateY(-2px);
+        background: #FFFFFF;
+        border-color: #0B3D2E;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.1);
+        outline: none;
+      }
+      [data-theme="guinda"] .seg-kpi:hover,
+      [data-theme="guinda"] .seg-kpi:focus-visible {
+        border-color: #691C32;
+      }
+      .seg-kpi.kpi-green:hover { border-color: #16A34A; }
+      .seg-kpi.kpi-amber:hover { border-color: #D97706; }
+      .seg-kpi.kpi-red:hover { border-color: #DC2626; }
+      .seg-kpi.kpi-blue:hover { border-color: #2563EB; }
       .seg-kpi-lbl {
         font-size: 0.75rem;
         font-weight: 700;
@@ -316,6 +340,25 @@
         font-size: 0.72rem;
         color: #64748B;
         margin-top: 3px;
+      }
+      .seg-kpi-hint {
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px dashed #E2E8F0;
+        font-size: 0.71rem;
+        font-weight: 700;
+        color: #475569;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .seg-kpi:hover .seg-kpi-hint,
+      .seg-kpi:focus-visible .seg-kpi-hint {
+        color: #0B3D2E;
+      }
+      [data-theme="guinda"] .seg-kpi:hover .seg-kpi-hint,
+      [data-theme="guinda"] .seg-kpi:focus-visible .seg-kpi-hint {
+        color: #691C32;
       }
       .seg-kpi.kpi-green .seg-kpi-val { color: #15803D; }
       .seg-kpi.kpi-amber .seg-kpi-val { color: #B45309; }
@@ -372,11 +415,22 @@
         justify-content: space-between;
         gap: 8px;
         font-size: 0.82rem;
-        padding: 4px 6px;
-        border-radius: 6px;
+        padding: 5px 8px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        width: 100%;
+        text-align: left;
+        font-family: inherit;
+        color: inherit;
+        cursor: pointer;
+        transition: background-color 0.14s, border-color 0.14s;
       }
-      .seg-legend-row:hover {
-        background: #F8FAFC;
+      .seg-legend-row:hover,
+      .seg-legend-row:focus-visible {
+        background: #F1F5F9;
+        border-color: #CBD5E1;
+        outline: none;
       }
       .seg-legend-left {
         display: flex;
@@ -1349,6 +1403,51 @@
         line-height: 1;
         margin-top: 1px;
       }
+
+      /* Modal amplio de detalle de alumnos por KPI */
+      .seg-kpi-modal {
+        max-width: 1200px;
+        width: 96vw;
+        max-height: 90vh;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 18px 20px;
+        overflow: hidden;
+      }
+      .seg-kpi-modal-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .seg-kpi-modal-head h3 {
+        margin: 0;
+        font-size: 1.08rem;
+        color: #0F172A;
+      }
+      .seg-kpi-modal-tools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .seg-kpi-modal-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg-kpi-modal-scroll {
+        flex: 1;
+        min-height: 220px;
+        max-height: 60vh;
+        overflow: auto;
+        border: 1px solid #CBD5E1;
+        border-radius: 10px;
+        background: #FFFFFF;
+      }
     </style>
   </head>
   <body>
@@ -1503,6 +1602,6 @@
 
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js?v=20261209"></script>
-    <script src="/js/seguimiento.js?v=20261210a"></script>
+    <script src="/js/seguimiento.js?v=20261210b"></script>
   </body>
 </html>
