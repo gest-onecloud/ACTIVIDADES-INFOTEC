@@ -9,6 +9,8 @@ header('X-Content-Type-Options: nosniff');
 const NONCE_TTL = 600;
 const MAX_ENC_CHUNKS = 64;
 const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
+const ADMIN_MAX_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_SEC = 300;
 
 const COURSE_SCHEDULE = [
     'C1' => ['start' => '2026-08-24', 'end' => '2026-08-30', 'name' => 'Introducción a Ciberseguridad'],
@@ -129,18 +131,108 @@ function read_admin_auth(string $dataDir): ?array {
     return $parsed;
 }
 
+function admin_rate_limit_file(string $dataDir): string {
+    return $dataDir . '/admin_rate_limit.json';
+}
+
+function with_admin_rate_limit(string $dataDir, callable $fn) {
+    $file = admin_rate_limit_file($dataDir);
+    $fp = fopen($file, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'Error al verificar intentos de autenticación.'], 500);
+    }
+    flock($fp, LOCK_EX);
+    try {
+        $raw = stream_get_contents($fp);
+        $state = $raw ? json_decode($raw, true) : null;
+        if (!is_array($state)) {
+            $state = ['attempts' => 0, 'locked_until' => 0];
+        }
+        $now = time();
+        if ((int)($state['locked_until'] ?? 0) > 0 && (int)$state['locked_until'] <= $now) {
+            $state['attempts'] = 0;
+            $state['locked_until'] = 0;
+        }
+        $result = $fn($state, $now);
+        rewind($fp);
+        ftruncate($fp, 0);
+        fwrite($fp, json_encode($state, JSON_UNESCAPED_UNICODE));
+        fflush($fp);
+        @chmod($file, 0600);
+        return $result;
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+}
+
 function seguimiento_history_file(string $dataDir): string {
     return $dataDir . '/seguimiento_history.json';
 }
 
+function backup_seguimiento_history(string $dataDir, string $historyFile, string $reason = 'manual'): ?string {
+    if (!file_exists($historyFile)) {
+        return null;
+    }
+    $raw = @file_get_contents($historyFile);
+    if (!is_string($raw) || trim($raw) === '') {
+        return null;
+    }
+    $backupDir = $dataDir . '/backups';
+    if (!try_prepare_dir($backupDir)) {
+        return null;
+    }
+    if (basename($dataDir) === '_private_data') {
+        harden_local_private_dir($backupDir);
+    }
+    $safeReason = preg_replace('/[^a-zA-Z0-9_-]+/', '', $reason) ?: 'op';
+    $stamp = date('Ymd_His');
+    $backupName = "seguimiento_history_{$stamp}_{$safeReason}.json";
+    $backupPath = $backupDir . '/' . $backupName;
+    if (file_exists($backupPath)) {
+        $backupName = "seguimiento_history_{$stamp}_" . substr(bin2hex(random_bytes(3)), 0, 6) . "_{$safeReason}.json";
+        $backupPath = $backupDir . '/' . $backupName;
+    }
+    if (@file_put_contents($backupPath, $raw, LOCK_EX) === false) {
+        return null;
+    }
+    @chmod($backupPath, 0600);
+
+    $existing = glob($backupDir . '/seguimiento_history_*.json');
+    if (is_array($existing) && count($existing) > 5) {
+        usort($existing, static function (string $a, string $b): int {
+            $mt = (@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0);
+            return $mt !== 0 ? $mt : strcmp($b, $a);
+        });
+        foreach (array_slice($existing, 5) as $oldFile) {
+            @unlink($oldFile);
+        }
+    }
+    return $backupName;
+}
+
 function read_history_unlocked(string $file): array {
     if (!file_exists($file)) {
-        return ['version' => 1, 'roster' => [], 'weeks' => [], 'updated_at' => ''];
+        return [
+            'version' => 1,
+            'rules_version' => CURRENT_RULES_VERSION,
+            'integrity_migrated' => CURRENT_RULES_VERSION,
+            'roster' => [],
+            'weeks' => [],
+            'updated_at' => '',
+        ];
     }
     $raw = @file_get_contents($file);
     $parsed = $raw ? json_decode($raw, true) : null;
     if (!is_array($parsed)) {
-        return ['version' => 1, 'roster' => [], 'weeks' => [], 'updated_at' => ''];
+        return [
+            'version' => 1,
+            'rules_version' => CURRENT_RULES_VERSION,
+            'integrity_migrated' => CURRENT_RULES_VERSION,
+            'roster' => [],
+            'weeks' => [],
+            'updated_at' => '',
+        ];
     }
     if (!isset($parsed['roster']) || !is_array($parsed['roster'])) {
         $parsed['roster'] = [];
@@ -149,6 +241,113 @@ function read_history_unlocked(string $file): array {
         $parsed['weeks'] = [];
     }
     return $parsed;
+}
+
+function serialize_history_payload(array $history): array {
+    $out = $history;
+    if (!isset($out['version'])) $out['version'] = 1;
+    if (!isset($out['updated_at'])) $out['updated_at'] = '';
+
+    $rosterOut = [];
+    if (!empty($out['roster']) && is_array($out['roster'])) {
+        foreach ($out['roster'] as $em => $rInfo) {
+            if (!is_array($rInfo)) continue;
+            $rCopy = $rInfo;
+            $rCopy['completion_weeks'] = (!empty($rInfo['completion_weeks']) && is_array($rInfo['completion_weeks']))
+                ? $rInfo['completion_weeks']
+                : new \stdClass();
+            $rosterOut[(string)$em] = $rCopy;
+        }
+    }
+    $out['roster'] = count($rosterOut) > 0 ? $rosterOut : new \stdClass();
+
+    $weeksOut = [];
+    if (!empty($out['weeks']) && is_array($out['weeks'])) {
+        foreach ($out['weeks'] as $wkKey => $wkObj) {
+            if (!is_array($wkObj)) continue;
+            $wkCopy = $wkObj;
+            $wkCopy['files_meta'] = array_values(is_array($wkObj['files_meta'] ?? null) ? $wkObj['files_meta'] : []);
+            $wkCopy['course_module_headers'] = (!empty($wkObj['course_module_headers']) && is_array($wkObj['course_module_headers']))
+                ? $wkObj['course_module_headers']
+                : new \stdClass();
+            $studentsOut = [];
+            if (!empty($wkObj['students']) && is_array($wkObj['students'])) {
+                foreach ($wkObj['students'] as $em => $stObj) {
+                    if (!is_array($stObj)) continue;
+                    $stCopy = $stObj;
+                    $coursesOut = [];
+                    if (!empty($stObj['courses']) && is_array($stObj['courses'])) {
+                        foreach ($stObj['courses'] as $cKey => $cObj) {
+                            if (!is_array($cObj)) continue;
+                            $cCopy = $cObj;
+                            if (isset($cCopy['modules']) && is_array($cCopy['modules'])) {
+                                $cCopy['modules'] = count($cCopy['modules']) > 0 ? $cCopy['modules'] : new \stdClass();
+                            } elseif (!isset($cCopy['modules']) || !is_object($cCopy['modules'])) {
+                                $cCopy['modules'] = new \stdClass();
+                            }
+                            $coursesOut[(string)$cKey] = $cCopy;
+                        }
+                    }
+                    $stCopy['courses'] = count($coursesOut) > 0 ? $coursesOut : new \stdClass();
+                    $studentsOut[(string)$em] = $stCopy;
+                }
+            }
+            $wkCopy['students'] = count($studentsOut) > 0 ? $studentsOut : new \stdClass();
+            $weeksOut[(string)$wkKey] = $wkCopy;
+        }
+    }
+    $out['weeks'] = count($weeksOut) > 0 ? $weeksOut : new \stdClass();
+    return $out;
+}
+
+function rebuild_roster_from_weeks(array &$history): void {
+    $oldRoster = is_array($history['roster'] ?? null) ? $history['roster'] : [];
+    $weeks = is_array($history['weeks'] ?? null) ? $history['weeks'] : [];
+    ksort($weeks, SORT_NUMERIC);
+    $history['weeks'] = $weeks;
+
+    $newRoster = [];
+    foreach ($weeks as $wkKey => $wkObj) {
+        if (!is_array($wkObj)) continue;
+        $wkNum = (int)$wkKey;
+        $wkLabel = 'Sem ' . $wkNum;
+        $students = is_array($wkObj['students'] ?? null) ? $wkObj['students'] : [];
+        foreach ($students as $emailKey => $stObj) {
+            if (!is_array($stObj)) continue;
+            $email = mb_strtolower(trim((string)($stObj['email'] ?? $emailKey)), 'UTF-8');
+            if ($email === '') continue;
+            $prev = is_array($oldRoster[$email] ?? null) ? $oldRoster[$email] : [];
+            if (!isset($newRoster[$email])) {
+                $newRoster[$email] = [
+                    'email' => $email,
+                    'name' => (string)($prev['name'] ?? ''),
+                    'first_name' => (string)($prev['first_name'] ?? ''),
+                    'last_name' => (string)($prev['last_name'] ?? ''),
+                    'academy_id' => (string)($prev['academy_id'] ?? ''),
+                    'verified' => (string)($prev['verified'] ?? ''),
+                    'first_week' => $wkNum,
+                    'completion_weeks' => [],
+                ];
+            } else {
+                $newRoster[$email]['first_week'] = min((int)$newRoster[$email]['first_week'], $wkNum);
+            }
+            $stName = trim((string)($stObj['name'] ?? ''));
+            $stAcad = trim((string)($stObj['academy_id'] ?? ''));
+            $stVer = normalize_verified((string)($stObj['verified'] ?? ''));
+            if ($stName !== '') $newRoster[$email]['name'] = $stName;
+            if ($stAcad !== '') $newRoster[$email]['academy_id'] = $stAcad;
+            if ($stVer !== '') $newRoster[$email]['verified'] = $stVer;
+            if ($newRoster[$email]['name'] === '') $newRoster[$email]['name'] = $email;
+
+            foreach (COURSE_KEYS as $cKey) {
+                $code = (string)($stObj['courses'][$cKey]['code'] ?? '-');
+                if ($code === 'CC' && empty($newRoster[$email]['completion_weeks'][$cKey])) {
+                    $newRoster[$email]['completion_weeks'][$cKey] = $wkLabel;
+                }
+            }
+        }
+    }
+    $history['roster'] = $newRoster;
 }
 
 function start_nd_session(): void {
@@ -748,7 +947,7 @@ if ($method === 'GET') {
         }
         respond([
             'ok' => true,
-            'history' => $history,
+            'history' => serialize_history_payload($history),
             'server_time' => now_cdmx(),
         ]);
     }
@@ -768,8 +967,10 @@ if (!is_array($decodedBody)) {
     respond(['ok' => false, 'error' => 'Cuerpo JSON inválido.'], 400);
 }
 
-// RSA-2048 encrypted envelope path (used for admin_setup, admin_unlock, admin_lock)
+// RSA-2048 encrypted envelope path (used for admin_setup, admin_unlock, admin_lock, reset/delete actions)
+$isEncryptedEnvelope = false;
 if (isset($decodedBody['enc']) && is_array($decodedBody['enc'])) {
+    $isEncryptedEnvelope = true;
     $rsaKeys = ensure_rsa_keypair($dataDir);
     $encChunks = $decodedBody['enc'];
     if (count($encChunks) === 0 || count($encChunks) > MAX_ENC_CHUNKS) {
@@ -1204,6 +1405,335 @@ if ($action === 'recalculate_all' || $action === 'recalculate_weeks') {
         'recalculated_weeks' => $recalculatedWeeks,
         'updated_weeks' => $updatedWeeks,
         'summary_by_week' => $summaryByWeek,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'delete_week') {
+    if (!$isEncryptedEnvelope) {
+        respond(['ok' => false, 'error' => 'Esta operación administrativa requiere cifrado RSA-2048.'], 400);
+    }
+    $weekNum = (int)($input['week'] ?? 0);
+    if ($weekNum < 1 || $weekNum > 18) {
+        respond(['ok' => false, 'error' => 'Número de semana inválido (debe ser Sem 1 a Sem 18).'], 400);
+    }
+    $weekKey = (string)$weekNum;
+
+    $fp = fopen($historyFile, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'No se pudo abrir el almacenamiento de historial.'], 500);
+    }
+    $backupFile = null;
+    $serializedHistory = null;
+    flock($fp, LOCK_EX);
+    try {
+        $raw = stream_get_contents($fp);
+        $history = $raw ? json_decode($raw, true) : null;
+        if (!is_array($history) || empty($history['weeks']) || !is_array($history['weeks']) || !isset($history['weeks'][$weekKey])) {
+            respond(['ok' => false, 'error' => "La Semana {$weekNum} no existe en el historial guardado."], 404);
+        }
+
+        $backupFile = backup_seguimiento_history($dataDir, $historyFile, "del_sem{$weekNum}");
+        unset($history['weeks'][$weekKey]);
+        rebuild_roster_from_weeks($history);
+        $history['rules_version'] = CURRENT_RULES_VERSION;
+        $history['integrity_migrated'] = CURRENT_RULES_VERSION;
+        $history['updated_at'] = now_cdmx();
+
+        $serializedHistory = serialize_history_payload($history);
+        $encoded = json_encode($serializedHistory, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            respond(['ok' => false, 'error' => 'Error al codificar el historial actualizado.'], 500);
+        }
+        rewind($fp);
+        ftruncate($fp, 0);
+        if (fwrite($fp, $encoded) === false) {
+            respond(['ok' => false, 'error' => 'No se pudo guardar el historial actualizado en disco.'], 500);
+        }
+        fflush($fp);
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+
+    respond([
+        'ok' => true,
+        'deleted_week' => $weekNum,
+        'backup_file' => $backupFile,
+        'history' => $serializedHistory,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'delete_file_from_week') {
+    if (!$isEncryptedEnvelope) {
+        respond(['ok' => false, 'error' => 'Esta operación administrativa requiere cifrado RSA-2048.'], 400);
+    }
+    $weekNum = (int)($input['week'] ?? 0);
+    if ($weekNum < 1 || $weekNum > 18) {
+        respond(['ok' => false, 'error' => 'Número de semana inválido (debe ser Sem 1 a Sem 18).'], 400);
+    }
+    $weekKey = (string)$weekNum;
+    $reqIndex = isset($input['file_index']) && is_numeric($input['file_index']) ? (int)$input['file_index'] : -1;
+    $reqFilename = trim((string)($input['filename'] ?? ''));
+    $reqCourse = normalize_course_key((string)($input['course'] ?? ''));
+    $reqType = strtoupper(trim((string)($input['type'] ?? '')));
+
+    $fp = fopen($historyFile, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'No se pudo abrir el almacenamiento de historial.'], 500);
+    }
+    $backupFile = null;
+    $removedMeta = null;
+    $weekRemoved = false;
+    $serializedHistory = null;
+    flock($fp, LOCK_EX);
+    try {
+        $raw = stream_get_contents($fp);
+        $history = $raw ? json_decode($raw, true) : null;
+        if (!is_array($history) || !isset($history['weeks'][$weekKey]) || !is_array($history['weeks'][$weekKey])) {
+            respond(['ok' => false, 'error' => "La Semana {$weekNum} no existe en el historial guardado."], 404);
+        }
+        $weekData = $history['weeks'][$weekKey];
+        $filesMeta = isset($weekData['files_meta']) && is_array($weekData['files_meta']) ? array_values($weekData['files_meta']) : [];
+        if (count($filesMeta) === 0) {
+            respond([
+                'ok' => false,
+                'error' => "La Semana {$weekNum} no tiene desglose individual de archivos CSV guardado. Usa 'Eliminar Semana' para rehacer el corte.",
+            ], 400);
+        }
+
+        $targetIdx = -1;
+        if ($reqIndex >= 0 && $reqIndex < count($filesMeta)) {
+            $cand = $filesMeta[$reqIndex];
+            $candCourse = normalize_course_key((string)($cand['course'] ?? ''));
+            $candType = strtoupper(trim((string)($cand['type'] ?? '')));
+            $candName = trim((string)($cand['filename'] ?? ''));
+            if (
+                ($reqFilename === '' || $candName === $reqFilename)
+                && ($reqCourse === '' || $candCourse === $reqCourse)
+                && ($reqType === '' || $candType === $reqType)
+            ) {
+                $targetIdx = $reqIndex;
+            }
+        }
+        if ($targetIdx < 0) {
+            foreach ($filesMeta as $idx => $cand) {
+                if (!is_array($cand)) continue;
+                $candCourse = normalize_course_key((string)($cand['course'] ?? ''));
+                $candType = strtoupper(trim((string)($cand['type'] ?? '')));
+                $candName = trim((string)($cand['filename'] ?? ''));
+                if ($reqFilename !== '' && $candName === $reqFilename && ($reqCourse === '' || $candCourse === $reqCourse) && ($reqType === '' || $candType === $reqType)) {
+                    $targetIdx = (int)$idx;
+                    break;
+                }
+            }
+        }
+        if ($targetIdx < 0) {
+            respond(['ok' => false, 'error' => 'No se encontró el archivo CSV indicado dentro de esa semana.'], 404);
+        }
+
+        $backupFile = backup_seguimiento_history($dataDir, $historyFile, "delfile_sem{$weekNum}");
+        $removedMeta = $filesMeta[$targetIdx];
+        $remCourse = normalize_course_key((string)($removedMeta['course'] ?? ''));
+        $remType = strtoupper(trim((string)($removedMeta['type'] ?? '')));
+        array_splice($filesMeta, $targetIdx, 1);
+        $weekData['files_meta'] = array_values($filesMeta);
+
+        $hasOtherSameCourseAndType = false;
+        $hasRemainingEstatusForCourse = false;
+        $hasRemainingGradebookForCourse = false;
+        foreach ($weekData['files_meta'] as $fm) {
+            if (!is_array($fm)) continue;
+            $fc = normalize_course_key((string)($fm['course'] ?? ''));
+            $ft = strtoupper(trim((string)($fm['type'] ?? '')));
+            if ($fc !== $remCourse) continue;
+            if ($ft === 'ESTATUS') $hasRemainingEstatusForCourse = true;
+            if ($ft === 'GRADEBOOK') $hasRemainingGradebookForCourse = true;
+            if ($ft === $remType) $hasOtherSameCourseAndType = true;
+        }
+
+        if (!$hasOtherSameCourseAndType && $remCourse !== '') {
+            if ($remType === 'GRADEBOOK') {
+                if (isset($weekData['course_module_headers']) && is_array($weekData['course_module_headers'])) {
+                    unset($weekData['course_module_headers'][$remCourse]);
+                }
+                if (isset($weekData['students']) && is_array($weekData['students'])) {
+                    foreach ($weekData['students'] as $em => &$stObj) {
+                        if (!is_array($stObj) || !isset($stObj['courses'][$remCourse]) || !is_array($stObj['courses'][$remCourse])) {
+                            continue;
+                        }
+                        if (!$hasRemainingEstatusForCourse) {
+                            unset($stObj['courses'][$remCourse]);
+                        } else {
+                            $stObj['courses'][$remCourse]['class_grade'] = null;
+                            $stObj['courses'][$remCourse]['average'] = null;
+                            $stObj['courses'][$remCourse]['final_exam'] = null;
+                            $stObj['courses'][$remCourse]['modules'] = new \stdClass();
+                            unset($stObj['courses'][$remCourse]['gradebook_completed']);
+                        }
+                    }
+                    unset($stObj);
+                }
+            } elseif ($remType === 'ESTATUS') {
+                if (isset($weekData['students']) && is_array($weekData['students'])) {
+                    foreach ($weekData['students'] as $em => &$stObj) {
+                        if (!is_array($stObj) || !isset($stObj['courses'][$remCourse]) || !is_array($stObj['courses'][$remCourse])) {
+                            continue;
+                        }
+                        if (!$hasRemainingGradebookForCourse) {
+                            unset($stObj['courses'][$remCourse]);
+                        } else {
+                            $stObj['courses'][$remCourse]['code'] = '-';
+                            $stObj['courses'][$remCourse]['status_raw'] = '';
+                            $stObj['courses'][$remCourse]['invitation_date'] = '';
+                            $stObj['courses'][$remCourse]['enrollment_date'] = '';
+                        }
+                    }
+                    unset($stObj);
+                }
+            }
+
+            if (isset($weekData['students']) && is_array($weekData['students'])) {
+                foreach ($weekData['students'] as $em => $stObj) {
+                    $cMap = is_array($stObj['courses'] ?? null) ? $stObj['courses'] : [];
+                    if (count($cMap) === 0) {
+                        unset($weekData['students'][$em]);
+                    }
+                }
+            }
+        }
+
+        if (count($weekData['files_meta']) === 0 || empty($weekData['students'])) {
+            unset($history['weeks'][$weekKey]);
+            $weekRemoved = true;
+        } else {
+            $weekData['saved_at'] = now_cdmx();
+            recompute_week_aggregates($weekData);
+            $history['weeks'][$weekKey] = $weekData;
+        }
+
+        rebuild_roster_from_weeks($history);
+        $history['rules_version'] = CURRENT_RULES_VERSION;
+        $history['integrity_migrated'] = CURRENT_RULES_VERSION;
+        $history['updated_at'] = now_cdmx();
+
+        $serializedHistory = serialize_history_payload($history);
+        $encoded = json_encode($serializedHistory, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            respond(['ok' => false, 'error' => 'Error al codificar el historial actualizado.'], 500);
+        }
+        rewind($fp);
+        ftruncate($fp, 0);
+        if (fwrite($fp, $encoded) === false) {
+            respond(['ok' => false, 'error' => 'No se pudo guardar el historial actualizado en disco.'], 500);
+        }
+        fflush($fp);
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+
+    respond([
+        'ok' => true,
+        'week' => $weekNum,
+        'week_removed' => $weekRemoved,
+        'removed_file' => $removedMeta,
+        'backup_file' => $backupFile,
+        'history' => $serializedHistory,
+        'server_time' => now_cdmx(),
+    ]);
+}
+
+if ($action === 'reset_all_seguimiento') {
+    if (!$isEncryptedEnvelope) {
+        respond(['ok' => false, 'error' => 'El reinicio total requiere envío cifrado con RSA-2048.'], 400);
+    }
+    $password = (string)($input['password'] ?? '');
+    if ($password === '') {
+        respond(['ok' => false, 'error' => 'Ingresa tu contraseña de Super Administrador para confirmar el reinicio total.'], 400);
+    }
+    $auth = read_admin_auth($dataDir);
+    if ($auth === null) {
+        respond(['ok' => false, 'error' => 'No se encontró configuración de Super Administrador.'], 400);
+    }
+
+    $rlResult = with_admin_rate_limit($dataDir, static function (array &$rlState, int $now) use ($password, $auth): array {
+        $lockedUntil = (int)($rlState['locked_until'] ?? 0);
+        if ($lockedUntil > $now) {
+            $remSec = $lockedUntil - $now;
+            $remMin = (int)ceil($remSec / 60);
+            return [
+                'ok' => false,
+                'status' => 429,
+                'error' => "Demasiados intentos fallidos. Espera {$remMin} minuto(s) ({$remSec}s) antes de volver a intentarlo.",
+            ];
+        }
+        if (!password_verify($password, (string)$auth['password_hash'])) {
+            $rlState['attempts'] = (int)($rlState['attempts'] ?? 0) + 1;
+            if ($rlState['attempts'] >= ADMIN_MAX_ATTEMPTS) {
+                $rlState['locked_until'] = $now + ADMIN_LOCKOUT_SEC;
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'error' => 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.',
+                ];
+            }
+            $left = ADMIN_MAX_ATTEMPTS - $rlState['attempts'];
+            return [
+                'ok' => false,
+                'status' => 401,
+                'error' => "Contraseña de Super Administrador incorrecta. Te quedan {$left} intento(s).",
+            ];
+        }
+        $rlState['attempts'] = 0;
+        $rlState['locked_until'] = 0;
+        return ['ok' => true, 'status' => 200];
+    });
+
+    if (!$rlResult['ok']) {
+        respond(['ok' => false, 'error' => $rlResult['error']], (int)$rlResult['status']);
+    }
+
+    $fp = fopen($historyFile, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'No se pudo abrir el almacenamiento de historial.'], 500);
+    }
+    $backupFile = null;
+    $serializedHistory = null;
+    flock($fp, LOCK_EX);
+    try {
+        $backupFile = backup_seguimiento_history($dataDir, $historyFile, 'reset_all');
+        $cleanHistory = [
+            'version' => 1,
+            'rules_version' => CURRENT_RULES_VERSION,
+            'integrity_migrated' => CURRENT_RULES_VERSION,
+            'roster' => [],
+            'weeks' => [],
+            'updated_at' => now_cdmx(),
+        ];
+        $serializedHistory = serialize_history_payload($cleanHistory);
+        $encoded = json_encode($serializedHistory, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            respond(['ok' => false, 'error' => 'Error al codificar el historial reiniciado.'], 500);
+        }
+        rewind($fp);
+        ftruncate($fp, 0);
+        if (fwrite($fp, $encoded) === false) {
+            respond(['ok' => false, 'error' => 'No se pudo escribir el historial reiniciado en disco.'], 500);
+        }
+        fflush($fp);
+        @chmod($historyFile, 0600);
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+
+    respond([
+        'ok' => true,
+        'reset' => true,
+        'backup_file' => $backupFile,
+        'history' => $serializedHistory,
         'server_time' => now_cdmx(),
     ]);
 }

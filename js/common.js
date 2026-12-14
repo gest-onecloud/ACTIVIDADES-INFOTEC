@@ -466,6 +466,18 @@
     localStorage.removeItem(PREVIEW_ADMIN_RL_KEY);
   }
 
+  function verifyPreviewAdminPassword(candidate) {
+    if (sessionStorage.getItem(PREVIEW_ADMIN_SESSION_KEY) !== '1' || sessionStorage.getItem(PREVIEW_ADMIN_ALIAS_KEY) !== SUPER_ADMIN_ALIAS) {
+      throw new Error('Acceso denegado: exclusivo para Super Administrador.');
+    }
+    const saved = localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY) || '';
+    if (!saved) {
+      throw new Error('Aún no se ha configurado la contraseña de Super Administrador.');
+    }
+    previewVerifyWithRateLimit(() => previewHashEmail('nd_adm_' + String(candidate || '')) === saved);
+    return true;
+  }
+
   function previewApiPost(params) {
     const action = String(params.action || '').toLowerCase();
     const nowStr = nowCdmxLocal();
@@ -1527,6 +1539,7 @@
     maratonTutorUpdate,
     maratonPoll,
     isPreviewMode: () => securityState.previewMode,
+    verifyPreviewAdminPassword,
     renderSoundToggle,
     getTheme,
     setTheme,

@@ -193,13 +193,21 @@
     return { pubkey: state.pubkey, token: state.token };
   }
 
+  function runSegEncryptedPreviewFallback(payload) {
+    const act = String(payload?.action || '').toLowerCase();
+    if (act === 'delete_week') return previewDeleteWeek(payload);
+    if (act === 'delete_file_from_week') return previewDeleteFileFromWeek(payload);
+    if (act === 'reset_all_seguimiento') return previewResetAllSeguimiento(payload);
+    return ND.apiPost(payload);
+  }
+
   async function segPostEncrypted(payload) {
     if (state.previewMode || ND.isPreviewMode()) {
-      return ND.apiPost(payload);
+      return runSegEncryptedPreviewFallback(payload);
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       const ctx = await fetchSegSecurityContext(attempt > 0);
-      if (!ctx) return ND.apiPost(payload);
+      if (!ctx) return runSegEncryptedPreviewFallback(payload);
 
       if (typeof global.JSEncrypt !== 'function') {
         throw new Error('La librería JSEncrypt RSA-2048 no está disponible.');
@@ -229,7 +237,7 @@
       if (!isJson || !parsed) {
         if (isStaticPreviewFallback(res, rawText)) {
           state.previewMode = true;
-          return ND.apiPost(payload);
+          return runSegEncryptedPreviewFallback(payload);
         }
         const err = new Error(formatNonJsonServerError(res, rawText, 'Respuesta inválida del servidor.'));
         err.status = res.status;
@@ -873,6 +881,228 @@
       recalculated_weeks: recalculatedWeeks,
       updated_weeks: updatedWeeks,
       history,
+      preview: true,
+    });
+  }
+
+  function rebuildRosterFromWeeksPreview(history) {
+    const oldRoster = history.roster || {};
+    const sorted = {};
+    Object.keys(history.weeks || {})
+      .sort((a, b) => Number(a) - Number(b))
+      .forEach((k) => {
+        sorted[k] = history.weeks[k];
+      });
+    history.weeks = sorted;
+
+    const newRoster = {};
+    for (const [k, wkObj] of Object.entries(sorted)) {
+      const wkNum = Number(k);
+      const wkLabel = `Sem ${wkNum}`;
+      for (const [emKey, stObj] of Object.entries(wkObj.students || {})) {
+        const email = String(stObj.email || emKey || '').trim().toLowerCase();
+        if (!email) continue;
+        const prev = oldRoster[email];
+        if (!newRoster[email]) {
+          newRoster[email] = {
+            email,
+            name: prev?.name || '',
+            first_name: prev?.first_name || '',
+            last_name: prev?.last_name || '',
+            academy_id: prev?.academy_id || '',
+            verified: prev?.verified || '',
+            first_week: wkNum,
+            completion_weeks: {},
+          };
+        } else {
+          newRoster[email].first_week = Math.min(newRoster[email].first_week || wkNum, wkNum);
+        }
+        if (stObj.name) newRoster[email].name = stObj.name;
+        if (stObj.academy_id) newRoster[email].academy_id = stObj.academy_id;
+        const stVer = normalizeVerified(stObj.verified || '');
+        if (stVer) newRoster[email].verified = stVer;
+        if (!newRoster[email].name) newRoster[email].name = email;
+
+        for (const ck of COURSE_KEYS) {
+          if (stObj.courses?.[ck]?.code === 'CC' && !newRoster[email].completion_weeks[ck]) {
+            newRoster[email].completion_weeks[ck] = wkLabel;
+          }
+        }
+      }
+    }
+    history.roster = newRoster;
+  }
+
+  function previewDeleteWeek(payload) {
+    const weekNum = Math.round(Number(payload?.week || 0));
+    const wkKey = String(weekNum);
+    const history = readPreviewHistory();
+    if (weekNum < 1 || weekNum > 18 || !history.weeks?.[wkKey]) {
+      return Promise.reject(new Error(`La Semana ${weekNum} no existe en el historial guardado.`));
+    }
+    delete history.weeks[wkKey];
+    rebuildRosterFromWeeksPreview(history);
+    history.rules_version = CURRENT_RULES_VERSION;
+    history.integrity_migrated = CURRENT_RULES_VERSION;
+    history.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(history));
+    return Promise.resolve({
+      ok: true,
+      deleted_week: weekNum,
+      backup_file: null,
+      history,
+      preview: true,
+    });
+  }
+
+  function previewDeleteFileFromWeek(payload) {
+    const weekNum = Math.round(Number(payload?.week || 0));
+    const wkKey = String(weekNum);
+    const history = readPreviewHistory();
+    const weekData = history.weeks?.[wkKey];
+    if (!weekData) {
+      return Promise.reject(new Error(`La Semana ${weekNum} no existe en el historial guardado.`));
+    }
+    const filesMeta = Array.isArray(weekData.files_meta) ? weekData.files_meta.slice() : [];
+    if (filesMeta.length === 0) {
+      return Promise.reject(
+        new Error(`La Semana ${weekNum} no tiene desglose individual de archivos CSV guardado. Usa 'Eliminar Semana' para rehacer el corte.`)
+      );
+    }
+
+    const reqIndex = payload?.file_index !== undefined && payload?.file_index !== null ? Math.round(Number(payload.file_index)) : -1;
+    const reqFilename = String(payload?.filename || '').trim();
+    const reqCourse = normalizeCourseKey(payload?.course || '');
+    const reqType = String(payload?.type || '').trim().toUpperCase();
+
+    let targetIdx = -1;
+    if (reqIndex >= 0 && reqIndex < filesMeta.length) {
+      const cand = filesMeta[reqIndex];
+      if (
+        (!reqFilename || String(cand.filename || '').trim() === reqFilename) &&
+        (!reqCourse || normalizeCourseKey(cand.course) === reqCourse) &&
+        (!reqType || String(cand.type || '').trim().toUpperCase() === reqType)
+      ) {
+        targetIdx = reqIndex;
+      }
+    }
+    if (targetIdx < 0) {
+      targetIdx = filesMeta.findIndex(
+        (cand) =>
+          reqFilename &&
+          String(cand.filename || '').trim() === reqFilename &&
+          (!reqCourse || normalizeCourseKey(cand.course) === reqCourse) &&
+          (!reqType || String(cand.type || '').trim().toUpperCase() === reqType)
+      );
+    }
+    if (targetIdx < 0) {
+      return Promise.reject(new Error('No se encontró el archivo CSV indicado dentro de esa semana.'));
+    }
+
+    const removedMeta = filesMeta[targetIdx];
+    const remCourse = normalizeCourseKey(removedMeta.course);
+    const remType = String(removedMeta.type || '').trim().toUpperCase();
+    filesMeta.splice(targetIdx, 1);
+    weekData.files_meta = filesMeta;
+
+    let hasOtherSameCourseAndType = false;
+    let hasRemainingEstatus = false;
+    let hasRemainingGradebook = false;
+    for (const fm of filesMeta) {
+      if (normalizeCourseKey(fm.course) !== remCourse) continue;
+      const ft = String(fm.type || '').trim().toUpperCase();
+      if (ft === 'ESTATUS') hasRemainingEstatus = true;
+      if (ft === 'GRADEBOOK') hasRemainingGradebook = true;
+      if (ft === remType) hasOtherSameCourseAndType = true;
+    }
+
+    if (!hasOtherSameCourseAndType && remCourse) {
+      if (remType === 'GRADEBOOK') {
+        if (weekData.course_module_headers) delete weekData.course_module_headers[remCourse];
+        for (const stObj of Object.values(weekData.students || {})) {
+          if (!stObj.courses?.[remCourse]) continue;
+          if (!hasRemainingEstatus) {
+            delete stObj.courses[remCourse];
+          } else {
+            stObj.courses[remCourse].class_grade = null;
+            stObj.courses[remCourse].average = null;
+            stObj.courses[remCourse].final_exam = null;
+            stObj.courses[remCourse].modules = {};
+            delete stObj.courses[remCourse].gradebook_completed;
+          }
+        }
+      } else if (remType === 'ESTATUS') {
+        for (const stObj of Object.values(weekData.students || {})) {
+          if (!stObj.courses?.[remCourse]) continue;
+          if (!hasRemainingGradebook) {
+            delete stObj.courses[remCourse];
+          } else {
+            stObj.courses[remCourse].code = '-';
+            stObj.courses[remCourse].status_raw = '';
+            stObj.courses[remCourse].invitation_date = '';
+            stObj.courses[remCourse].enrollment_date = '';
+          }
+        }
+      }
+      for (const [em, stObj] of Object.entries(weekData.students || {})) {
+        if (Object.keys(stObj.courses || {}).length === 0) {
+          delete weekData.students[em];
+        }
+      }
+    }
+
+    let weekRemoved = false;
+    if (weekData.files_meta.length === 0 || Object.keys(weekData.students || {}).length === 0) {
+      delete history.weeks[wkKey];
+      weekRemoved = true;
+    } else {
+      weekData.saved_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      recomputeWeekAggregatesClient(weekData);
+      history.weeks[wkKey] = weekData;
+    }
+
+    rebuildRosterFromWeeksPreview(history);
+    history.rules_version = CURRENT_RULES_VERSION;
+    history.integrity_migrated = CURRENT_RULES_VERSION;
+    history.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(history));
+    return Promise.resolve({
+      ok: true,
+      week: weekNum,
+      week_removed: weekRemoved,
+      removed_file: removedMeta,
+      backup_file: null,
+      history,
+      preview: true,
+    });
+  }
+
+  function previewResetAllSeguimiento(payload) {
+    const pw = String(payload?.password || '');
+    if (!pw) {
+      return Promise.reject(new Error('Ingresa tu contraseña de Super Administrador para confirmar el reinicio total.'));
+    }
+    try {
+      if (typeof ND.verifyPreviewAdminPassword === 'function') {
+        ND.verifyPreviewAdminPassword(pw);
+      }
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    const cleanHistory = {
+      version: 1,
+      rules_version: CURRENT_RULES_VERSION,
+      integrity_migrated: CURRENT_RULES_VERSION,
+      roster: {},
+      weeks: {},
+      updated_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    };
+    localStorage.setItem(PREVIEW_HISTORY_KEY, JSON.stringify(cleanHistory));
+    return Promise.resolve({
+      ok: true,
+      reset: true,
+      backup_file: null,
+      history: cleanHistory,
       preview: true,
     });
   }
@@ -2287,6 +2517,7 @@
         closeAuditModal();
         closeRecalcModal();
         closeKpiDetailModal();
+        closeManageWeeksModal();
       }
     });
     global.addEventListener('resize', () => {
@@ -4515,7 +4746,9 @@
   let auditOverlayEl = null;
   let recalcOverlayEl = null;
   let kpiOverlayEl = null;
+  let manageWeeksOverlayEl = null;
   const kpiModalState = { key: null, q: '' };
+  const manageWeeksState = { confirm: null, msg: '', msgType: 'ok', busy: false };
 
   const KPI_DRILLDOWN_DEFS = {
     all: {
@@ -4580,6 +4813,12 @@
   function closeKpiDetailModal() {
     if (kpiOverlayEl) kpiOverlayEl.hidden = true;
     kpiModalState.key = null;
+  }
+
+  function closeManageWeeksModal() {
+    if (manageWeeksOverlayEl) manageWeeksOverlayEl.hidden = true;
+    manageWeeksState.confirm = null;
+    manageWeeksState.busy = false;
   }
 
   function getKpiDetailStudents(weekObj, kpiKey, options) {
@@ -5020,6 +5259,308 @@
     });
   }
 
+  async function refreshStateAfterMutation(fallbackHistory) {
+    if (fallbackHistory && typeof fallbackHistory === 'object') {
+      state.history = fallbackHistory;
+    }
+    try {
+      await fetchHistoryIntoState();
+    } catch {
+      if (fallbackHistory && typeof fallbackHistory === 'object') {
+        state.history = fallbackHistory;
+      }
+    }
+    state.userSelectedWeek = false;
+    closeKpiDetailModal();
+    syncWeekSelectors({ forceLatest: true });
+    renderActiveView();
+  }
+
+  function renderManageWeeksModalContent() {
+    if (!manageWeeksOverlayEl) return;
+    const savedWeeks = getSavedWeekNumbers();
+
+    const weeksHtml =
+      savedWeeks.length === 0
+        ? `<div class="seg-mgr-week-card" style="text-align:center;padding:24px;color:#64748B;">
+            <strong>No hay semanas guardadas actualmente.</strong>
+            <div style="margin-top:4px;font-size:0.79rem;">El historial está limpio y listo para cargar desde la Semana 1 con <strong>+ Cargar Semana</strong>.</div>
+          </div>`
+        : savedWeeks
+            .map((wNum) => {
+              const wkObj = state.history.weeks?.[String(wNum)] || {};
+              const studentsCount = Object.keys(wkObj.students || {}).length;
+              const filesMeta = Array.isArray(wkObj.files_meta) ? wkObj.files_meta : [];
+              const cutoffDate = wkObj.cutoff_date || '—';
+              const isWeekConfirm = manageWeeksState.confirm && manageWeeksState.confirm.kind === 'week' && manageWeeksState.confirm.week === wNum;
+
+              const filesHtml =
+                filesMeta.length === 0
+                  ? `<div style="font-size:0.78rem;color:#64748B;background:#FFFFFF;border:1px dashed #CBD5E1;border-radius:8px;padding:8px 10px;">
+                      Esta semana no tiene desglose individual de archivos CSV guardado; puedes eliminar y volver a subir la semana completa.
+                    </div>`
+                  : `<div class="seg-mgr-files">
+                      ${filesMeta
+                        .map((fm, idx) => {
+                          const courseKey = normalizeCourseKey(fm.course);
+                          const cShort = COURSE_INFO[courseKey]?.fileTag || courseKey || '—';
+                          const typeTag = String(fm.type || '').toUpperCase() || 'CSV';
+                          const rowsCnt = Number(fm.rows || 0);
+                          const isFileConfirm =
+                            manageWeeksState.confirm &&
+                            manageWeeksState.confirm.kind === 'file' &&
+                            manageWeeksState.confirm.week === wNum &&
+                            manageWeeksState.confirm.index === idx;
+                          const lastFileNote =
+                            filesMeta.length === 1
+                              ? ' (es el único archivo registrado: al quitarlo se eliminará esta semana).'
+                              : ' Se recalculará la semana con los archivos restantes.';
+                          return `
+                            <div>
+                              <div class="seg-mgr-file-row">
+                                <div class="seg-mgr-file-info">
+                                  <strong>${ND.esc(fm.filename || 'archivo.csv')}</strong>
+                                  <span class="seg-mgr-badge">${ND.esc(cShort)} · ${ND.esc(typeTag)}</span>
+                                  <span class="tabular-nums" style="color:#64748B;">${rowsCnt} registros</span>
+                                </div>
+                                <button type="button" class="seg-btn seg-btn-danger-outline" style="height:28px;padding:0 10px;font-size:0.75rem;" data-mgr-ask-file="${wNum}:${idx}" ${manageWeeksState.busy ? 'disabled' : ''}>🗑️ Quitar</button>
+                              </div>
+                              ${
+                                isFileConfirm
+                                  ? `<div class="seg-mgr-confirm-bar">
+                                      <span>¿Quitar <strong>${ND.esc(fm.filename || 'archivo.csv')}</strong> de <strong>Sem ${wNum}</strong>?${ND.esc(lastFileNote)}</span>
+                                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                        <button type="button" class="seg-btn seg-btn-danger" style="height:28px;padding:0 10px;font-size:0.75rem;" data-mgr-exec-file="${wNum}:${idx}" ${manageWeeksState.busy ? 'disabled' : ''}>Sí, quitar archivo</button>
+                                        <button type="button" class="seg-btn" style="height:28px;padding:0 10px;font-size:0.75rem;" data-mgr-cancel ${manageWeeksState.busy ? 'disabled' : ''}>Cancelar</button>
+                                      </div>
+                                    </div>`
+                                  : ''
+                              }
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>`;
+
+              return `
+                <article class="seg-mgr-week-card">
+                  <div class="seg-mgr-week-head">
+                    <div class="seg-mgr-week-meta">
+                      <strong>Sem ${wNum}</strong>
+                      <span class="tabular-nums" style="color:#475569;">Corte: <strong>${ND.esc(cutoffDate)}</strong></span>
+                      <span class="seg-mgr-badge tabular-nums">${studentsCount} alumnos</span>
+                      <span class="seg-mgr-badge tabular-nums">${filesMeta.length} CSV(s)</span>
+                    </div>
+                    <button type="button" class="seg-btn seg-btn-danger-outline" style="height:30px;padding:0 10px;font-size:0.76rem;" data-mgr-ask-week="${wNum}" ${manageWeeksState.busy ? 'disabled' : ''}>🗑️ Eliminar Semana</button>
+                  </div>
+                  ${
+                    isWeekConfirm
+                      ? `<div class="seg-mgr-confirm-bar" style="margin-bottom:8px;">
+                          <span>¿Eliminar <strong>Sem ${wNum} (${ND.esc(cutoffDate)})</strong>? Se borrará este corte para volver a subirlo sin afectar las demás semanas.</span>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="seg-btn seg-btn-danger" style="height:28px;padding:0 10px;font-size:0.75rem;" data-mgr-exec-week="${wNum}" ${manageWeeksState.busy ? 'disabled' : ''}>Sí, eliminar Sem ${wNum}</button>
+                            <button type="button" class="seg-btn" style="height:28px;padding:0 10px;font-size:0.75rem;" data-mgr-cancel ${manageWeeksState.busy ? 'disabled' : ''}>Cancelar</button>
+                          </div>
+                        </div>`
+                      : ''
+                  }
+                  ${filesHtml}
+                </article>
+              `;
+            })
+            .join('');
+
+    manageWeeksOverlayEl.innerHTML = `
+      <div class="seg-export-modal seg-mgr-modal">
+        <div class="seg-kpi-modal-head">
+          <div>
+            <h3>🛠️ Administrar / Resetear Cortes y Archivos</h3>
+            <p style="margin:4px 0 0;">Exclusivo Super Administrador (<strong>Tutor34</strong>). Antes de modificar o borrar se crea un respaldo automático en el servidor sin tocar <code>users.csv</code>, <code>scores.csv</code>, actividades ni el Maratón.</p>
+          </div>
+          <button type="button" id="seg-mgr-close-x" class="seg-btn" style="height:32px;padding:0 11px;" aria-label="Cerrar panel" ${manageWeeksState.busy ? 'disabled' : ''}>✕</button>
+        </div>
+
+        <div id="seg-mgr-msg" aria-live="polite"></div>
+
+        <div class="seg-mgr-scroll">
+          ${weeksHtml}
+        </div>
+
+        <div class="seg-danger-zone">
+          <h4>⚠️ Reiniciar todo el historial de Seguimiento</h4>
+          <p>Elimina todas las semanas y el padrón guardado de Seguimiento para iniciar desde cero (Sem 1), conservando un respaldo previo automático. No afecta cuentas de alumnos, calificaciones de actividades ni el Maratón.</p>
+          <form id="seg-mgr-reset-form" class="seg-danger-form" novalidate>
+            <input type="password" id="seg-mgr-reset-pw" class="seg-input" placeholder="Contraseña de Super Admin (Tutor34)" maxlength="128" autocomplete="current-password" style="min-width:230px;flex:1;" ${manageWeeksState.busy ? 'disabled' : ''} />
+            <label style="display:flex;align-items:center;gap:6px;font-size:0.76rem;color:#7F1D1D;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="seg-mgr-reset-check" ${manageWeeksState.busy ? 'disabled' : ''} />
+              <span>Confirmo reiniciar todo</span>
+            </label>
+            <button type="submit" id="seg-mgr-reset-btn" class="seg-btn seg-btn-danger" ${manageWeeksState.busy ? 'disabled' : ''}>⚠️ Reiniciar todo el Seguimiento</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    showMsg($('seg-mgr-msg'), manageWeeksState.msg, manageWeeksState.msgType);
+
+    const closeBtn = $('seg-mgr-close-x');
+    if (closeBtn) closeBtn.addEventListener('click', closeManageWeeksModal);
+
+    manageWeeksOverlayEl.querySelectorAll('[data-mgr-ask-week]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const wk = Number(btn.getAttribute('data-mgr-ask-week'));
+        manageWeeksState.confirm = { kind: 'week', week: wk };
+        manageWeeksState.msg = '';
+        renderManageWeeksModalContent();
+      });
+    });
+
+    manageWeeksOverlayEl.querySelectorAll('[data-mgr-ask-file]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const parts = String(btn.getAttribute('data-mgr-ask-file') || '').split(':');
+        manageWeeksState.confirm = { kind: 'file', week: Number(parts[0]), index: Number(parts[1]) };
+        manageWeeksState.msg = '';
+        renderManageWeeksModalContent();
+      });
+    });
+
+    manageWeeksOverlayEl.querySelectorAll('[data-mgr-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        manageWeeksState.confirm = null;
+        renderManageWeeksModalContent();
+      });
+    });
+
+    manageWeeksOverlayEl.querySelectorAll('[data-mgr-exec-week]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const wk = Number(btn.getAttribute('data-mgr-exec-week'));
+        manageWeeksState.busy = true;
+        manageWeeksState.msg = '';
+        renderManageWeeksModalContent();
+        try {
+          const res = await segPostEncrypted({ action: 'delete_week', week: wk });
+          manageWeeksState.confirm = null;
+          manageWeeksState.busy = false;
+          await refreshStateAfterMutation(res.history);
+          const msgTxt = `✅ Semana ${wk} eliminada del historial.${res.backup_file ? ` Respaldo creado: ${res.backup_file}.` : ''}`;
+          manageWeeksState.msg = msgTxt;
+          manageWeeksState.msgType = 'ok';
+          showMsg($('seg-global-msg'), msgTxt, 'ok');
+          renderManageWeeksModalContent();
+        } catch (err) {
+          manageWeeksState.busy = false;
+          manageWeeksState.msg = `❌ ${err?.message || 'No se pudo eliminar la semana.'}`;
+          manageWeeksState.msgType = 'error';
+          renderManageWeeksModalContent();
+        }
+      });
+    });
+
+    manageWeeksOverlayEl.querySelectorAll('[data-mgr-exec-file]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const [wkStr, idxStr] = String(btn.getAttribute('data-mgr-exec-file') || '').split(':');
+        const wk = Number(wkStr);
+        const fileIdx = Number(idxStr);
+        const fm = state.history.weeks?.[String(wk)]?.files_meta?.[fileIdx] || {};
+        manageWeeksState.busy = true;
+        manageWeeksState.msg = '';
+        renderManageWeeksModalContent();
+        try {
+          const res = await segPostEncrypted({
+            action: 'delete_file_from_week',
+            week: wk,
+            file_index: fileIdx,
+            filename: fm.filename || '',
+            course: fm.course || '',
+            type: fm.type || '',
+          });
+          manageWeeksState.confirm = null;
+          manageWeeksState.busy = false;
+          await refreshStateAfterMutation(res.history);
+          const fLabel = res.removed_file?.filename || fm.filename || 'archivo.csv';
+          const msgTxt = res.week_removed
+            ? `✅ Archivo "${fLabel}" quitado y Semana ${wk} eliminada por quedar sin archivos.`
+            : `✅ Archivo "${fLabel}" quitado de Sem ${wk} y métricas recalculadas.`;
+          manageWeeksState.msg = msgTxt;
+          manageWeeksState.msgType = 'ok';
+          showMsg($('seg-global-msg'), msgTxt, 'ok');
+          renderManageWeeksModalContent();
+        } catch (err) {
+          manageWeeksState.busy = false;
+          manageWeeksState.msg = `❌ ${err?.message || 'No se pudo quitar el archivo CSV.'}`;
+          manageWeeksState.msgType = 'error';
+          renderManageWeeksModalContent();
+        }
+      });
+    });
+
+    const resetForm = $('seg-mgr-reset-form');
+    if (resetForm) {
+      resetForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pwInput = $('seg-mgr-reset-pw');
+        const chkInput = $('seg-mgr-reset-check');
+        const pw = pwInput ? pwInput.value : '';
+        if (!pw) {
+          manageWeeksState.msg = 'Ingresa tu contraseña de Super Administrador para confirmar el reinicio total.';
+          manageWeeksState.msgType = 'error';
+          showMsg($('seg-mgr-msg'), manageWeeksState.msg, 'error');
+          if (pwInput) pwInput.focus();
+          return;
+        }
+        if (!chkInput || !chkInput.checked) {
+          manageWeeksState.msg = 'Marca la casilla de confirmación para autorizar el reinicio completo de Seguimiento.';
+          manageWeeksState.msgType = 'error';
+          showMsg($('seg-mgr-msg'), manageWeeksState.msg, 'error');
+          if (chkInput) chkInput.focus();
+          return;
+        }
+        manageWeeksState.busy = true;
+        manageWeeksState.msg = '';
+        renderManageWeeksModalContent();
+        try {
+          const res = await segPostEncrypted({ action: 'reset_all_seguimiento', password: pw });
+          manageWeeksState.confirm = null;
+          manageWeeksState.busy = false;
+          await refreshStateAfterMutation(res.history);
+          closeManageWeeksModal();
+          showMsg(
+            $('seg-global-msg'),
+            `✅ Historial de Seguimiento reiniciado desde cero.${res.backup_file ? ` Respaldo previo: ${res.backup_file}.` : ''} Listo para cargar la Semana 1.`,
+            'ok'
+          );
+        } catch (err) {
+          manageWeeksState.busy = false;
+          manageWeeksState.msg = `❌ ${err?.message || 'No se pudo reiniciar el historial de Seguimiento.'}`;
+          manageWeeksState.msgType = 'error';
+          renderManageWeeksModalContent();
+        }
+      });
+    }
+  }
+
+  function openManageWeeksModal() {
+    ensurePopoverGlobalListeners();
+    if (!manageWeeksOverlayEl) {
+      manageWeeksOverlayEl = document.createElement('div');
+      manageWeeksOverlayEl.id = 'seg-manage-weeks-overlay';
+      manageWeeksOverlayEl.className = 'seg-export-overlay';
+      manageWeeksOverlayEl.setAttribute('role', 'dialog');
+      manageWeeksOverlayEl.setAttribute('aria-modal', 'true');
+      manageWeeksOverlayEl.hidden = true;
+      document.body.appendChild(manageWeeksOverlayEl);
+      manageWeeksOverlayEl.addEventListener('click', (e) => {
+        if (e.target === manageWeeksOverlayEl && !manageWeeksState.busy) closeManageWeeksModal();
+      });
+    }
+    manageWeeksState.confirm = null;
+    manageWeeksState.msg = '';
+    manageWeeksState.msgType = 'ok';
+    manageWeeksState.busy = false;
+    renderManageWeeksModalContent();
+    manageWeeksOverlayEl.hidden = false;
+  }
+
   function getExportCountsForTab() {
     const weekObj = getActiveWeekObj();
     if (state.activeTab === 'maestro' && weekObj) {
@@ -5367,6 +5908,11 @@
     });
 
     $('btn-seg-lock').addEventListener('click', async () => {
+      closeKpiDetailModal();
+      closeManageWeeksModal();
+      closeRecalcModal();
+      closeAuditModal();
+      closeExportModal();
       try {
         await segPostEncrypted({ action: 'admin_lock' });
       } catch {}
@@ -5410,6 +5956,10 @@
     const recalcBtn = $('btn-recalc-weeks');
     if (recalcBtn) {
       recalcBtn.addEventListener('click', openRecalcConfirmModal);
+    }
+    const manageWeeksBtn = $('btn-manage-weeks');
+    if (manageWeeksBtn) {
+      manageWeeksBtn.addEventListener('click', openManageWeeksModal);
     }
     $('btn-close-upload').addEventListener('click', () => {
       $('seg-uploader').hidden = true;

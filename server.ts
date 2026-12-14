@@ -2433,21 +2433,139 @@ function segRecomputeWeekAggregates(weekData: SegWeekData): void {
   };
 }
 
+async function backupSegHistory(reason: string): Promise<string | null> {
+  if (!existsSync(SEGUIMIENTO_HISTORY_FILE)) return null;
+  try {
+    const raw = await fs.readFile(SEGUIMIENTO_HISTORY_FILE, 'utf8');
+    if (!raw.trim()) return null;
+    const backupDir = path.join(DATA_DIR, 'backups');
+    await fs.mkdir(backupDir, { recursive: true, mode: 0o750 });
+    if (path.basename(DATA_DIR) === '_private_data') {
+      const htaccessPath = path.join(backupDir, '.htaccess');
+      if (!existsSync(htaccessPath)) {
+        await fs.writeFile(
+          htaccessPath,
+          'Options -Indexes\n<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n',
+          'utf8'
+        );
+      }
+      const indexPhpPath = path.join(backupDir, 'index.php');
+      if (!existsSync(indexPhpPath)) {
+        await fs.writeFile(indexPhpPath, '<?php\nhttp_response_code(403);\nexit;\n', 'utf8');
+      }
+    }
+    const safeReason = reason.replace(/[^a-zA-Z0-9_-]+/g, '') || 'op';
+    const stamp = nowCdmx().replace(/[-: ]/g, (m) => (m === ' ' ? '_' : ''));
+    let backupName = `seguimiento_history_${stamp}_${safeReason}.json`;
+    let backupPath = path.join(backupDir, backupName);
+    if (existsSync(backupPath)) {
+      backupName = `seguimiento_history_${stamp}_${crypto.randomBytes(3).toString('hex')}_${safeReason}.json`;
+      backupPath = path.join(backupDir, backupName);
+    }
+    await fs.writeFile(backupPath, raw, { encoding: 'utf8', mode: 0o600 });
+    try {
+      chmodSync(backupPath, 0o600);
+    } catch {}
+
+    const entries = await fs.readdir(backupDir);
+    const matching = entries
+      .filter((n) => /^seguimiento_history_.*\.json$/.test(n))
+      .map((n) => path.join(backupDir, n));
+    if (matching.length > 5) {
+      const withStats = await Promise.all(
+        matching.map(async (p) => {
+          const st = await fs.stat(p);
+          return { p, mtimeMs: st.mtimeMs };
+        })
+      );
+      withStats.sort((a, b) => b.mtimeMs - a.mtimeMs || b.p.localeCompare(a.p));
+      for (const oldItem of withStats.slice(5)) {
+        await fs.unlink(oldItem.p).catch(() => {});
+      }
+    }
+    return backupName;
+  } catch {
+    return null;
+  }
+}
+
+function segRebuildRosterFromWeeks(history: SegHistory): void {
+  const oldRoster = history.roster || {};
+  const sortedWeeks: Record<string, SegWeekData> = {};
+  for (const k of Object.keys(history.weeks || {}).sort((a, b) => Number(a) - Number(b))) {
+    sortedWeeks[k] = history.weeks[k];
+  }
+  history.weeks = sortedWeeks;
+
+  const newRoster: SegHistory['roster'] = {};
+  for (const [wkKey, wkObj] of Object.entries(sortedWeeks)) {
+    const wkNum = Number(wkKey);
+    const wkLabel = `Sem ${wkNum}`;
+    for (const [emailKey, stObj] of Object.entries(wkObj.students || {})) {
+      const email = String(stObj.email || emailKey || '').trim().toLowerCase();
+      if (!email) continue;
+      const prev = oldRoster[email];
+      if (!newRoster[email]) {
+        newRoster[email] = {
+          email,
+          name: prev?.name || '',
+          first_name: prev?.first_name || '',
+          last_name: prev?.last_name || '',
+          academy_id: prev?.academy_id || '',
+          verified: prev?.verified || '',
+          first_week: wkNum,
+          completion_weeks: {},
+        };
+      } else {
+        newRoster[email].first_week = Math.min(newRoster[email].first_week || wkNum, wkNum);
+      }
+      if (stObj.name) newRoster[email].name = stObj.name;
+      if (stObj.academy_id) newRoster[email].academy_id = stObj.academy_id;
+      const stVer = segNormalizeVerified(stObj.verified || '');
+      if (stVer) newRoster[email].verified = stVer;
+      if (!newRoster[email].name) newRoster[email].name = email;
+
+      for (const cKey of SEG_COURSE_KEYS) {
+        if (stObj.courses?.[cKey]?.code === 'CC' && !newRoster[email].completion_weeks[cKey]) {
+          newRoster[email].completion_weeks[cKey] = wkLabel;
+        }
+      }
+    }
+  }
+  history.roster = newRoster;
+}
+
 async function readSegHistory(): Promise<SegHistory> {
   if (!existsSync(SEGUIMIENTO_HISTORY_FILE)) {
-    return { version: 1, roster: {}, weeks: {}, updated_at: '' };
+    return {
+      version: 1,
+      rules_version: SEG_CURRENT_RULES_VERSION,
+      integrity_migrated: SEG_CURRENT_RULES_VERSION,
+      roster: {},
+      weeks: {},
+      updated_at: '',
+    };
   }
   try {
     const raw = await fs.readFile(SEGUIMIENTO_HISTORY_FILE, 'utf8');
     const parsed = JSON.parse(raw) as SegHistory;
     return {
       version: parsed.version || 1,
+      rules_version: parsed.rules_version,
+      integrity_migrated: parsed.integrity_migrated,
       roster: parsed.roster || {},
       weeks: parsed.weeks || {},
       updated_at: parsed.updated_at || '',
     };
   } catch {
-    return { version: 1, roster: {}, weeks: {}, updated_at: '' };
+    return {
+      version: 1,
+      rules_version: SEG_CURRENT_RULES_VERSION,
+      integrity_migrated: SEG_CURRENT_RULES_VERSION,
+      roster: {},
+      weeks: {},
+      updated_at: '',
+    };
   }
 }
 
@@ -2522,8 +2640,10 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
 
   const rawBody = typeof req.body === 'object' && req.body !== null ? (req.body as Record<string, unknown>) : {};
   let input: Record<string, unknown>;
+  let isEncryptedEnvelope = false;
 
   if (Array.isArray(rawBody.enc)) {
+    isEncryptedEnvelope = true;
     const encChunks = rawBody.enc;
     if (encChunks.length === 0 || encChunks.length > MAX_ENC_CHUNKS) {
       res.status(400).json({ ok: false, error: 'Bloques RSA inválidos.' });
@@ -2890,6 +3010,296 @@ async function handleSeguimientoApi(req: express.Request, res: express.Response)
           recalculated_weeks: recalculatedWeeks,
           updated_weeks: updatedWeeks,
           history,
+          server_time: nowCdmx(),
+        },
+      };
+    });
+
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  if (action === 'delete_week') {
+    if (!isEncryptedEnvelope) {
+      res.status(400).json({ ok: false, error: 'Esta operación administrativa requiere cifrado RSA-2048.' });
+      return;
+    }
+    const weekNum = Math.round(Number(input.week || 0));
+    if (weekNum < 1 || weekNum > 18) {
+      res.status(400).json({ ok: false, error: 'Número de semana inválido (debe ser Sem 1 a Sem 18).' });
+      return;
+    }
+    const weekKey = String(weekNum);
+
+    const result = await withFileLock('seguimiento_history', async () => {
+      const history = await readSegHistory();
+      if (!history.weeks || !history.weeks[weekKey]) {
+        return {
+          status: 404,
+          body: { ok: false, error: `La Semana ${weekNum} no existe en el historial guardado.` },
+        };
+      }
+      const backupFile = await backupSegHistory(`del_sem${weekNum}`);
+      delete history.weeks[weekKey];
+      segRebuildRosterFromWeeks(history);
+      history.rules_version = SEG_CURRENT_RULES_VERSION;
+      history.integrity_migrated = SEG_CURRENT_RULES_VERSION;
+      history.updated_at = nowCdmx();
+
+      const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(history), { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
+      try { chmodSync(SEGUIMIENTO_HISTORY_FILE, 0o600); } catch {}
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          deleted_week: weekNum,
+          backup_file: backupFile,
+          history,
+          server_time: nowCdmx(),
+        },
+      };
+    });
+
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  if (action === 'delete_file_from_week') {
+    if (!isEncryptedEnvelope) {
+      res.status(400).json({ ok: false, error: 'Esta operación administrativa requiere cifrado RSA-2048.' });
+      return;
+    }
+    const weekNum = Math.round(Number(input.week || 0));
+    if (weekNum < 1 || weekNum > 18) {
+      res.status(400).json({ ok: false, error: 'Número de semana inválido (debe ser Sem 1 a Sem 18).' });
+      return;
+    }
+    const weekKey = String(weekNum);
+    const reqIndex = input.file_index !== undefined && input.file_index !== null && Number.isFinite(Number(input.file_index))
+      ? Math.round(Number(input.file_index))
+      : -1;
+    const reqFilename = String(input.filename ?? '').trim();
+    const reqCourse = segNormalizeCourseKey(String(input.course ?? ''));
+    const reqType = String(input.type ?? '').trim().toUpperCase();
+
+    const result = await withFileLock('seguimiento_history', async () => {
+      const history = await readSegHistory();
+      const weekData = history.weeks?.[weekKey];
+      if (!weekData) {
+        return { status: 404, body: { ok: false, error: `La Semana ${weekNum} no existe en el historial guardado.` } };
+      }
+      const filesMeta = Array.isArray(weekData.files_meta) ? weekData.files_meta.slice() : [];
+      if (filesMeta.length === 0) {
+        return {
+          status: 400,
+          body: {
+            ok: false,
+            error: `La Semana ${weekNum} no tiene desglose individual de archivos CSV guardado. Usa 'Eliminar Semana' para rehacer el corte.`,
+          },
+        };
+      }
+
+      let targetIdx = -1;
+      if (reqIndex >= 0 && reqIndex < filesMeta.length) {
+        const cand = filesMeta[reqIndex];
+        const candCourse = segNormalizeCourseKey(String(cand.course ?? ''));
+        const candType = String(cand.type ?? '').trim().toUpperCase();
+        const candName = String(cand.filename ?? '').trim();
+        if (
+          (!reqFilename || candName === reqFilename) &&
+          (!reqCourse || candCourse === reqCourse) &&
+          (!reqType || candType === reqType)
+        ) {
+          targetIdx = reqIndex;
+        }
+      }
+      if (targetIdx < 0) {
+        targetIdx = filesMeta.findIndex((cand) => {
+          const candCourse = segNormalizeCourseKey(String(cand.course ?? ''));
+          const candType = String(cand.type ?? '').trim().toUpperCase();
+          const candName = String(cand.filename ?? '').trim();
+          return (
+            Boolean(reqFilename) &&
+            candName === reqFilename &&
+            (!reqCourse || candCourse === reqCourse) &&
+            (!reqType || candType === reqType)
+          );
+        });
+      }
+      if (targetIdx < 0) {
+        return { status: 404, body: { ok: false, error: 'No se encontró el archivo CSV indicado dentro de esa semana.' } };
+      }
+
+      const backupFile = await backupSegHistory(`delfile_sem${weekNum}`);
+      const removedMeta = filesMeta[targetIdx];
+      const remCourse = segNormalizeCourseKey(String(removedMeta.course ?? ''));
+      const remType = String(removedMeta.type ?? '').trim().toUpperCase();
+      filesMeta.splice(targetIdx, 1);
+      weekData.files_meta = filesMeta;
+
+      let hasOtherSameCourseAndType = false;
+      let hasRemainingEstatusForCourse = false;
+      let hasRemainingGradebookForCourse = false;
+      for (const fm of filesMeta) {
+        const fc = segNormalizeCourseKey(String(fm.course ?? ''));
+        const ft = String(fm.type ?? '').trim().toUpperCase();
+        if (fc !== remCourse) continue;
+        if (ft === 'ESTATUS') hasRemainingEstatusForCourse = true;
+        if (ft === 'GRADEBOOK') hasRemainingGradebookForCourse = true;
+        if (ft === remType) hasOtherSameCourseAndType = true;
+      }
+
+      if (!hasOtherSameCourseAndType && remCourse) {
+        if (remType === 'GRADEBOOK') {
+          if (weekData.course_module_headers) {
+            delete weekData.course_module_headers[remCourse];
+          }
+          for (const stObj of Object.values(weekData.students || {})) {
+            if (!stObj.courses?.[remCourse]) continue;
+            if (!hasRemainingEstatusForCourse) {
+              delete stObj.courses[remCourse];
+            } else {
+              stObj.courses[remCourse].class_grade = null;
+              stObj.courses[remCourse].average = null;
+              stObj.courses[remCourse].final_exam = null;
+              stObj.courses[remCourse].modules = {};
+              delete stObj.courses[remCourse].gradebook_completed;
+            }
+          }
+        } else if (remType === 'ESTATUS') {
+          for (const stObj of Object.values(weekData.students || {})) {
+            if (!stObj.courses?.[remCourse]) continue;
+            if (!hasRemainingGradebookForCourse) {
+              delete stObj.courses[remCourse];
+            } else {
+              stObj.courses[remCourse].code = '-';
+              stObj.courses[remCourse].status_raw = '';
+              stObj.courses[remCourse].invitation_date = '';
+              stObj.courses[remCourse].enrollment_date = '';
+            }
+          }
+        }
+        for (const [em, stObj] of Object.entries(weekData.students || {})) {
+          if (Object.keys(stObj.courses || {}).length === 0) {
+            delete weekData.students[em];
+          }
+        }
+      }
+
+      let weekRemoved = false;
+      if (weekData.files_meta.length === 0 || Object.keys(weekData.students || {}).length === 0) {
+        delete history.weeks[weekKey];
+        weekRemoved = true;
+      } else {
+        weekData.saved_at = nowCdmx();
+        segRecomputeWeekAggregates(weekData);
+        history.weeks[weekKey] = weekData;
+      }
+
+      segRebuildRosterFromWeeks(history);
+      history.rules_version = SEG_CURRENT_RULES_VERSION;
+      history.integrity_migrated = SEG_CURRENT_RULES_VERSION;
+      history.updated_at = nowCdmx();
+
+      const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(history), { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
+      try { chmodSync(SEGUIMIENTO_HISTORY_FILE, 0o600); } catch {}
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          week: weekNum,
+          week_removed: weekRemoved,
+          removed_file: removedMeta,
+          backup_file: backupFile,
+          history,
+          server_time: nowCdmx(),
+        },
+      };
+    });
+
+    res.status(result.status).json(result.body);
+    return;
+  }
+
+  if (action === 'reset_all_seguimiento') {
+    if (!isEncryptedEnvelope) {
+      res.status(400).json({ ok: false, error: 'El reinicio total requiere envío cifrado con RSA-2048.' });
+      return;
+    }
+    const password = String(input.password ?? '');
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Ingresa tu contraseña de Super Administrador para confirmar el reinicio total.' });
+      return;
+    }
+    if (readAdminAuth() === null) {
+      res.status(400).json({ ok: false, error: 'No se encontró configuración de Super Administrador.' });
+      return;
+    }
+
+    const rlResult = await withAdminRateLimit((rlState, nowSec) => {
+      if (rlState.locked_until > nowSec) {
+        const remSec = rlState.locked_until - nowSec;
+        const remMin = Math.ceil(remSec / 60);
+        return {
+          ok: false,
+          status: 429,
+          error: `Demasiados intentos fallidos. Espera ${remMin} minuto(s) (${remSec}s) antes de volver a intentarlo.`,
+        };
+      }
+      if (!verifyAdminPassword(password)) {
+        rlState.attempts = (rlState.attempts || 0) + 1;
+        if (rlState.attempts >= ADMIN_MAX_ATTEMPTS) {
+          rlState.locked_until = nowSec + ADMIN_LOCKOUT_SEC;
+          return {
+            ok: false,
+            status: 429,
+            error: 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.',
+          };
+        }
+        const left = ADMIN_MAX_ATTEMPTS - rlState.attempts;
+        return {
+          ok: false,
+          status: 401,
+          error: `Contraseña de Super Administrador incorrecta. Te quedan ${left} intento(s).`,
+        };
+      }
+      rlState.attempts = 0;
+      rlState.locked_until = 0;
+      return { ok: true, status: 200, error: '' };
+    });
+
+    if (!rlResult.ok) {
+      res.status(rlResult.status).json({ ok: false, error: rlResult.error });
+      return;
+    }
+
+    const result = await withFileLock('seguimiento_history', async () => {
+      const backupFile = await backupSegHistory('reset_all');
+      const cleanHistory: SegHistory = {
+        version: 1,
+        rules_version: SEG_CURRENT_RULES_VERSION,
+        integrity_migrated: SEG_CURRENT_RULES_VERSION,
+        roster: {},
+        weeks: {},
+        updated_at: nowCdmx(),
+      };
+      const tmp = `${SEGUIMIENTO_HISTORY_FILE}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(cleanHistory), { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(tmp, SEGUIMIENTO_HISTORY_FILE);
+      try { chmodSync(SEGUIMIENTO_HISTORY_FILE, 0o600); } catch {}
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          reset: true,
+          backup_file: backupFile,
+          history: cleanHistory,
           server_time: nowCdmx(),
         },
       };

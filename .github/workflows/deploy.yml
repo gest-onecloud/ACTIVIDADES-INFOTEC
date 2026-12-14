@@ -39,6 +39,7 @@ jobs:
             --exclude '(^|/)active_now\.json$' \
             --exclude '(^|/)maraton_room\.json$' \
             --exclude '(^|/)admin_auth\.json$' \
+            --exclude '(^|/)seguimiento_history\.json$' \
             ./ "$REMOTE_DIR"
           quit
           EOF
