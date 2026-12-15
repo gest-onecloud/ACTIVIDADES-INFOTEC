@@ -4126,15 +4126,46 @@
     const minFilter = state.ranking.minFilter || 'all';
     const q = (state.ranking.q || '').trim().toLowerCase();
     const all = getMasterSortedStudents(weekObj, { snapshotOnly: true, includeC7 });
+    const requiredTotal = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
 
-    const eligible = all.filter((st) => {
-      if (minFilter === 'active' && st.status_operativo !== 'Activo') return false;
-      if (minFilter === 'min3' && Number(st.evaluated_count || 0) < 3) return false;
+    const filterCounts = {
+      all: all.length,
+      active: 0,
+      min3: 0,
+      all_concluded: 0,
+      c1_c6_concluded: 0,
+      c7_concluded: 0,
+    };
+
+    const prepared = all.map((st) => {
+      const gs = computeGlobalProgramStats(st, includeC7);
+      const gs6 = includeC7 ? computeGlobalProgramStats(st, false) : gs;
+      const gs7 = includeC7 ? gs : computeGlobalProgramStats(st, true);
+      const isActive = st.status_operativo === 'Activo';
+      const isMin3 = Number(st.evaluated_count || 0) >= 3;
+      const isAllConcluded = gs.concluidosCount === requiredTotal;
+      const isC1C6Concluded = gs6.concluidosCount === COURSE_KEYS_NO_C7.length;
+      const isC7Concluded = Boolean(gs7.c7Concluded);
+
+      if (isActive) filterCounts.active++;
+      if (isMin3) filterCounts.min3++;
+      if (isAllConcluded) filterCounts.all_concluded++;
+      if (isC1C6Concluded) filterCounts.c1_c6_concluded++;
+      if (isC7Concluded) filterCounts.c7_concluded++;
+
+      return { st, gs, isActive, isMin3, isAllConcluded, isC1C6Concluded, isC7Concluded };
+    });
+
+    const eligibleItems = prepared.filter((item) => {
+      if (minFilter === 'active') return item.isActive;
+      if (minFilter === 'min3') return item.isMin3;
+      if (minFilter === 'all_concluded') return item.isAllConcluded;
+      if (minFilter === 'c1_c6_concluded') return item.isC1C6Concluded;
+      if (minFilter === 'c7_concluded') return item.isC7Concluded;
       return true;
     });
 
-    const enriched = eligible.map((st) => {
-      const gs = computeGlobalProgramStats(st, includeC7);
+    const enriched = eligibleItems.map(({ st, gs }) => {
       const promCursados = Math.round(Number(st.avg_grade || 0) * 10) / 10;
       const courseGrade = scope !== 'general' ? getCourseNumericGrade(st, scope) : null;
       const courseCode = scope !== 'general' ? (st.courses?.[scope]?.code || '-') : '-';
@@ -4221,7 +4252,14 @@
         })
       : enriched;
 
-    return { allCount: all.length, eligibleCount: eligible.length, ranked: enriched, filtered, includeC7 };
+    return {
+      allCount: all.length,
+      eligibleCount: eligibleItems.length,
+      filterCounts,
+      ranked: enriched,
+      filtered,
+      includeC7,
+    };
   }
 
   function renderC7BadgeHtml(row) {
@@ -4360,7 +4398,7 @@
     const scope = state.ranking.scope || 'general';
     const minFilter = state.ranking.minFilter || 'all';
     const isProj = Boolean(state.ranking.projector);
-    const { eligibleCount, ranked, filtered } = computeRankingData(weekObj);
+    const { eligibleCount, filterCounts, filtered } = computeRankingData(weekObj);
 
     const rawPageSize = state.ranking.pageSize;
     const isShowAll = rawPageSize === 'all' || Number(rawPageSize) <= 0;
@@ -4379,7 +4417,32 @@
       )
       .join('');
 
-    const podiumHtml = renderRankingPodiumHtml(ranked, scope, includeC7);
+    let emptyFilterMsg = 'Ningún alumno coincide con el criterio seleccionado en este corte.';
+    if (eligibleCount === 0) {
+      if (minFilter === 'all_concluded') {
+        emptyFilterMsg = 'Ningún alumno ha concluido todos los módulos requeridos en este corte.';
+      } else if (minFilter === 'c1_c6_concluded') {
+        emptyFilterMsg = 'Ningún alumno ha concluido los 6 cursos (C1–C6) en este corte.';
+      } else if (minFilter === 'c7_concluded') {
+        emptyFilterMsg = 'Ningún alumno ha concluido el Examen Final C7 en este corte.';
+      }
+    } else if (filtered.length === 0 && state.ranking.q.trim()) {
+      emptyFilterMsg = 'Ningún alumno coincide con la búsqueda en este filtro y corte.';
+    }
+
+    const podiumHtml =
+      filtered.length > 0
+        ? renderRankingPodiumHtml(filtered, scope, includeC7)
+        : `
+          <div class="seg-panel" style="margin-bottom:16px;background:#FFFBEB;border-color:#FDE68A;">
+            <div class="seg-empty" style="padding:26px 20px;">
+              <h3 style="font-size:1rem;color:#92400E;">🎓 ${ND.esc(emptyFilterMsg)}</h3>
+              <p style="margin:4px 0 0;font-size:0.84rem;color:#78350F;">
+                Corte Sem ${state.activeWeek} · Modo ${includeC7 ? 'Con Examen (C1–C7)' : 'Sin Examen (C1–C6)'}
+              </p>
+            </div>
+          </div>
+        `;
 
     const rowsHtml = slice
       .map((row) => {
@@ -4448,9 +4511,12 @@
           ${renderCalcModeToggleHtml('rk-c7-toggle')}
           <select id="rk-scope" class="seg-select" aria-label="Selector de Ranking">${scopeOpts}</select>
           <select id="rk-min" class="seg-select" aria-label="Filtro mínimo">
-            <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos (${eligibleCount})</option>
-            <option value="active" ${minFilter === 'active' ? 'selected' : ''}>Solo Activos</option>
-            <option value="min3" ${minFilter === 'min3' ? 'selected' : ''}>Mínimo 3 cursos evaluados</option>
+            <option value="all" ${minFilter === 'all' ? 'selected' : ''}>Todos (${filterCounts.all})</option>
+            <option value="active" ${minFilter === 'active' ? 'selected' : ''}>Solo Activos (${filterCounts.active})</option>
+            <option value="min3" ${minFilter === 'min3' ? 'selected' : ''}>Mínimo 3 cursos evaluados (${filterCounts.min3})</option>
+            <option value="all_concluded" ${minFilter === 'all_concluded' ? 'selected' : ''}>🎓 Todos los módulos concluidos (${filterCounts.all_concluded})</option>
+            <option value="c1_c6_concluded" ${minFilter === 'c1_c6_concluded' ? 'selected' : ''}>📘 Los 6 cursos concluidos C1–C6 (${filterCounts.c1_c6_concluded})</option>
+            <option value="c7_concluded" ${minFilter === 'c7_concluded' ? 'selected' : ''}>📝 Con Examen Final C7 concluido (${filterCounts.c7_concluded})</option>
           </select>
           <select id="rk-pagesize" class="seg-select" aria-label="Alumnos visibles">
             <option value="all" ${isShowAll ? 'selected' : ''}>Mostrar: Todos (${filtered.length})</option>
@@ -4477,7 +4543,7 @@
 
       <div class="seg-panel">
         <div class="seg-panel-head">
-          <h2 class="seg-panel-title">Tabla de Posiciones Completa (Posiciones #1 a #${eligibleCount})</h2>
+          <h2 class="seg-panel-title">${eligibleCount > 0 ? `Tabla de Posiciones Completa (Posiciones #1 a #${eligibleCount})` : 'Tabla de Posiciones Completa (0 alumnos)'}</h2>
           <span style="font-size:0.78rem;color:#64748B;">${isProj ? 'Modo Proyector activo: correos ocultos' : 'Vista completa de tutor'}</span>
         </div>
         <div class="seg-table-scroll">
@@ -4494,7 +4560,7 @@
               </tr>
             </thead>
             <tbody>
-              ${rowsHtml || '<tr><td colspan="13" style="text-align:center;padding:28px;color:#64748B;">Sin alumnos que coincidan con el criterio seleccionado en este corte.</td></tr>'}
+              ${rowsHtml || `<tr><td colspan="13" style="text-align:center;padding:28px;color:#64748B;">${ND.esc(emptyFilterMsg)}</td></tr>`}
             </tbody>
           </table>
         </div>
