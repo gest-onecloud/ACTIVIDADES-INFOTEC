@@ -278,20 +278,49 @@
       .seg-view-body {
         padding: 18px 20px 24px;
       }
+      .seg-kpi-section {
+        margin-bottom: 16px;
+      }
+      .seg-kpi-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+      .seg-kpi-section-title {
+        margin: 0;
+        font-size: 0.78rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #475569;
+      }
+      .seg-kpi-section-note {
+        font-size: 0.75rem;
+        color: #64748B;
+      }
       .seg-kpis {
         display: grid;
-        grid-template-columns: repeat(7, minmax(120px, 1fr));
+        grid-template-columns: repeat(4, minmax(155px, 1fr));
         gap: 10px;
         margin-bottom: 18px;
       }
-      @media (max-width: 1180px) {
-        .seg-kpis {
-          grid-template-columns: repeat(4, minmax(120px, 1fr));
+      .seg-kpis-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(180px, 1fr));
+        gap: 10px;
+      }
+      @media (max-width: 960px) {
+        .seg-kpis,
+        .seg-kpis-3 {
+          grid-template-columns: repeat(2, minmax(130px, 1fr));
         }
       }
-      @media (max-width: 640px) {
-        .seg-kpis {
-          grid-template-columns: repeat(2, minmax(120px, 1fr));
+      @media (max-width: 580px) {
+        .seg-kpis-3 {
+          grid-template-columns: 1fr;
         }
       }
       .seg-kpi {
@@ -360,10 +389,71 @@
       [data-theme="guinda"] .seg-kpi:focus-visible .seg-kpi-hint {
         color: #691C32;
       }
+      .seg-kpi.kpi-teal:hover { border-color: #0D9488; }
+      .seg-kpi.kpi-violet:hover { border-color: #7C3AED; }
+      .seg-kpi.kpi-desert:hover { border-color: #BE185D; }
       .seg-kpi.kpi-green .seg-kpi-val { color: #15803D; }
+      .seg-kpi.kpi-teal .seg-kpi-val { color: #0F766E; }
+      .seg-kpi.kpi-violet .seg-kpi-val { color: #6D28D9; }
+      .seg-kpi.kpi-desert .seg-kpi-val { color: #BE185D; }
       .seg-kpi.kpi-amber .seg-kpi-val { color: #B45309; }
       .seg-kpi.kpi-red .seg-kpi-val { color: #B91C1C; }
       .seg-kpi.kpi-blue .seg-kpi-val { color: #1D4ED8; }
+      .seg-comp-bar-wrap {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid #E2E8F0;
+      }
+      .seg-comp-bar-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #334155;
+        margin-bottom: 6px;
+      }
+      .seg-comp-bar-track {
+        width: 100%;
+        height: 12px;
+        background: #EDE9FE;
+        border-radius: 999px;
+        overflow: hidden;
+        display: flex;
+        border: 1px solid #DDD6FE;
+      }
+      .seg-comp-bar-fill {
+        height: 100%;
+        background: #0D9488;
+        transition: width 0.25s ease;
+      }
+      .seg-comp-bar-legend {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 7px;
+        font-size: 0.76rem;
+        color: #475569;
+      }
+      .seg-comp-bar-btn {
+        background: transparent;
+        border: none;
+        padding: 2px 4px;
+        border-radius: 5px;
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .seg-comp-bar-btn:hover {
+        background: #F1F5F9;
+      }
 
       .seg-exec-grid {
         display: grid;
@@ -549,8 +639,10 @@
         border-radius: 5px;
         display: inline-block;
       }
+      .st-concluido { background: #CCFBF1; color: #0F766E; }
       .st-activo { background: #DCFCE7; color: #166534; }
       .st-riesgo { background: #FEF3C7; color: #92400E; }
+      .st-desertor { background: #FCE7F3; color: #9D174D; }
       .st-inactivo { background: #F1F5F9; color: #475569; }
       .st-pendiente { background: #DBEAFE; color: #1E40AF; }
       .st-ausente { background: #FFEDD5; color: #9A3412; }
@@ -1439,6 +1531,33 @@
         align-items: center;
         gap: 8px;
       }
+      .seg-kpi-subfilter {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .seg-kpi-subbtn {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 7px;
+        border: 1px solid #CBD5E1;
+        background: #F8FAFC;
+        color: #334155;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      .seg-kpi-subbtn:hover {
+        background: #F1F5F9;
+        border-color: #94A3B8;
+      }
+      .seg-kpi-subbtn.is-active {
+        background: #6D28D9;
+        color: #FFFFFF;
+        border-color: #5B21B6;
+      }
       .seg-kpi-modal-scroll {
         flex: 1;
         min-height: 220px;
@@ -1661,6 +1780,7 @@
             </div>
             <button type="button" id="btn-toggle-upload" class="seg-btn seg-btn-primary">+ Cargar Semana</button>
             <button type="button" id="btn-recalc-weeks" class="seg-btn" title="Recalcular estatus y promedios en todas las semanas guardadas sin alterar fechas ni padrones">♻️ Recalcular métricas</button>
+            <button type="button" id="btn-calibrate-rules" class="seg-btn" title="Configurar criterios de deserción y reglas operativas (exclusivo Tutor34)">⚙️ Calibrar Reglas</button>
             <button type="button" id="btn-manage-weeks" class="seg-btn" title="Administrar, quitar archivos CSV o resetear cortes semanales (exclusivo Tutor34)">🛠️ Gestionar / Resetear Semanas</button>
             <button type="button" id="btn-export-csv" class="seg-btn seg-btn-navy">Exportar Excel/CSV</button>
           </div>
@@ -1735,6 +1855,6 @@
 
     <script src="/js/jsencrypt.min.js"></script>
     <script src="/js/common.js?v=20261214a"></script>
-    <script src="/js/seguimiento.js?v=20261214b"></script>
+    <script src="/js/seguimiento.js?v=20261214c"></script>
   </body>
 </html>

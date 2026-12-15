@@ -44,7 +44,9 @@
   ];
 
   const STATUS_LIST = [
+    { key: 'Concluido', label: 'Concluido', color: '#0D9488', cls: 'st-concluido' },
     { key: 'Activo', label: 'Activo', color: '#16A34A', cls: 'st-activo' },
+    { key: 'Desertaron', label: 'Desertaron', color: '#BE185D', cls: 'st-desertor' },
     { key: 'En riesgo / Rezagado', label: 'En riesgo / Rezagado', color: '#D97706', cls: 'st-riesgo' },
     { key: 'Inactivo', label: 'Inactivo', color: '#64748B', cls: 'st-inactivo' },
     { key: 'Inscrito pendiente', label: 'Inscrito pendiente', color: '#2563EB', cls: 'st-pendiente' },
@@ -52,6 +54,40 @@
     { key: 'Inconcluso', label: 'Inconcluso', color: '#7C3AED', cls: 'st-inconcluso' },
     { key: 'Baja temporal o definitiva', label: 'Baja temporal o definitiva', color: '#DC2626', cls: 'st-baja' },
   ];
+
+  const RULES_CONFIG_KEY = 'nd_seg_rules_config_v1';
+  const DEFAULT_RULES_CONFIG = {
+    desertionWeeksThreshold: 3,
+    includeProlongedInactive: false,
+  };
+
+  function normalizeRulesConfig(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const thrRaw = Number(src.desertionWeeksThreshold);
+    const threshold = Number.isFinite(thrRaw) ? Math.min(12, Math.max(2, Math.round(thrRaw))) : DEFAULT_RULES_CONFIG.desertionWeeksThreshold;
+    return {
+      desertionWeeksThreshold: threshold,
+      includeProlongedInactive: Boolean(src.includeProlongedInactive),
+    };
+  }
+
+  function loadRulesConfig() {
+    try {
+      const raw = localStorage.getItem(RULES_CONFIG_KEY);
+      if (!raw) return Object.assign({}, DEFAULT_RULES_CONFIG);
+      return normalizeRulesConfig(JSON.parse(raw));
+    } catch {
+      return Object.assign({}, DEFAULT_RULES_CONFIG);
+    }
+  }
+
+  function saveRulesConfig(nextCfg) {
+    const normalized = normalizeRulesConfig(nextCfg);
+    try {
+      localStorage.setItem(RULES_CONFIG_KEY, JSON.stringify(normalized));
+    } catch {}
+    return normalized;
+  }
 
   const state = {
     previewMode: false,
@@ -62,6 +98,7 @@
     activeWeek: 0,
     userSelectedWeek: false,
     includeC7: true,
+    rulesConfig: loadRulesConfig(),
     _autoRecalcAttempted: false,
     uploadQueue: [],
     // View-specific filters, column filters, sort & pagination
@@ -425,20 +462,124 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function buildStudentProgressSignature(st, activeKeys) {
+    const courses = st?.courses || {};
+    const parts = [];
+    let hasPositive = false;
+    for (const ck of activeKeys) {
+      const c = courses[ck];
+      if (!c) {
+        parts.push('0');
+        continue;
+      }
+      const code = c.code || '-';
+      const cg = toFiniteNumeric(c.class_grade);
+      const av = toFiniteNumeric(c.average);
+      const fe = toFiniteNumeric(c.final_exam);
+      let modPosCnt = 0;
+      let modPosSum = 0;
+      if (c.modules && typeof c.modules === 'object') {
+        for (const mVal of Object.values(c.modules)) {
+          const mNum = toFiniteNumeric(mVal);
+          if (mNum !== null && mNum > 0) {
+            modPosCnt++;
+            modPosSum += mNum;
+          }
+        }
+      }
+      const courseHasProgress =
+        code === 'CC' ||
+        (cg !== null && cg > 0) ||
+        (av !== null && av > 0) ||
+        (fe !== null && fe > 0) ||
+        modPosCnt > 0;
+      if (!courseHasProgress) {
+        parts.push('0');
+        continue;
+      }
+      hasPositive = true;
+      const cgKey = cg !== null && cg > 0 ? Math.round(cg * 10) : 0;
+      const avKey = av !== null && av > 0 ? Math.round(av * 10) : 0;
+      const feKey = fe !== null && fe > 0 ? Math.round(fe * 10) : 0;
+      const modKey = modPosCnt > 0 ? `${modPosCnt}:${Math.round(modPosSum * 10)}` : '0';
+      parts.push(`${code === 'CC' ? 'CC' : 'ACT'}/${cgKey}/${avKey}/${feKey}/${modKey}`);
+    }
+    return { sig: parts.join('|'), hasPositive };
+  }
+
+  function buildDesertionTracker(maxWeekNum, includeC7, rulesConfigOverride) {
+    const rules = normalizeRulesConfig(rulesConfigOverride || state.rulesConfig);
+    const activeKeys = getActiveCourseKeys(includeC7);
+    const saved = getSavedWeekNumbers().filter((w) => !maxWeekNum || w <= Number(maxWeekNum));
+    const trackerMap = {};
+    const byWeek = {};
+
+    for (let wkIdx = 0; wkIdx < saved.length; wkIdx++) {
+      const wNum = saved[wkIdx];
+      const wkObj = state.history.weeks?.[String(wNum)];
+      const students = wkObj?.students || {};
+      const wkMap = {};
+
+      for (const [email, st] of Object.entries(students)) {
+        const { sig, hasPositive } = buildStudentProgressSignature(st, activeKeys);
+        let rec = trackerMap[email];
+        if (!rec) {
+          rec = {
+            firstWeekNum: wNum,
+            firstIdx: wkIdx,
+            prevSig: sig,
+            hadPositive: hasPositive,
+            lastProgressWeekNum: hasPositive ? wNum : null,
+            lastProgressIdx: hasPositive ? wkIdx : null,
+          };
+          trackerMap[email] = rec;
+        } else {
+          if (hasPositive && sig !== rec.prevSig) {
+            rec.lastProgressWeekNum = wNum;
+            rec.lastProgressIdx = wkIdx;
+          }
+          if (hasPositive) rec.hadPositive = true;
+          rec.prevSig = sig;
+        }
+
+        const stagnantWeeks =
+          wkIdx === 0
+            ? 0
+            : rec.lastProgressWeekNum !== null
+            ? Math.max(wkIdx - rec.lastProgressIdx, wNum - rec.lastProgressWeekNum)
+            : Math.max(wkIdx - rec.firstIdx, wNum - rec.firstWeekNum);
+
+        const eligibleByRule = rec.hadPositive || rules.includeProlongedInactive;
+        const isDeserted = wkIdx > 0 && stagnantWeeks >= rules.desertionWeeksThreshold && eligibleByRule;
+        wkMap[email] = {
+          stagnantWeeks,
+          hadPositive: rec.hadPositive,
+          isDeserted,
+          threshold: rules.desertionWeeksThreshold,
+        };
+      }
+      byWeek[String(wNum)] = wkMap;
+    }
+
+    return byWeek;
+  }
+
   function classifyStudentWeekClient(st, cutoffDate, options) {
     const opts = options || {};
     const includeC7 = opts.includeC7 === undefined ? true : Boolean(opts.includeC7);
+    const activeKeys = getActiveCourseKeys(includeC7);
+    const metaCursos = activeKeys.length;
     const courses = st.courses || {};
     const verified = String(st.verified || '');
     let countCC = 0;
     let countIC = 0;
     let countIV = 0;
     let countDB = 0;
+    let concluidosCount = 0;
     let gradeSum = 0;
     let evaluatedCount = 0;
     let hasClassGradeGt0 = false;
     let hasPartialGt0 = false;
-    let hasNonCCPositiveActivity = false;
 
     const dueCourses = [];
     const endedCourses = [];
@@ -469,7 +610,6 @@
       const av = avNum !== null ? Math.round(Math.max(0, Math.min(100, avNum)) * 10) / 10 : null;
       const fe = feNum !== null ? Math.round(Math.max(0, Math.min(100, feNum)) * 10) / 10 : null;
 
-      let coursePositive = (cg !== null && cg > 0) || (av !== null && av > 0) || (fe !== null && fe > 0);
       if (cg !== null && cg > 0) hasClassGradeGt0 = true;
       if ((av !== null && av > 0) || (fe !== null && fe > 0)) hasPartialGt0 = true;
       const modules = c.modules || {};
@@ -477,12 +617,8 @@
         const mNum = toFiniteNumeric(mVal);
         if (mNum !== null && mNum > 0) {
           hasPartialGt0 = true;
-          coursePositive = true;
           break;
         }
-      }
-      if (coursePositive && code !== 'CC') {
-        hasNonCCPositiveActivity = true;
       }
 
       if (includeC7 || cKey !== 'C7') {
@@ -491,28 +627,33 @@
           gradeSum += grade;
           evaluatedCount++;
         }
+        if (code === 'CC' || (grade !== null && grade >= 70)) {
+          concluidosCount++;
+        }
       }
       if (code === 'IC' && endedCourses.includes(cKey)) icOnlyInCurrentOrFuture = false;
     }
 
     const hasPositiveActivity = hasClassGradeGt0 || hasPartialGt0;
-    const lastEnded = endedCourses.length > 0 ? endedCourses[endedCourses.length - 1] : null;
-    const completedLatestEnded = Boolean(lastEnded && courses[lastEnded]?.code === 'CC');
     const avgGrade = evaluatedCount > 0 ? Math.round((gradeSum / evaluatedCount) * 10) / 10 : 0.0;
     const alert = avgGrade >= 70.0 ? 'En tiempo' : avgGrade >= 60.0 ? 'Rezagado' : 'Crítico';
+    const desertionInfo = opts.desertionInfo || null;
 
     let status = 'Ausente';
-    if (countDB > 0 && countCC === 0 && !hasPositiveActivity) {
+    if (concluidosCount === metaCursos) {
+      status = 'Concluido';
+    } else if (countDB > 0) {
       status = 'Baja temporal o definitiva';
     } else if (countCC === 0 && countIC === 0 && countIV > 0 && !hasPositiveActivity) {
       status = 'Ausente';
+    } else if (
+      desertionInfo &&
+      desertionInfo.isDeserted &&
+      (desertionInfo.hadPositive || (countIC > 0 && verified !== 'NO' && !icOnlyInCurrentOrFuture))
+    ) {
+      status = 'Desertaron';
     } else if (countCC === 0 && countIC > 0 && !hasPositiveActivity) {
       status = verified === 'NO' || icOnlyInCurrentOrFuture ? 'Inscrito pendiente' : 'Inactivo';
-    } else if (
-      (cutoffDate > PROGRAM_FINAL_CLOSE && countCC < COURSE_KEYS.length && (countCC > 0 || countIC > 0)) ||
-      (countCC >= 1 && countIC === 0 && !hasNonCCPositiveActivity && !completedLatestEnded && endedCourses.length > 0 && countCC < endedCourses.length)
-    ) {
-      status = 'Inconcluso';
     } else if (countCC >= 1 || hasPositiveActivity) {
       status = 'Activo';
     } else if (countIC > 0) {
@@ -522,10 +663,14 @@
       status_operativo: status,
       alert,
       evaluated_count: evaluatedCount,
+      concluidos_count: concluidosCount,
+      meta_cursos: metaCursos,
       avg_grade: avgGrade,
       has_cc: countCC > 0,
       has_class_grade_gt0: hasClassGradeGt0,
       has_partial_gt0: hasPartialGt0,
+      is_deserted: status === 'Desertaron',
+      desertion_stagnant_weeks: desertionInfo ? desertionInfo.stagnantWeeks : 0,
     };
   }
 
@@ -689,17 +834,20 @@
     weekData.rules_version = CURRENT_RULES_VERSION;
     weekData.integrity_migrated = CURRENT_RULES_VERSION;
     weekData.migrated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const totalAssigned = Object.keys(students).length;
+    const concluidosCnt = statusCounts['Concluido'] || 0;
     weekData.summary = {
-      total_assigned: Object.keys(students).length,
-      activos: statusCounts['Activo'],
+      total_assigned: totalAssigned,
+      concluidos: concluidosCnt,
+      activos: statusCounts['Activo'] || 0,
       activos_en_tiempo: activosEnTiempo,
       activos_en_riesgo: activosEnRiesgo,
       en_riesgo: activosEnRiesgo,
-      inactivos: statusCounts['Inactivo'],
-      inconclusos: statusCounts['Inconcluso'],
-      ausentes: statusCounts['Ausente'],
-      con_baja: statusCounts['Baja temporal o definitiva'],
-      inscritos_pendientes: statusCounts['Inscrito pendiente'],
+      inactivos: statusCounts['Inactivo'] || 0,
+      inconclusos: Math.max(0, totalAssigned - concluidosCnt),
+      ausentes: statusCounts['Ausente'] || 0,
+      con_baja: statusCounts['Baja temporal o definitiva'] || 0,
+      inscritos_pendientes: statusCounts['Inscrito pendiente'] || 0,
     };
   }
 
@@ -1881,7 +2029,12 @@
       : new Set([...Object.keys(roster), ...Object.keys(studentsMap)]);
     const numericModulesByCourse = weekObj ? getCourseNumericModulesMapClient(weekObj) : {};
     const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
-    const wkLabel = weekObj?.week ? `Sem ${weekObj.week}` : '';
+    const wkNum = Number(weekObj?.week || 0);
+    const wkLabel = wkNum ? `Sem ${wkNum}` : '';
+    const desertionByWeek = wkNum
+      ? opts.desertionTracker || buildDesertionTracker(wkNum, includeC7, opts.rulesConfig || state.rulesConfig)
+      : {};
+    const wkDesertionMap = wkNum ? desertionByWeek[String(wkNum)] || {} : {};
     const list = [];
     for (const email of emails) {
       const r = roster[email] || {};
@@ -1909,6 +2062,7 @@
         }
       }
 
+      const desertionInfo = wkDesertionMap[email] || null;
       const liveMetrics = st
         ? classifyStudentWeekClient(
             {
@@ -1916,11 +2070,13 @@
               courses: evalCourses,
             },
             cutoffDate,
-            { includeC7 }
+            { includeC7, desertionInfo }
           )
         : null;
 
       const globalStats = computeGlobalProgramStats({ courses: evalCourses }, includeC7);
+      const isDeserted = Boolean(liveMetrics && liveMetrics.status_operativo === 'Desertaron');
+      const stagnantWeeks = liveMetrics ? Number(liveMetrics.desertion_stagnant_weeks || 0) : 0;
 
       list.push({
         email,
@@ -1940,6 +2096,9 @@
         concluidos_count: globalStats.concluidosCount,
         started_count: globalStats.startedCount,
         c7_concluded: globalStats.c7Concluded,
+        is_deserted: isDeserted,
+        desertion_stagnant_weeks: stagnantWeeks,
+        desertion_label: isDeserted ? `Sí (${stagnantWeeks} sem)` : 'No',
         courses: evalCourses,
         completion_weeks: compWeeks,
       });
@@ -1968,10 +2127,10 @@
 
       for (const [email, prevSt] of Object.entries(prevStudents)) {
         const prevStatus = prevSt.status_operativo || '';
-        if (prevStatus && prevStatus !== 'Activo') {
+        if (prevStatus && prevStatus !== 'Activo' && prevStatus !== 'Concluido') {
           nonActivePrevCount++;
           const currSt = currStudents[email];
-          if (currSt && currSt.status_operativo === 'Activo') {
+          if (currSt && (currSt.status_operativo === 'Activo' || currSt.status_operativo === 'Concluido')) {
             weekRecCount++;
             events.push({
               email,
@@ -2083,15 +2242,23 @@
   function computeWeekAuditData(weekObj, options) {
     const opts = options || {};
     const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const studentsMap = weekObj?.students || {};
-    const studentsList = Object.values(studentsMap);
+    const studentsEntries = Object.entries(studentsMap);
     const cutoffDate = weekObj?.cutoff_date || WEEKS_CALENDAR[0].end;
+    const wkNum = Number(weekObj?.week || 0);
+    const rulesConfig = opts.rulesConfig || state.rulesConfig;
+    const desertionByWeek = wkNum
+      ? opts.desertionTracker || buildDesertionTracker(wkNum, includeC7, rulesConfig)
+      : {};
+    const wkDesertionMap = wkNum ? desertionByWeek[String(wkNum)] || {} : {};
     const statusCounts = {
+      Concluido: 0,
       Activo: 0,
+      Desertaron: 0,
       Inactivo: 0,
       'Inscrito pendiente': 0,
       Ausente: 0,
-      Inconcluso: 0,
       'Baja temporal o definitiva': 0,
     };
 
@@ -2104,19 +2271,21 @@
     let withClassGradeGt0 = 0;
     let withPartialGt0 = 0;
     let globalSumAcc = 0;
-    let concluidosTotal = 0;
+    let concluidosAlumnos = 0;
+    let inconclusosAlumnos = 0;
+    let inconclusosConAvance = 0;
+    let inconclusosSinAvance = 0;
 
     const numericModulesByCourse = getCourseNumericModulesMapClient(weekObj);
     let pendingPromotions = 0;
     let missingBackfill = 0;
-    let staleStudentMetrics = 0;
 
     const courseStats = {};
     for (const ck of COURSE_KEYS) {
       courseStats[ck] = { CC: 0, IC: 0, IV: 0, DB: 0, evalCnt: 0, evalSum: 0, globalCnt: 0, globalSum: 0, evalAvg: null, globalAvg: null };
     }
 
-    for (const st of studentsList) {
+    for (const [email, st] of studentsEntries) {
       const evalCourses = {};
       for (const ck of COURSE_KEYS) {
         const origC = st.courses?.[ck];
@@ -2136,18 +2305,22 @@
             : origC;
       }
 
-      const m = classifyStudentWeekClient(Object.assign({}, st, { courses: evalCourses }), cutoffDate, { includeC7 });
+      const m = classifyStudentWeekClient(
+        Object.assign({}, st, { courses: evalCourses }),
+        cutoffDate,
+        { includeC7, desertionInfo: wkDesertionMap[email] || null }
+      );
       const gs = computeGlobalProgramStats({ courses: evalCourses }, includeC7);
       globalSumAcc += gs.promGlobal;
-      concluidosTotal += gs.concluidosCount;
 
-      if (
-        Number(st.evaluated_count ?? -1) !== m.evaluated_count ||
-        Math.round(Number(st.avg_grade ?? -1) * 10) !== Math.round(m.avg_grade * 10) ||
-        st.status_operativo !== m.status_operativo
-      ) {
-        staleStudentMetrics++;
+      if (gs.concluidosCount === divisor) {
+        concluidosAlumnos++;
+      } else {
+        inconclusosAlumnos++;
+        if (gs.concluidosCount >= 1) inconclusosConAvance++;
+        else inconclusosSinAvance++;
       }
+
       statusCounts[m.status_operativo] = (statusCounts[m.status_operativo] || 0) + 1;
       if (m.has_cc) withCC++;
       if (m.has_class_grade_gt0) withClassGradeGt0++;
@@ -2187,7 +2360,7 @@
       cs.globalAvg = cs.globalCnt > 0 ? Math.round((cs.globalSum / cs.globalCnt) * 10) / 10 : null;
     }
 
-    const total = studentsList.length;
+    const total = studentsEntries.length;
     const savedSummary = weekObj?.summary || {};
     const savedCounts = weekObj?.status_counts || {};
     const savedHasLegacy = Number(savedCounts['En riesgo / Rezagado'] || 0) > 0;
@@ -2203,18 +2376,23 @@
     return {
       total,
       includeC7,
-      divisor: includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length,
+      divisor,
       cutoffDate,
       statusCounts,
+      concluidosAlumnos,
+      inconclusosAlumnos,
+      inconclusosConAvance,
+      inconclusosSinAvance,
       activosTotal: statusCounts.Activo,
+      desertaron: statusCounts.Desertaron,
       activosEnTiempo,
       activosEnRiesgo,
       avgGlobalMean: total > 0 ? Math.round((globalSumAcc / total) * 10) / 10 : 0,
-      concluidosTotal,
+      concluidosTotal: concluidosAlumnos,
       inactivos: statusCounts.Inactivo,
       inscritosPendientes: statusCounts['Inscrito pendiente'],
       ausentes: statusCounts.Ausente,
-      inconclusos: statusCounts.Inconcluso,
+      inconclusos: inconclusosAlumnos,
       conBaja: statusCounts['Baja temporal o definitiva'],
       originClassGrade,
       originCCOnly,
@@ -2246,79 +2424,115 @@
     const includeC7 = isIncludeC7();
     const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const modeLabel = includeC7 ? 'Con Examen (C1–C7)' : 'Sin Examen (C1–C6)';
-    const audit = computeWeekAuditData(weekObj, { includeC7 });
+    const savedWeeks = getSavedWeekNumbers();
+    const maxSavedWeek = savedWeeks.length ? savedWeeks[savedWeeks.length - 1] : Number(weekObj.week || 0);
+    const sharedDesertionTracker = buildDesertionTracker(maxSavedWeek, includeC7, state.rulesConfig);
+    const audit = computeWeekAuditData(weekObj, { includeC7, desertionTracker: sharedDesertionTracker });
     const total = audit.total;
     const cutoffDate = audit.cutoffDate;
-    const savedWeeks = getSavedWeekNumbers();
+    const conclPct = total ? ((audit.concluidosAlumnos / total) * 100).toFixed(1) : '0.0';
+    const inconcPct = total ? ((audit.inconclusosAlumnos / total) * 100).toFixed(1) : '0.0';
+    const desThreshold = state.rulesConfig.desertionWeeksThreshold;
 
     const kpisHtml = `
-      <div class="seg-kpis">
-        <button type="button" class="seg-kpi" data-kpi-key="all" title="Haz clic para ver los ${total} alumnos asignados">
-          <div>
-            <div class="seg-kpi-lbl">Total Asignados</div>
-            <div class="seg-kpi-val tabular-nums">${total}</div>
-            <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} · Prom. Global (${divisor}): <strong class="tabular-nums">${audit.avgGlobalMean.toFixed(1)}%</strong></div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi kpi-green" data-kpi-key="Activo" title="Haz clic para ver los ${audit.activosTotal} alumnos activos">
-          <div>
-            <div class="seg-kpi-lbl">Activos</div>
-            <div class="seg-kpi-val tabular-nums">${audit.activosTotal}</div>
-            <div class="seg-kpi-sub">En tiempo (≥70%): <strong class="tabular-nums">${audit.activosEnTiempo}</strong> · En riesgo (&lt;70%): <strong class="tabular-nums">${audit.activosEnRiesgo}</strong></div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Inactivo" title="Haz clic para ver los ${audit.inactivos} alumnos inactivos">
-          <div>
-            <div class="seg-kpi-lbl">Inactivos</div>
-            <div class="seg-kpi-val tabular-nums">${audit.inactivos}</div>
-            <div class="seg-kpi-sub">0 CC y 0.0% en todo · ${total ? ((audit.inactivos / total) * 100).toFixed(1) : '0.0'}%</div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi" data-kpi-key="Inconcluso" style="border-color:#DDD6FE;" title="Haz clic para ver los ${audit.inconclusos} alumnos inconclusos">
-          <div>
-            <div class="seg-kpi-lbl">Inconclusos</div>
-            <div class="seg-kpi-val tabular-nums" style="color:#6D28D9;">${audit.inconclusos}</div>
-            <div class="seg-kpi-sub">Concluidos acum. (${modeLabel}): <strong class="tabular-nums">${audit.concluidosTotal}</strong></div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Ausente" title="Haz clic para ver los ${audit.ausentes} alumnos ausentes">
-          <div>
-            <div class="seg-kpi-lbl">Ausentes</div>
-            <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${audit.ausentes}</div>
-            <div class="seg-kpi-sub">Solo invitados sin acceso</div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi kpi-red" data-kpi-key="Baja temporal o definitiva" title="Haz clic para ver los ${audit.conBaja} alumnos con baja">
-          <div>
-            <div class="seg-kpi-lbl">Con Baja</div>
-            <div class="seg-kpi-val tabular-nums">${audit.conBaja}</div>
-            <div class="seg-kpi-sub">Baja temporal/definitiva</div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
-        <button type="button" class="seg-kpi kpi-blue" data-kpi-key="Inscrito pendiente" title="Haz clic para ver los ${audit.inscritosPendientes} inscritos pendientes">
-          <div>
-            <div class="seg-kpi-lbl">Inscritos pendientes</div>
-            <div class="seg-kpi-val tabular-nums">${audit.inscritosPendientes}</div>
-            <div class="seg-kpi-sub">Sin verificación/actividad</div>
-          </div>
-          <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
-        </button>
+      <div class="seg-kpi-section">
+        <div class="seg-kpi-section-head">
+          <h3 class="seg-kpi-section-title">Avance de Conclusión · ${ND.esc(modeLabel)}</h3>
+          <span class="seg-kpi-section-note tabular-nums">Concluidos (${audit.concluidosAlumnos}) + Inconclusos (${audit.inconclusosAlumnos}) = <strong>${total}</strong> asignados</span>
+        </div>
+        <div class="seg-kpis-3">
+          <button type="button" class="seg-kpi" data-kpi-key="all" title="Haz clic para ver los ${total} estudiantes asignados">
+            <div>
+              <div class="seg-kpi-lbl">Total de estudiantes asignados</div>
+              <div class="seg-kpi-val tabular-nums">${total}</div>
+              <div class="seg-kpi-sub">Corte Sem ${state.activeWeek} · Prom. Global (${divisor}): <strong class="tabular-nums">${audit.avgGlobalMean.toFixed(1)}%</strong></div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-teal" data-kpi-key="Concluido" style="border-color:#99F6E4;background:#F0FDFA;" title="Haz clic para ver los ${audit.concluidosAlumnos} estudiantes con ${divisor}/${divisor} concluidos">
+            <div>
+              <div class="seg-kpi-lbl" style="color:#0F766E;">🎓 Total de estudiantes concluidos</div>
+              <div class="seg-kpi-val tabular-nums">${audit.concluidosAlumnos}</div>
+              <div class="seg-kpi-sub"><strong class="tabular-nums">${conclPct}%</strong> del padrón · Meta: ${divisor}/${divisor} (${ND.esc(modeLabel)})</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-violet" data-kpi-key="Inconcluso" style="border-color:#DDD6FE;" title="Haz clic para ver los ${audit.inconclusosAlumnos} estudiantes inconclusos (&lt;${divisor} cursos)">
+            <div>
+              <div class="seg-kpi-lbl" style="color:#5B21B6;">⏳ Total de estudiantes inconclusos</div>
+              <div class="seg-kpi-val tabular-nums">${audit.inconclusosAlumnos}</div>
+              <div class="seg-kpi-sub">Con avance parcial: <strong class="tabular-nums">${audit.inconclusosConAvance}</strong> · Sin avance / Otros: <strong class="tabular-nums">${audit.inconclusosSinAvance}</strong></div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+        </div>
+      </div>
+
+      <div class="seg-kpi-section">
+        <div class="seg-kpi-section-head">
+          <h3 class="seg-kpi-section-title">Estatus Operativo · Desglose Mutuamente Excluyente</h3>
+          <span class="seg-kpi-section-note tabular-nums">Concluidos + Estatus Operativo = <strong>${total}</strong> (100% del padrón) · Criterio deserción: ≥ ${desThreshold} sem sin avance</span>
+        </div>
+        <div class="seg-kpis" style="grid-template-columns:repeat(auto-fit,minmax(195px,1fr));margin-bottom:0;">
+          <button type="button" class="seg-kpi kpi-green" data-kpi-key="Activo" title="Haz clic para ver los ${audit.activosTotal} estudiantes activos en progreso (&lt;${divisor} concluidos)">
+            <div>
+              <div class="seg-kpi-lbl">Total de estudiantes activos</div>
+              <div class="seg-kpi-val tabular-nums">${audit.activosTotal}</div>
+              <div class="seg-kpi-sub">En tiempo (≥70%): <strong class="tabular-nums">${audit.activosEnTiempo}</strong> · En riesgo (&lt;70%): <strong class="tabular-nums">${audit.activosEnRiesgo}</strong></div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-desert" data-kpi-key="Desertaron" style="border-color:#FBCFE8;background:#FDF2F8;" title="Haz clic para ver los ${audit.desertaron} estudiantes que desertaron (≥${desThreshold} semanas sin avance)">
+            <div>
+              <div class="seg-kpi-lbl" style="color:#9D174D;">🚪 Total de estudiantes que desertaron</div>
+              <div class="seg-kpi-val tabular-nums">${audit.desertaron}</div>
+              <div class="seg-kpi-sub">≥${desThreshold} sem sin avance · ${total ? ((audit.desertaron / total) * 100).toFixed(1) : '0.0'}% del padrón</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Inactivo" title="Haz clic para ver los ${audit.inactivos} estudiantes inactivos">
+            <div>
+              <div class="seg-kpi-lbl">Total de estudiantes inactivos</div>
+              <div class="seg-kpi-val tabular-nums">${audit.inactivos}</div>
+              <div class="seg-kpi-sub">0 CC y 0.0% en todo · ${total ? ((audit.inactivos / total) * 100).toFixed(1) : '0.0'}%</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-amber" data-kpi-key="Ausente" title="Haz clic para ver los ${audit.ausentes} estudiantes ausentes">
+            <div>
+              <div class="seg-kpi-lbl">Total de estudiantes ausentes</div>
+              <div class="seg-kpi-val tabular-nums" style="color:#C2410C;">${audit.ausentes}</div>
+              <div class="seg-kpi-sub">Solo invitados sin acceso</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-red" data-kpi-key="Baja temporal o definitiva" title="Haz clic para ver los ${audit.conBaja} estudiantes con baja formal">
+            <div>
+              <div class="seg-kpi-lbl">Total de estudiantes con baja</div>
+              <div class="seg-kpi-val tabular-nums">${audit.conBaja}</div>
+              <div class="seg-kpi-sub">Baja temporal/definitiva (ESTATUS)</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+          <button type="button" class="seg-kpi kpi-blue" data-kpi-key="Inscrito pendiente" title="Haz clic para ver los ${audit.inscritosPendientes} inscritos pendientes">
+            <div>
+              <div class="seg-kpi-lbl">Inscritos pendientes</div>
+              <div class="seg-kpi-val tabular-nums">${audit.inscritosPendientes}</div>
+              <div class="seg-kpi-sub">Sin verificación/actividad</div>
+            </div>
+            <div class="seg-kpi-hint"><span>👁️ Ver lista</span><span>→</span></div>
+          </button>
+        </div>
       </div>
     `;
 
     const donutSegments = [
-      { key: 'Activo_entiempo', label: 'Activos (En tiempo ≥70%)', color: '#16A34A', count: audit.activosEnTiempo },
-      { key: 'Activo_riesgo', label: 'Activos (En riesgo <70%)', color: '#D97706', count: audit.activosEnRiesgo },
-      { key: 'Inactivo', label: 'Inactivos', color: '#64748B', count: audit.inactivos },
+      { key: 'Concluido', label: `Concluido (${divisor}/${divisor})`, color: '#0D9488', count: audit.concluidosAlumnos },
+      { key: 'Activo', label: `Activo (en progreso <${divisor})`, color: '#16A34A', count: audit.activosTotal },
+      { key: 'Desertaron', label: 'Desertaron', color: '#BE185D', count: audit.desertaron },
+      { key: 'Inactivo', label: 'Inactivo', color: '#64748B', count: audit.inactivos },
       { key: 'Inscrito pendiente', label: 'Inscrito pendiente', color: '#2563EB', count: audit.inscritosPendientes },
       { key: 'Ausente', label: 'Ausente', color: '#EA580C', count: audit.ausentes },
-      { key: 'Inconcluso', label: 'Inconcluso', color: '#7C3AED', count: audit.inconclusos },
       { key: 'Baja temporal o definitiva', label: 'Baja temporal o definitiva', color: '#DC2626', count: audit.conBaja },
     ];
 
@@ -2381,17 +2595,8 @@
     const histRows = savedWeeks
       .map((wNum) => {
         const w = state.history.weeks[String(wNum)];
-        const s = w.summary || {};
-        const useSaved = includeC7 && s.activos_en_tiempo !== undefined;
-        const wAudit = useSaved ? null : computeWeekAuditData(w, { includeC7 });
-        const tot = useSaved ? Number(s.total_assigned || Object.keys(w.students || {}).length || 0) : wAudit.total;
-        const actVal = useSaved ? Number(s.activos || 0) : wAudit.activosTotal;
-        const riskVal = useSaved ? Number(s.activos_en_riesgo || s.en_riesgo || 0) : wAudit.activosEnRiesgo;
-        const inactVal = useSaved ? Number(s.inactivos || 0) : wAudit.inactivos;
-        const pendVal = useSaved ? Number(s.inscritos_pendientes || 0) : wAudit.inscritosPendientes;
-        const ausVal = useSaved ? Number(s.ausentes || 0) : wAudit.ausentes;
-        const incVal = useSaved ? Number(s.inconclusos || 0) : wAudit.inconclusos;
-        const bajaVal = useSaved ? Number(s.con_baja || 0) : wAudit.conBaja;
+        const wAudit = computeWeekAuditData(w, { includeC7, desertionTracker: sharedDesertionTracker });
+        const tot = wAudit.total;
         const filesCount = Array.isArray(w.files_meta) ? w.files_meta.length : 0;
         const isCur = wNum === state.activeWeek;
         return `
@@ -2399,13 +2604,15 @@
             <td><strong>Sem ${wNum}</strong> ${isCur ? '(Corte actual)' : ''}</td>
             <td class="tabular-nums">${ND.esc(w.cutoff_date || '')}</td>
             <td class="tabular-nums"><strong>${tot}</strong></td>
-            <td class="tabular-nums" style="color:#166534;font-weight:700;">${actVal}</td>
-            <td class="tabular-nums" style="color:#B45309;">${riskVal}</td>
-            <td class="tabular-nums">${inactVal}</td>
-            <td class="tabular-nums">${pendVal}</td>
-            <td class="tabular-nums">${ausVal}</td>
-            <td class="tabular-nums">${incVal}</td>
-            <td class="tabular-nums">${bajaVal}</td>
+            <td class="tabular-nums" style="color:#166534;font-weight:700;">${wAudit.activosTotal}</td>
+            <td class="tabular-nums" style="color:#B45309;">${wAudit.activosEnRiesgo}</td>
+            <td class="tabular-nums">${wAudit.inactivos}</td>
+            <td class="tabular-nums" style="color:#0F766E;font-weight:700;">${wAudit.concluidosAlumnos}</td>
+            <td class="tabular-nums" style="color:#6D28D9;font-weight:700;">${wAudit.inconclusosAlumnos}</td>
+            <td class="tabular-nums" style="color:#BE185D;font-weight:700;">${wAudit.desertaron}</td>
+            <td class="tabular-nums">${wAudit.ausentes}</td>
+            <td class="tabular-nums">${wAudit.conBaja}</td>
+            <td class="tabular-nums">${wAudit.inscritosPendientes}</td>
             <td class="tabular-nums">${filesCount} CSV(s)</td>
           </tr>
         `;
@@ -2419,13 +2626,32 @@
           <div class="seg-panel-head">
             <div>
               <h2 class="seg-panel-title">Distribución actual · Semana ${state.activeWeek}</h2>
-              <span style="font-size:0.76rem;color:#64748B;">Total Activos: <strong>${audit.activosTotal}</strong> (${audit.activosEnTiempo} en tiempo + ${audit.activosEnRiesgo} en riesgo) · Modo: <strong>${ND.esc(modeLabel)}</strong></span>
+              <span style="font-size:0.76rem;color:#64748B;">Estatus operativos (100% padrón) · Modo: <strong>${ND.esc(modeLabel)}</strong></span>
             </div>
             <button type="button" id="btn-audit-activos" class="seg-btn" style="height:30px;padding:0 10px;font-size:0.78rem;">🔍 Auditar Activos vs Inactivos</button>
           </div>
           <div class="seg-donut-wrap">
             ${buildDonutSvg(donutSegments, total)}
             <div class="seg-donut-legend">${legendHtml}</div>
+          </div>
+          <div class="seg-comp-bar-wrap">
+            <div class="seg-comp-bar-head">
+              <span>Avance de conclusión (${divisor}/${divisor})</span>
+              <span class="tabular-nums">${audit.concluidosAlumnos} concluidos (${conclPct}%) · ${audit.inconclusosAlumnos} inconclusos (${inconcPct}%)</span>
+            </div>
+            <div class="seg-comp-bar-track" role="img" aria-label="Proporción de estudiantes concluidos vs inconclusos">
+              <div class="seg-comp-bar-fill" style="width:${conclPct}%;"></div>
+            </div>
+            <div class="seg-comp-bar-legend">
+              <button type="button" class="seg-comp-bar-btn" data-kpi-key="Concluido" title="Ver lista de estudiantes concluidos">
+                <span class="seg-swatch" style="background:#0D9488;"></span>
+                <span><strong>Concluidos (${divisor}/${divisor}):</strong> ${audit.concluidosAlumnos} (${conclPct}%)</span>
+              </button>
+              <button type="button" class="seg-comp-bar-btn" data-kpi-key="Inconcluso" title="Ver lista de estudiantes inconclusos">
+                <span class="seg-swatch" style="background:#7C3AED;"></span>
+                <span><strong>Inconclusos (&lt;${divisor}):</strong> ${audit.inconclusosAlumnos} (${inconcPct}%)</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -2434,7 +2660,7 @@
             <h2 class="seg-panel-title">Cronograma Oficial 2026 (24 Ago – 23 Dic)</h2>
             <span style="font-size:0.78rem;color:#64748B;">Evaluado al corte ${ND.esc(cutoffDate)} · ${ND.esc(modeLabel)}</span>
           </div>
-          <div class="seg-table-scroll" style="max-height:300px;">
+          <div class="seg-table-scroll" style="max-height:340px;">
             <table class="seg-table">
               <thead>
                 <tr>
@@ -2455,7 +2681,7 @@
       <section class="seg-panel">
         <div class="seg-panel-head">
           <h2 class="seg-panel-title">Conteo Histórico Semanal (Sem 1 – Sem 18 · Snapshots Inmutables)</h2>
-          <span style="font-size:0.78rem;color:#64748B;">Cierre final del programa: 23 Dic 2026 · Alertas calculadas: <strong>${ND.esc(modeLabel)}</strong></span>
+          <span style="font-size:0.78rem;color:#64748B;">Incluye los 8 indicadores obligatorios + Inscritos pendientes · Modo: <strong>${ND.esc(modeLabel)}</strong></span>
         </div>
         <div class="seg-table-scroll">
           <table class="seg-table">
@@ -2464,13 +2690,15 @@
                 <th>Semana</th>
                 <th>Fecha corte</th>
                 <th>Asignados</th>
-                <th>Activos</th>
-                <th title="Subconjunto dentro de Activos con promedio general menor a 70%">En riesgo (&lt;70%)</th>
+                <th>Activos (&lt;${divisor})</th>
+                <th title="Subconjunto dentro de Activos en progreso con promedio general menor a 70%">En riesgo (&lt;70%)</th>
                 <th>Inactivos</th>
-                <th>Insc. pend.</th>
-                <th>Ausentes</th>
+                <th>Concluidos (${divisor}/${divisor})</th>
                 <th>Inconclusos</th>
-                <th>Bajas</th>
+                <th>Desertaron</th>
+                <th>Ausentes</th>
+                <th>Con Baja</th>
+                <th>Insc. pend.</th>
                 <th>Archivos</th>
               </tr>
             </thead>
@@ -2518,6 +2746,7 @@
         closeRecalcModal();
         closeKpiDetailModal();
         closeManageWeeksModal();
+        closeCalibrateRulesModal();
       }
     });
     global.addEventListener('resize', () => {
@@ -2999,7 +3228,17 @@
       chips.push({ id: `quick:q`, label: `Buscar: "${vs.q.trim()}"`, isSort: false });
     }
     if (viewKey === 'maestro') {
-      if (vs.status !== 'all') chips.push({ id: 'quick:status', label: `Estatus: ${vs.status}`, isSort: false });
+      if (vs.status !== 'all') {
+        const statusLbl =
+          vs.status === 'Inconcluso_all'
+            ? 'Inconclusos (Todos)'
+            : vs.status === 'Inconcluso_avance'
+            ? 'Inconclusos (Con avance parcial)'
+            : vs.status === 'Inconcluso_sin_avance'
+            ? 'Inconclusos (Sin avance)'
+            : vs.status;
+        chips.push({ id: 'quick:status', label: `Estatus: ${statusLbl}`, isSort: false });
+      }
       if (vs.alert !== 'all') chips.push({ id: 'quick:alert', label: `Alerta: ${vs.alert}`, isSort: false });
       if (vs.verified !== 'all') chips.push({ id: 'quick:verified', label: `Verificado: ${vs.verified}`, isSort: false });
     } else if (viewKey === 'matriz') {
@@ -3146,7 +3385,19 @@
   // =========================================================================
   // VISTA 2: Seguimiento de Alumnos (Concentrado Maestro)
   // =========================================================================
-  function formatEvolucionSummary(email) {
+  function getStatusAbbr(stOp) {
+    if (stOp === 'Concluido') return 'C';
+    if (stOp === 'Activo') return 'A';
+    if (stOp === 'Desertaron') return 'D';
+    if (stOp === 'En riesgo / Rezagado') return 'R';
+    if (stOp === 'Inactivo') return 'I';
+    if (stOp === 'Inscrito pendiente') return 'P';
+    if (stOp === 'Ausente') return 'Au';
+    if (stOp === 'Inconcluso') return 'In';
+    return 'B';
+  }
+
+  function formatEvolucionSummary(email, desertionTracker) {
     const parts = [];
     for (const w of WEEKS_CALENDAR) {
       const wkObj = state.history.weeks?.[String(w.week)];
@@ -3156,15 +3407,16 @@
         parts.push(`S${w.week}:0`);
         continue;
       }
-      const stOp = wkSt.status_operativo || 'Ausente';
-      const abbr =
-        stOp === 'Activo' ? 'A' : stOp === 'En riesgo / Rezagado' ? 'R' : stOp === 'Inactivo' ? 'I' : stOp === 'Inscrito pendiente' ? 'P' : stOp === 'Ausente' ? 'Au' : stOp === 'Inconcluso' ? 'In' : 'B';
-      parts.push(`S${w.week}:${abbr}`);
+      const desInfo = desertionTracker?.[String(w.week)]?.[email] || null;
+      const stOp = desInfo?.isDeserted && wkSt.status_operativo !== 'Concluido' && wkSt.status_operativo !== 'Baja temporal o definitiva' && wkSt.status_operativo !== 'Ausente'
+        ? 'Desertaron'
+        : wkSt.status_operativo || 'Ausente';
+      parts.push(`S${w.week}:${getStatusAbbr(stOp)}`);
     }
     return parts.length > 0 ? parts.join(' · ') : 'Sin cortes';
   }
 
-  function buildMaestroColumnMap() {
+  function buildMaestroColumnMap(desertionTracker) {
     const includeC7 = isIncludeC7();
     const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const cols = [
@@ -3173,6 +3425,7 @@
       { key: 'academy_id', label: 'ID Academy', kind: 'text', getDisplay: (st) => st.academy_id || '—' },
       { key: 'verified', label: 'Verif.', kind: 'text', getDisplay: (st) => st.verified || '—' },
       { key: 'status_operativo', label: 'Estatus Operativo', kind: 'text', getDisplay: (st) => st.status_operativo || '—' },
+      { key: 'desertion', label: 'Deserción', kind: 'text', getDisplay: (st) => st.desertion_label || 'No' },
       { key: 'alert', label: 'Alerta Automática', kind: 'text', getDisplay: (st) => st.alert || '—' },
       {
         key: 'evaluated_count',
@@ -3219,7 +3472,7 @@
       key: 'evolucion',
       label: 'Evolución Sem 1 – Sem 18',
       kind: 'text',
-      getDisplay: (st) => formatEvolucionSummary(st.email),
+      getDisplay: (st) => formatEvolucionSummary(st.email, desertionTracker),
     });
 
     for (const ck of COURSE_KEYS) {
@@ -3238,15 +3491,28 @@
     return { cols, colMap };
   }
 
-  function getBaseMaestroRows(weekObj) {
-    const all = getMasterSortedStudents(weekObj);
+  function getBaseMaestroRows(weekObj, options) {
+    const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const all = getMasterSortedStudents(weekObj, opts);
     const f = state.maestro;
     const q = f.q.trim().toLowerCase();
     const base = all.filter((st) => {
       if (q && !st.name.toLowerCase().includes(q) && !st.email.toLowerCase().includes(q) && !st.academy_id.toLowerCase().includes(q)) {
         return false;
       }
-      if (f.status !== 'all' && st.status_operativo !== f.status) return false;
+      if (f.status !== 'all') {
+        if (f.status === 'Inconcluso_all') {
+          if (st.concluidos_count >= divisor) return false;
+        } else if (f.status === 'Inconcluso_avance') {
+          if (st.concluidos_count >= divisor || st.concluidos_count < 1) return false;
+        } else if (f.status === 'Inconcluso_sin_avance') {
+          if (st.concluidos_count !== 0) return false;
+        } else if (st.status_operativo !== f.status) {
+          return false;
+        }
+      }
       if (f.alert !== 'all' && st.alert !== f.alert) return false;
       if (f.verified !== 'all') {
         const v = st.verified || '-';
@@ -3259,9 +3525,10 @@
   }
 
   function getFilteredMaestroRows(weekObj, options) {
-    const { colMap } = buildMaestroColumnMap();
-    const { base } = getBaseMaestroRows(weekObj);
-    return applyColumnFiltersAndSort(base, 'maestro', colMap, options);
+    const opts = options || {};
+    const { colMap } = buildMaestroColumnMap(opts.desertionTracker);
+    const { base } = getBaseMaestroRows(weekObj, opts);
+    return applyColumnFiltersAndSort(base, 'maestro', colMap, opts);
   }
 
   function renderVistaMaestro(container) {
@@ -3274,18 +3541,33 @@
     const includeC7 = isIncludeC7();
     const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const maxPts = divisor * 100;
-    const { cols, colMap } = buildMaestroColumnMap();
-    const { all, base } = getBaseMaestroRows(weekObj);
+    const savedWeeks = getSavedWeekNumbers();
+    const maxSavedWeek = savedWeeks.length ? savedWeeks[savedWeeks.length - 1] : Number(weekObj.week || 0);
+    const desertionTracker = buildDesertionTracker(maxSavedWeek, includeC7, state.rulesConfig);
+    const { cols, colMap } = buildMaestroColumnMap(desertionTracker);
+    const { all, base } = getBaseMaestroRows(weekObj, { includeC7, desertionTracker });
     const filtered = applyColumnFiltersAndSort(base, 'maestro', colMap);
     const pageSize = state.maestro.pageSize;
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.maestro.page = Math.min(Math.max(1, state.maestro.page), totalPages);
     const start = (state.maestro.page - 1) * pageSize;
     const slice = filtered.slice(start, start + pageSize);
-    const savedWeeks = getSavedWeekNumbers();
 
-    const statusOpts = [`<option value="all">Todos los estatus</option>`]
-      .concat(STATUS_LIST.map((s) => `<option value="${ND.esc(s.key)}" ${state.maestro.status === s.key ? 'selected' : ''}>${ND.esc(s.label)}</option>`))
+    const maestroStatusChoices = [
+      { value: 'all', label: 'Todos los estatus' },
+      { value: 'Concluido', label: `Concluido (${divisor}/${divisor})` },
+      { value: 'Inconcluso_all', label: `Inconclusos: Todos (<${divisor})` },
+      { value: 'Inconcluso_avance', label: `Inconclusos: Con avance parcial (1–${divisor - 1})` },
+      { value: 'Inconcluso_sin_avance', label: `Inconclusos: Sin avance (0/${divisor})` },
+      { value: 'Activo', label: `Activo (<${divisor})` },
+      { value: 'Desertaron', label: 'Desertaron' },
+      { value: 'Inactivo', label: 'Inactivo' },
+      { value: 'Inscrito pendiente', label: 'Inscrito pendiente' },
+      { value: 'Ausente', label: 'Ausente' },
+      { value: 'Baja temporal o definitiva', label: 'Baja temporal o definitiva' },
+    ];
+    const statusOpts = maestroStatusChoices
+      .map((s) => `<option value="${ND.esc(s.value)}" ${state.maestro.status === s.value ? 'selected' : ''}>${ND.esc(s.label)}</option>`)
       .join('');
 
     const rowsHtml = slice
@@ -3314,10 +3596,14 @@
           if (!wkSt) {
             return `<span class="seg-wk-chip" style="background:#F1F5F9;color:#64748B;" title="Sem ${w.week}: sin registro">0</span>`;
           }
-          const stOp = wkSt.status_operativo || 'Ausente';
+          const desInfo = desertionTracker?.[String(w.week)]?.[st.email] || null;
+          let stOp = wkSt.status_operativo || 'Ausente';
+          if (stOp === 'Activo' && Number(wkSt.concluidos_count || 0) === divisor) stOp = 'Concluido';
+          if (desInfo?.isDeserted && stOp !== 'Concluido' && stOp !== 'Baja temporal o definitiva' && stOp !== 'Ausente') {
+            stOp = 'Desertaron';
+          }
           const meta = getStatusMeta(stOp);
-          const abbr =
-            stOp === 'Activo' ? 'A' : stOp === 'En riesgo / Rezagado' ? 'R' : stOp === 'Inactivo' ? 'I' : stOp === 'Inscrito pendiente' ? 'P' : stOp === 'Ausente' ? 'Au' : stOp === 'Inconcluso' ? 'In' : 'B';
+          const abbr = getStatusAbbr(stOp);
           return `<span class="seg-wk-chip" style="background:${meta.color};color:#FFFFFF;" title="Sem ${w.week}: ${ND.esc(stOp)} (${Number(wkSt.avg_grade || 0).toFixed(1)}%)">${abbr}</span>`;
         }).join('');
 
@@ -3329,6 +3615,9 @@
         }).join('');
 
         const promTitle = `Prom. Cursados (${includeC7 ? 'Con C7' : 'Sin C7'}): ${Number(st.avg_grade || 0).toFixed(1)}% · Prom. Global (${divisor}): ${Number(st.global_avg || 0).toFixed(1)}% (${formatPts(st.global_sum || 0)} / ${maxPts} pts)`;
+        const desertBadge = st.is_deserted
+          ? `<span class="st-cell st-desertor" title="${st.desertion_stagnant_weeks} semana(s) consecutiva(s) sin avance">${ND.esc(st.desertion_label)}</span>`
+          : `<span style="color:#64748B;font-size:0.78rem;">No</span>`;
 
         return `
           <tr>
@@ -3337,6 +3626,7 @@
             <td class="tabular-nums">${ND.esc(st.academy_id || '—')}</td>
             <td style="text-align:center;">${ND.esc(st.verified || '—')}</td>
             <td><span class="st-cell ${stMeta.cls}">${ND.esc(st.status_operativo)}</span></td>
+            <td style="text-align:center;">${desertBadge}</td>
             <td><span class="st-cell ${alCls}">${ND.esc(st.alert)}</span></td>
             <td class="tabular-nums" style="text-align:center;">
               <div>${st.evaluated_count}</div>
@@ -3383,12 +3673,12 @@
 
       <div class="seg-legend-bar">
         <span><strong>Chips Sem 1–Sem 18:</strong></span>
+        <span><strong>C</strong> Concluido</span>
         <span><strong>A</strong> Activo</span>
-        <span><strong>R</strong> En riesgo</span>
+        <span><strong>D</strong> Desertaron</span>
         <span><strong>I</strong> Inactivo</span>
         <span><strong>P</strong> Insc. pend.</span>
         <span><strong>Au</strong> Ausente</span>
-        <span><strong>In</strong> Inconcluso</span>
         <span><strong>B</strong> Baja</span>
       </div>
 
@@ -3398,7 +3688,7 @@
             <tr>${thHtml}</tr>
           </thead>
           <tbody>
-            ${rowsHtml || '<tr><td colspan="23" style="text-align:center;padding:28px;color:#64748B;">No hay alumnos que coincidan con los filtros seleccionados.</td></tr>'}
+            ${rowsHtml || `<tr><td colspan="${cols.length}" style="text-align:center;padding:28px;color:#64748B;">No hay alumnos que coincidan con los filtros seleccionados.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -4141,7 +4431,7 @@
       const gs = computeGlobalProgramStats(st, includeC7);
       const gs6 = includeC7 ? computeGlobalProgramStats(st, false) : gs;
       const gs7 = includeC7 ? gs : computeGlobalProgramStats(st, true);
-      const isActive = st.status_operativo === 'Activo';
+      const isActive = st.status_operativo === 'Activo' || st.status_operativo === 'Concluido';
       const isMin3 = Number(st.evaluated_count || 0) >= 3;
       const isAllConcluded = gs.concluidosCount === requiredTotal;
       const isC1C6Concluded = gs6.concluidosCount === COURSE_KEYS_NO_C7.length;
@@ -4813,17 +5103,23 @@
   let recalcOverlayEl = null;
   let kpiOverlayEl = null;
   let manageWeeksOverlayEl = null;
-  const kpiModalState = { key: null, q: '' };
+  let calibrateRulesOverlayEl = null;
+  const kpiModalState = { key: null, q: '', subFilter: 'all' };
   const manageWeeksState = { confirm: null, msg: '', msgType: 'ok', busy: false };
 
   const KPI_DRILLDOWN_DEFS = {
     all: {
-      title: 'Total Asignados',
+      title: 'Total de estudiantes asignados',
       fileTag: 'Total_Asignados',
       maestroFilter: { status: 'all', alert: 'all', alertValues: null },
     },
+    Concluido: {
+      title: 'Total de estudiantes concluidos',
+      fileTag: 'Concluidos',
+      maestroFilter: { status: 'Concluido', alert: 'all', alertValues: null },
+    },
     Activo: {
-      title: 'Activos',
+      title: 'Total de estudiantes activos',
       fileTag: 'Activos',
       maestroFilter: { status: 'Activo', alert: 'all', alertValues: null },
     },
@@ -4837,23 +5133,28 @@
       fileTag: 'Activos_En_Riesgo',
       maestroFilter: { status: 'Activo', alert: 'all', alertValues: ['Rezagado', 'Crítico'] },
     },
+    Desertaron: {
+      title: 'Total de estudiantes que desertaron',
+      fileTag: 'Desertaron',
+      maestroFilter: { status: 'Desertaron', alert: 'all', alertValues: null },
+    },
     Inactivo: {
-      title: 'Inactivos',
+      title: 'Total de estudiantes inactivos',
       fileTag: 'Inactivos',
       maestroFilter: { status: 'Inactivo', alert: 'all', alertValues: null },
     },
     Inconcluso: {
-      title: 'Inconclusos',
+      title: 'Total de estudiantes inconclusos',
       fileTag: 'Inconclusos',
-      maestroFilter: { status: 'Inconcluso', alert: 'all', alertValues: null },
+      maestroFilter: { status: 'Inconcluso_all', alert: 'all', alertValues: null },
     },
     Ausente: {
-      title: 'Ausentes',
+      title: 'Total de estudiantes ausentes',
       fileTag: 'Ausentes',
       maestroFilter: { status: 'Ausente', alert: 'all', alertValues: null },
     },
     'Baja temporal o definitiva': {
-      title: 'Con Baja',
+      title: 'Total de estudiantes con baja',
       fileTag: 'Con_Baja',
       maestroFilter: { status: 'Baja temporal o definitiva', alert: 'all', alertValues: null },
     },
@@ -4879,6 +5180,7 @@
   function closeKpiDetailModal() {
     if (kpiOverlayEl) kpiOverlayEl.hidden = true;
     kpiModalState.key = null;
+    kpiModalState.subFilter = 'all';
   }
 
   function closeManageWeeksModal() {
@@ -4887,12 +5189,30 @@
     manageWeeksState.busy = false;
   }
 
+  function closeCalibrateRulesModal() {
+    if (calibrateRulesOverlayEl) calibrateRulesOverlayEl.hidden = true;
+  }
+
   function getKpiDetailStudents(weekObj, kpiKey, options) {
     if (!weekObj) return [];
     const opts = options || {};
     const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const snapshotStudents = getMasterSortedStudents(weekObj, { snapshotOnly: true, includeC7 });
     if (!kpiKey || kpiKey === 'all') return snapshotStudents;
+    if (kpiKey === 'Concluido') {
+      return snapshotStudents.filter((st) => st.concluidos_count === divisor);
+    }
+    if (kpiKey === 'Inconcluso') {
+      return snapshotStudents
+        .filter((st) => st.concluidos_count < divisor)
+        .sort(
+          (a, b) =>
+            b.concluidos_count - a.concluidos_count ||
+            b.global_avg - a.global_avg ||
+            a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+        );
+    }
     if (kpiKey === 'Activo_entiempo') {
       return snapshotStudents.filter((st) => st.status_operativo === 'Activo' && st.alert === 'En tiempo');
     }
@@ -4902,10 +5222,18 @@
     return snapshotStudents.filter((st) => st.status_operativo === kpiKey);
   }
 
-  function filterKpiModalStudents(rows, qRaw) {
+  function filterKpiModalStudents(rows, qRaw, kpiKey, subFilter) {
+    let list = rows;
+    if (kpiKey === 'Inconcluso') {
+      if (subFilter === 'with_progress') {
+        list = list.filter((st) => st.concluidos_count >= 1);
+      } else if (subFilter === 'no_progress') {
+        list = list.filter((st) => st.concluidos_count === 0);
+      }
+    }
     const q = String(qRaw || '').trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    if (!q) return list;
+    return list.filter(
       (st) =>
         String(st.name || '').toLowerCase().includes(q) ||
         String(st.email || '').toLowerCase().includes(q) ||
@@ -4935,6 +5263,7 @@
           return `<td class="tabular-nums ${cls}" style="text-align:center;"${titleAttr}><div>${ND.esc(gText)}</div>${exclSub}</td>`;
         }).join('');
         const promTitle = `Prom. Global (${divisor}): ${Number(st.global_avg || 0).toFixed(1)}% (${formatPts(st.global_sum || 0)} / ${maxPts} pts) · Prom. Cursados: ${Number(st.avg_grade || 0).toFixed(1)}%`;
+        const desertNote = st.is_deserted ? `<div class="seg-maestro-sub" style="color:#BE185D;font-weight:700;">${st.desertion_stagnant_weeks} sem sin avance</div>` : '';
 
         return `
           <tr>
@@ -4945,6 +5274,7 @@
             <td>
               <span class="st-cell ${stMeta.cls}">${ND.esc(st.status_operativo)}</span>
               <span class="st-cell ${alCls}" style="margin-left:4px;">${ND.esc(st.alert)}</span>
+              ${desertNote}
             </td>
             <td class="tabular-nums" style="text-align:center;font-weight:700;">${st.concluidos_count}/${divisor}</td>
             <td class="tabular-nums ${getTrafficClass(st.global_avg)}" style="text-align:center;" title="${ND.esc(promTitle)}">
@@ -4962,7 +5292,16 @@
     const def = KPI_DRILLDOWN_DEFS[kpiKey] || KPI_DRILLDOWN_DEFS.all;
     const mf = def.maestroFilter || { status: 'all', alert: 'all', alertValues: null };
     clearAllFilters('maestro');
-    state.maestro.status = mf.status || 'all';
+    if (kpiKey === 'Inconcluso') {
+      state.maestro.status =
+        kpiModalState.subFilter === 'with_progress'
+          ? 'Inconcluso_avance'
+          : kpiModalState.subFilter === 'no_progress'
+          ? 'Inconcluso_sin_avance'
+          : 'Inconcluso_all';
+    } else {
+      state.maestro.status = mf.status || 'all';
+    }
     state.maestro.alert = mf.alert || 'all';
     if (Array.isArray(mf.alertValues) && mf.alertValues.length > 0) {
       state.maestro.colFilters = {
@@ -5008,9 +5347,23 @@
     const cutoffDate = weekObj.cutoff_date || '';
     const allRows = getKpiDetailStudents(weekObj, kpiKey, { includeC7 });
 
-    if (!opts.preserveSearch) kpiModalState.q = '';
+    if (!opts.preserveSearch) {
+      kpiModalState.q = '';
+      kpiModalState.subFilter = 'all';
+    }
     kpiModalState.key = kpiKey;
-    const visibleRows = filterKpiModalStudents(allRows, kpiModalState.q);
+    const visibleRows = filterKpiModalStudents(allRows, kpiModalState.q, kpiKey, kpiModalState.subFilter);
+
+    const withProgressCount = kpiKey === 'Inconcluso' ? allRows.filter((st) => st.concluidos_count >= 1).length : 0;
+    const noProgressCount = kpiKey === 'Inconcluso' ? allRows.length - withProgressCount : 0;
+    const inconclusoFilterBarHtml =
+      kpiKey === 'Inconcluso'
+        ? `<div class="seg-kpi-subfilter" role="group" aria-label="Filtrar inconclusos por avance">
+            <button type="button" class="seg-kpi-subbtn${kpiModalState.subFilter === 'all' ? ' is-active' : ''}" data-kpi-subfilter="all">Todos los inconclusos (${allRows.length})</button>
+            <button type="button" class="seg-kpi-subbtn${kpiModalState.subFilter === 'with_progress' ? ' is-active' : ''}" data-kpi-subfilter="with_progress">Solo con avance (1–${divisor - 1} cursos) (${withProgressCount})</button>
+            <button type="button" class="seg-kpi-subbtn${kpiModalState.subFilter === 'no_progress' ? ' is-active' : ''}" data-kpi-subfilter="no_progress">Sin avance (0 cursos) (${noProgressCount})</button>
+          </div>`
+        : '';
 
     const courseHeadersHtml = COURSE_KEYS.map((ck) => {
       const isExcludedC7 = !includeC7 && ck === 'C7';
@@ -5027,11 +5380,13 @@
       <div class="seg-export-modal seg-kpi-modal">
         <div class="seg-kpi-modal-head">
           <div>
-            <h3>📋 Alumnos en "${ND.esc(def.title)}" · <span class="tabular-nums">${allRows.length}</span> ${countWord} · Corte Sem ${wkNum}</h3>
+            <h3>📋 ${ND.esc(def.title)} · <span class="tabular-nums">${allRows.length}</span> ${countWord} · Corte Sem ${wkNum}</h3>
             <p style="margin:4px 0 0;">Fecha de corte: <strong>${ND.esc(cutoffDate)}</strong> · Modo activo: <strong>${ND.esc(modeLabel)}</strong></p>
           </div>
           <button type="button" id="seg-kpi-close-x" class="seg-btn" style="height:32px;padding:0 11px;" aria-label="Cerrar modal">✕</button>
         </div>
+
+        ${inconclusoFilterBarHtml}
 
         <div class="seg-kpi-modal-tools">
           <div class="seg-filter-group">
@@ -5073,13 +5428,23 @@
     const showingEl = $('seg-kpi-modal-showing');
 
     const updateFilteredTable = () => {
-      const nextVisible = filterKpiModalStudents(allRows, kpiModalState.q);
+      const nextVisible = filterKpiModalStudents(allRows, kpiModalState.q, kpiKey, kpiModalState.subFilter);
       if (tbodyEl) tbodyEl.innerHTML = renderKpiDetailTableBody(nextVisible, includeC7);
       if (showingEl) {
         showingEl.innerHTML = `Mostrando <strong>${nextVisible.length}</strong> de <strong>${allRows.length}</strong> alumnos`;
       }
       return nextVisible;
     };
+
+    kpiOverlayEl.querySelectorAll('[data-kpi-subfilter]').forEach((subBtn) => {
+      subBtn.addEventListener('click', () => {
+        kpiModalState.subFilter = subBtn.getAttribute('data-kpi-subfilter') || 'all';
+        kpiOverlayEl.querySelectorAll('[data-kpi-subfilter]').forEach((b) => {
+          b.classList.toggle('is-active', b === subBtn);
+        });
+        updateFilteredTable();
+      });
+    });
 
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
@@ -5100,13 +5465,14 @@
     const exportBtn = $('seg-kpi-btn-export');
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
-        const currentRows = filterKpiModalStudents(allRows, kpiModalState.q);
+        const currentRows = filterKpiModalStudents(allRows, kpiModalState.q, kpiKey, kpiModalState.subFilter);
         const headers = [
           '#',
           'Nombre Completo',
           'Correo Electronico',
           'ID Academy',
           'Estatus Operativo',
+          'Desercion',
           'Alerta',
           `Concluidos (/${divisor} ${modeTag})`,
           `Prom. Global (${divisor}) % (${modeTag})`,
@@ -5125,6 +5491,7 @@
           st.email,
           st.academy_id || '',
           st.status_operativo,
+          st.desertion_label || 'No',
           st.alert,
           `${st.concluidos_count}/${divisor}`,
           Number(st.global_avg || 0).toFixed(1),
@@ -5135,8 +5502,9 @@
             return g !== null ? Number(g).toFixed(1) : c?.code || '';
           }),
         ]);
+        const subTag = kpiKey === 'Inconcluso' && kpiModalState.subFilter !== 'all' ? `_${kpiModalState.subFilter}` : '';
         const filterSuffix = kpiModalState.q.trim() ? '_filtrado' : '';
-        downloadCsv(`KPI_${def.fileTag}_Sem${wkNum}_${modeTag}${filterSuffix}.csv`, headers, csvRows);
+        downloadCsv(`KPI_${def.fileTag}_Sem${wkNum}_${modeTag}${subTag}${filterSuffix}.csv`, headers, csvRows);
       });
     }
   }
@@ -5158,12 +5526,14 @@
 
     const sumActivosCheck = audit.originClassGrade + audit.originCCOnly + audit.originPartialOnly;
     const sumTotalCheck =
+      audit.concluidosAlumnos +
       audit.activosTotal +
+      audit.desertaron +
       audit.inactivos +
       audit.inscritosPendientes +
       audit.ausentes +
-      audit.inconclusos +
       audit.conBaja;
+    const otrosTotal = audit.desertaron + audit.inscritosPendientes + audit.ausentes + audit.conBaja;
 
     const legacyCompareHtml = audit.needsRecalc
       ? `<div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:#FFFBEB;border:1px solid #FDE68A;font-size:0.79rem;color:#92400E;">
@@ -5171,7 +5541,7 @@
           <code>Activos ${Number(audit.savedSummary.activos || 0)}</code> +
           <code>En riesgo ${Number(audit.savedCounts['En riesgo / Rezagado'] || 0)}</code> +
           <code>Inactivos ${Number(audit.savedSummary.inactivos || 0)}</code>.
-          Al incluir calificaciones parciales &gt; 0% y unificar Activos resulta <strong>Activos ${audit.activosTotal}</strong> e <strong>Inactivos ${audit.inactivos}</strong>.
+          Al unificar reglas resulta <strong>Concluidos ${audit.concluidosAlumnos}</strong> + <strong>Activos ${audit.activosTotal}</strong> + <strong>Desertaron ${audit.desertaron}</strong> + <strong>Inactivos ${audit.inactivos}</strong>.
         </div>`
       : '';
 
@@ -5179,8 +5549,8 @@
       <div class="seg-export-modal seg-audit-modal">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
           <div>
-            <h3>🔍 Auditoría: Activos vs Inactivos · Semana ${weekObj.week || state.activeWeek}</h3>
-            <p style="margin-bottom:0;">Desglose exacto al corte <strong>${ND.esc(audit.cutoffDate)}</strong> calculado sobre los registros completos de C1–CS7.</p>
+            <h3>🔍 Auditoría: Estatus Operativos · Semana ${weekObj.week || state.activeWeek}</h3>
+            <p style="margin-bottom:0;">Desglose exacto al corte <strong>${ND.esc(audit.cutoffDate)}</strong> calculado sobre los registros completos (${audit.divisor}/${audit.divisor} para concluidos).</p>
           </div>
           <button type="button" id="seg-audit-close-x" class="seg-btn" style="height:30px;padding:0 10px;">×</button>
         </div>
@@ -5192,14 +5562,14 @@
             <div class="sub">Suma verificada: ${sumTotalCheck}</div>
           </div>
           <div class="seg-audit-box" style="border-color:#BBF7D0;background:#F0FDF4;">
-            <div class="lbl" style="color:#166534;">Activos Totales</div>
-            <div class="val tabular-nums" style="color:#15803D;">${audit.activosTotal}</div>
-            <div class="sub">En tiempo: <strong>${audit.activosEnTiempo}</strong> · En riesgo: <strong>${audit.activosEnRiesgo}</strong></div>
+            <div class="lbl" style="color:#166534;">Concluidos + Activos</div>
+            <div class="val tabular-nums" style="color:#15803D;">${audit.concluidosAlumnos + audit.activosTotal}</div>
+            <div class="sub">Concluidos: <strong>${audit.concluidosAlumnos}</strong> · Activos: <strong>${audit.activosTotal}</strong></div>
           </div>
-          <div class="seg-audit-box" style="border-color:#CBD5E1;background:#F8FAFC;">
-            <div class="lbl">Inactivos Reales</div>
-            <div class="val tabular-nums" style="color:#475569;">${audit.inactivos}</div>
-            <div class="sub">IC en cursos pasados, 0 CC y 0.0% en todo</div>
+          <div class="seg-audit-box" style="border-color:#FBCFE8;background:#FDF2F8;">
+            <div class="lbl" style="color:#9D174D;">Desertaron / Inactivos</div>
+            <div class="val tabular-nums" style="color:#BE185D;">${audit.desertaron} / ${audit.inactivos}</div>
+            <div class="sub">Umbral deserción: ≥ ${state.rulesConfig.desertionWeeksThreshold} sem</div>
           </div>
         </div>
 
@@ -5212,6 +5582,11 @@
             </tr>
           </thead>
           <tbody>
+            <tr style="background:#F0FDFA;">
+              <td><strong>Concluidos</strong> (${audit.divisor}/${audit.divisor} cursos completados)</td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;color:#0F766E;">${audit.concluidosAlumnos}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.concluidosAlumnos / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
             <tr style="background:#F0FDF4;">
               <td><strong>Activos — 1. Con Class Grade % &gt; 0</strong> <span style="color:#475569;">(excluyente)</span></td>
               <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.originClassGrade}</td>
@@ -5223,24 +5598,29 @@
               <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.originCCOnly / audit.total) * 100).toFixed(1) : '0.0'}%</td>
             </tr>
             <tr style="background:#F0FDF4;">
-              <td><strong>Activos — 3. Con calificación parcial &gt; 0% (módulos / examen) sin Class Grade &gt; 0</strong></td>
+              <td><strong>Activos — 3. Con calificación parcial &gt; 0% (módulos / examen)</strong></td>
               <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.originPartialOnly}</td>
               <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.originPartialOnly / audit.total) * 100).toFixed(1) : '0.0'}%</td>
             </tr>
             <tr style="background:#DCFCE7;">
-              <td><strong>Suma total Activos</strong> <span style="color:#166534;">(1 + 2 + 3 = ${sumActivosCheck})</span></td>
+              <td><strong>Subtotal Activos (&lt;${audit.divisor})</strong> <span style="color:#166534;">(1 + 2 + 3 = ${sumActivosCheck})</span></td>
               <td class="tabular-nums" style="text-align:right;font-weight:800;color:#15803D;">${audit.activosTotal}</td>
               <td class="tabular-nums" style="text-align:right;font-weight:800;color:#15803D;">${audit.total ? ((audit.activosTotal / audit.total) * 100).toFixed(1) : '0.0'}%</td>
             </tr>
+            <tr style="background:#FDF2F8;">
+              <td><strong>Desertaron</strong> (≥${state.rulesConfig.desertionWeeksThreshold} sem consecutivas sin avance)</td>
+              <td class="tabular-nums" style="text-align:right;font-weight:700;color:#BE185D;">${audit.desertaron}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.desertaron / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+            </tr>
             <tr>
-              <td>Inactivos reales (verificados/IC en cursos concluidos, 0 CC, 0.0% en todo)</td>
+              <td>Inactivos reales (verificados/IC, 0 CC, 0.0% en todo)</td>
               <td class="tabular-nums" style="text-align:right;font-weight:700;">${audit.inactivos}</td>
               <td class="tabular-nums" style="text-align:right;">${audit.total ? ((audit.inactivos / audit.total) * 100).toFixed(1) : '0.0'}%</td>
             </tr>
             <tr>
-              <td>Inscritos pendientes / Ausentes / Inconclusos / Baja</td>
-              <td class="tabular-nums" style="text-align:right;">${audit.inscritosPendientes + audit.ausentes + audit.inconclusos + audit.conBaja}</td>
-              <td class="tabular-nums" style="text-align:right;">${audit.total ? (((audit.inscritosPendientes + audit.ausentes + audit.inconclusos + audit.conBaja) / audit.total) * 100).toFixed(1) : '0.0'}%</td>
+              <td>Inscritos pendientes (${audit.inscritosPendientes}) / Ausentes (${audit.ausentes}) / Con Baja (${audit.conBaja})</td>
+              <td class="tabular-nums" style="text-align:right;">${otrosTotal - audit.desertaron}</td>
+              <td class="tabular-nums" style="text-align:right;">${audit.total ? (((otrosTotal - audit.desertaron) / audit.total) * 100).toFixed(1) : '0.0'}%</td>
             </tr>
           </tbody>
         </table>
@@ -5627,6 +6007,127 @@
     manageWeeksOverlayEl.hidden = false;
   }
 
+  function openCalibrateRulesModal() {
+    const curUser = ND.getUser();
+    if (!curUser || String(curUser.alias || '').toLowerCase() !== 'tutor34') {
+      showMsg($('seg-global-msg'), 'Acción exclusiva del Super Administrador Tutor34.', 'error');
+      return;
+    }
+    ensurePopoverGlobalListeners();
+    if (!calibrateRulesOverlayEl) {
+      calibrateRulesOverlayEl = document.createElement('div');
+      calibrateRulesOverlayEl.id = 'seg-calibrate-rules-overlay';
+      calibrateRulesOverlayEl.className = 'seg-export-overlay';
+      calibrateRulesOverlayEl.setAttribute('role', 'dialog');
+      calibrateRulesOverlayEl.setAttribute('aria-modal', 'true');
+      calibrateRulesOverlayEl.hidden = true;
+      document.body.appendChild(calibrateRulesOverlayEl);
+      calibrateRulesOverlayEl.addEventListener('click', (e) => {
+        if (e.target === calibrateRulesOverlayEl) closeCalibrateRulesModal();
+      });
+    }
+
+    const weekObj = getActiveWeekObj();
+    const includeC7 = isIncludeC7();
+    const draft = normalizeRulesConfig(state.rulesConfig);
+
+    calibrateRulesOverlayEl.innerHTML = `
+      <div class="seg-export-modal" style="max-width:560px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div>
+            <h3>⚙️ Calibrar Reglas de Deserción e Integridad</h3>
+            <p style="margin-bottom:0;">Exclusivo Super Administrador (<strong>Tutor34</strong>). Ajusta el umbral para clasificar a los alumnos en <strong>Total de estudiantes que desertaron</strong> sin modificar el historial inmutable en disco.</p>
+          </div>
+          <button type="button" id="seg-cal-close-x" class="seg-btn" style="height:30px;padding:0 10px;">✕</button>
+        </div>
+
+        <div style="display:grid;gap:12px;margin-top:14px;">
+          <label style="display:grid;gap:5px;font-size:0.83rem;font-weight:700;color:#0F172A;">
+            <span>Semanas consecutivas sin nuevo avance / actividad (después de haber iniciado):</span>
+            <select id="seg-cal-threshold" class="seg-select">
+              <option value="2" ${draft.desertionWeeksThreshold === 2 ? 'selected' : ''}>2 semanas sin avance (estricto)</option>
+              <option value="3" ${draft.desertionWeeksThreshold === 3 ? 'selected' : ''}>3 semanas sin avance (predeterminado)</option>
+              <option value="4" ${draft.desertionWeeksThreshold === 4 ? 'selected' : ''}>4 semanas sin avance</option>
+              <option value="5" ${draft.desertionWeeksThreshold === 5 ? 'selected' : ''}>5 semanas sin avance</option>
+              <option value="6" ${draft.desertionWeeksThreshold === 6 ? 'selected' : ''}>6 semanas sin avance (tolerante)</option>
+            </select>
+          </label>
+
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.82rem;color:#334155;cursor:pointer;padding:10px 12px;border:1px solid #E2E8F0;border-radius:8px;background:#F8FAFC;">
+            <input type="checkbox" id="seg-cal-prolonged-inact" style="margin-top:2px;" ${draft.includeProlongedInactive ? 'checked' : ''} />
+            <span><strong>Incluir Inactivos prolongados:</strong> contar también como desertores a alumnos verificados que llevan ≥ N semanas inscritos sin completar ningún curso ni calificación (&gt;0%).</span>
+          </label>
+
+          <div id="seg-cal-preview" style="padding:10px 12px;border-radius:8px;background:#FDF2F8;border:1px solid #FBCFE8;font-size:0.8rem;color:#831843;"></div>
+        </div>
+
+        <div class="seg-export-actions" style="margin-top:16px;">
+          <button type="button" id="seg-cal-save" class="seg-btn seg-btn-primary">Guardar reglas y recalcular vista</button>
+          <button type="button" id="seg-cal-reset" class="seg-btn">Restaurar predeterminado</button>
+          <button type="button" id="seg-cal-cancel" class="seg-btn">Cancelar</button>
+        </div>
+      </div>
+    `;
+
+    const thrEl = $('seg-cal-threshold');
+    const inactEl = $('seg-cal-prolonged-inact');
+    const previewEl = $('seg-cal-preview');
+
+    const updatePreview = () => {
+      const cfg = normalizeRulesConfig({
+        desertionWeeksThreshold: Number(thrEl.value || 3),
+        includeProlongedInactive: Boolean(inactEl.checked),
+      });
+      if (!weekObj) {
+        previewEl.textContent = 'Sin corte seleccionado aún.';
+        return;
+      }
+      const saved = getSavedWeekNumbers();
+      const maxWk = saved.length ? saved[saved.length - 1] : Number(weekObj.week || 0);
+      const tracker = buildDesertionTracker(maxWk, includeC7, cfg);
+      const previewAudit = computeWeekAuditData(weekObj, { includeC7, desertionTracker: tracker, rulesConfig: cfg });
+      previewEl.innerHTML = `
+        <strong>Vista previa en Corte Sem ${weekObj.week}:</strong>
+        Desertaron: <strong class="tabular-nums">${previewAudit.desertaron}</strong> ·
+        Activos: <strong class="tabular-nums">${previewAudit.activosTotal}</strong> ·
+        Inactivos: <strong class="tabular-nums">${previewAudit.inactivos}</strong> ·
+        Concluidos: <strong class="tabular-nums">${previewAudit.concluidosAlumnos}</strong> ·
+        Con Baja: <strong class="tabular-nums">${previewAudit.conBaja}</strong>
+        <span style="display:block;color:#64748B;margin-top:2px;">Los alumnos marcados explícitamente con baja (<code>DB</code>) siempre permanecen en <em>Total de estudiantes con baja</em>.</span>
+      `;
+    };
+
+    updatePreview();
+    thrEl.addEventListener('change', updatePreview);
+    inactEl.addEventListener('change', updatePreview);
+
+    $('seg-cal-close-x').addEventListener('click', closeCalibrateRulesModal);
+    $('seg-cal-cancel').addEventListener('click', closeCalibrateRulesModal);
+    $('seg-cal-reset').addEventListener('click', () => {
+      thrEl.value = String(DEFAULT_RULES_CONFIG.desertionWeeksThreshold);
+      inactEl.checked = DEFAULT_RULES_CONFIG.includeProlongedInactive;
+      updatePreview();
+    });
+    $('seg-cal-save').addEventListener('click', () => {
+      state.rulesConfig = saveRulesConfig({
+        desertionWeeksThreshold: Number(thrEl.value || 3),
+        includeProlongedInactive: Boolean(inactEl.checked),
+      });
+      closeCalibrateRulesModal();
+      renderActiveView();
+      if (kpiOverlayEl && !kpiOverlayEl.hidden && kpiModalState.key) {
+        openKpiDetailModal(kpiModalState.key, { preserveSearch: true });
+      }
+      showMsg(
+        $('seg-global-msg'),
+        `✅ Reglas calibradas: Deserción a partir de ≥ ${state.rulesConfig.desertionWeeksThreshold} semanas sin avance${state.rulesConfig.includeProlongedInactive ? ' (incluyendo inactivos prolongados)' : ''}.`,
+        'ok'
+      );
+    });
+
+    calibrateRulesOverlayEl.hidden = false;
+  }
+
   function getExportCountsForTab() {
     const weekObj = getActiveWeekObj();
     if (state.activeTab === 'maestro' && weekObj) {
@@ -5712,50 +6213,76 @@
     const fileMode = includeC7 ? 'ConC7' : 'SinC7';
 
     if (state.activeTab === 'ejecutivo') {
+      const savedWeeks = getSavedWeekNumbers();
+      const maxWk = savedWeeks.length ? savedWeeks[savedWeeks.length - 1] : Number(weekObj?.week || 0);
+      const tracker = buildDesertionTracker(maxWk, includeC7, state.rulesConfig);
       const headers = [
         'Semana',
         'Fecha Corte',
-        'Total Asignados',
-        'Activos',
+        'Total de estudiantes asignados',
+        'Total de estudiantes activos',
         `En Tiempo (>=70% ${modeTag})`,
         `En Riesgo (<70% ${modeTag})`,
-        'Inactivos',
+        'Total de estudiantes inactivos',
+        `Total de estudiantes concluidos (/${divisor} ${modeTag})`,
+        'Total de estudiantes inconclusos',
+        'Total de estudiantes que desertaron',
+        'Total de estudiantes ausentes',
+        'Total de estudiantes con baja',
         'Inscritos Pendientes',
-        'Ausentes',
-        'Inconclusos',
-        'Con Baja',
       ];
-      const rows = getSavedWeekNumbers().map((wNum) => {
+      const rows = savedWeeks.map((wNum) => {
         const w = state.history.weeks[String(wNum)];
-        const s = w.summary || {};
-        const useSaved = includeC7 && s.activos_en_tiempo !== undefined;
-        const wAudit = useSaved ? null : computeWeekAuditData(w, { includeC7 });
+        const wAudit = computeWeekAuditData(w, { includeC7, desertionTracker: tracker });
         return [
           `Sem ${wNum}`,
           w.cutoff_date || '',
-          useSaved ? s.total_assigned || 0 : wAudit.total,
-          useSaved ? s.activos || 0 : wAudit.activosTotal,
-          useSaved ? s.activos_en_tiempo || 0 : wAudit.activosEnTiempo,
-          useSaved ? s.activos_en_riesgo || s.en_riesgo || 0 : wAudit.activosEnRiesgo,
-          useSaved ? s.inactivos || 0 : wAudit.inactivos,
-          useSaved ? s.inscritos_pendientes || 0 : wAudit.inscritosPendientes,
-          useSaved ? s.ausentes || 0 : wAudit.ausentes,
-          useSaved ? s.inconclusos || 0 : wAudit.inconclusos,
-          useSaved ? s.con_baja || 0 : wAudit.conBaja,
+          wAudit.total,
+          wAudit.activosTotal,
+          wAudit.activosEnTiempo,
+          wAudit.activosEnRiesgo,
+          wAudit.inactivos,
+          wAudit.concluidosAlumnos,
+          wAudit.inconclusosAlumnos,
+          wAudit.desertaron,
+          wAudit.ausentes,
+          wAudit.conBaja,
+          wAudit.inscritosPendientes,
         ];
       });
+      if (weekObj) {
+        const curAudit = computeWeekAuditData(weekObj, { includeC7, desertionTracker: tracker });
+        const pct = (n) => (curAudit.total ? `${((n / curAudit.total) * 100).toFixed(1)}%` : '0.0%');
+        rows.push([]);
+        rows.push([`RESUMEN DE LOS 8 INDICADORES OBLIGATORIOS — Corte Sem ${state.activeWeek} (${modeTag})`, 'Cantidad', '% del Padron']);
+        rows.push(['Total de estudiantes asignados', curAudit.total, '100.0%']);
+        rows.push(['Total de estudiantes activos', curAudit.activosTotal, pct(curAudit.activosTotal)]);
+        rows.push(['Total de estudiantes inactivos', curAudit.inactivos, pct(curAudit.inactivos)]);
+        rows.push([`Total de estudiantes concluidos (${divisor}/${divisor})`, curAudit.concluidosAlumnos, pct(curAudit.concluidosAlumnos)]);
+        rows.push(['Total de estudiantes inconclusos', curAudit.inconclusosAlumnos, pct(curAudit.inconclusosAlumnos)]);
+        rows.push(['Total de estudiantes que desertaron', curAudit.desertaron, pct(curAudit.desertaron)]);
+        rows.push(['Total de estudiantes ausentes', curAudit.ausentes, pct(curAudit.ausentes)]);
+        rows.push(['Total de estudiantes con baja', curAudit.conBaja, pct(curAudit.conBaja)]);
+        rows.push(['Inscritos pendientes', curAudit.inscritosPendientes, pct(curAudit.inscritosPendientes)]);
+      }
       downloadCsv(`Seguimiento_Resumen_Ejecutivo_${wkTag}_${fileMode}.csv`, headers, rows);
       return;
     }
 
     if (state.activeTab === 'maestro' && weekObj) {
-      const rowsData = ignoreAll ? getMasterSortedStudents(weekObj) : getFilteredMaestroRows(weekObj);
+      const savedWeeks = getSavedWeekNumbers();
+      const maxWk = savedWeeks.length ? savedWeeks[savedWeeks.length - 1] : Number(weekObj.week || 0);
+      const tracker = buildDesertionTracker(maxWk, includeC7, state.rulesConfig);
+      const rowsData = ignoreAll
+        ? getMasterSortedStudents(weekObj, { includeC7, desertionTracker: tracker })
+        : getFilteredMaestroRows(weekObj, { includeC7, desertionTracker: tracker });
       const headers = [
         'Nombre Completo',
         'Correo Electronico',
         'ID Academy',
         'Verificado',
         'Estatus Operativo',
+        'Desercion',
         `Alerta Automatica (${modeTag})`,
         `Cursos Evaluados (${modeTag})`,
         `Cursos Concluidos (/${divisor} ${modeTag})`,
@@ -5784,6 +6311,7 @@
         st.academy_id,
         st.verified,
         st.status_operativo,
+        st.desertion_label || 'No',
         st.alert,
         st.evaluated_count,
         st.concluidos_count,
@@ -5795,9 +6323,30 @@
           const g = getEffectiveCourseGrade(c);
           return g !== null ? Number(g).toFixed(1) : c?.code || '';
         }),
-        ...WEEKS_CALENDAR.map((w) => state.history.weeks?.[String(w.week)]?.students?.[st.email]?.status_operativo || ''),
+        ...WEEKS_CALENDAR.map((w) => {
+          const wkSt = state.history.weeks?.[String(w.week)]?.students?.[st.email];
+          if (!wkSt) return '';
+          const desInfo = tracker?.[String(w.week)]?.[st.email] || null;
+          if (desInfo?.isDeserted && wkSt.status_operativo !== 'Concluido' && wkSt.status_operativo !== 'Baja temporal o definitiva' && wkSt.status_operativo !== 'Ausente') {
+            return 'Desertaron';
+          }
+          return wkSt.status_operativo || '';
+        }),
         ...COURSE_KEYS.map((ck) => st.completion_weeks?.[ck] || ''),
       ]);
+      const curAudit = computeWeekAuditData(weekObj, { includeC7, desertionTracker: tracker });
+      const pct = (n) => (curAudit.total ? `${((n / curAudit.total) * 100).toFixed(1)}%` : '0.0%');
+      rows.push([]);
+      rows.push([`RESUMEN DE LOS 8 INDICADORES — Corte Sem ${state.activeWeek} (${modeTag})`, 'Cantidad', '% del Padron']);
+      rows.push(['Total de estudiantes asignados', curAudit.total, '100.0%']);
+      rows.push(['Total de estudiantes activos', curAudit.activosTotal, pct(curAudit.activosTotal)]);
+      rows.push(['Total de estudiantes inactivos', curAudit.inactivos, pct(curAudit.inactivos)]);
+      rows.push([`Total de estudiantes concluidos (${divisor}/${divisor})`, curAudit.concluidosAlumnos, pct(curAudit.concluidosAlumnos)]);
+      rows.push(['Total de estudiantes inconclusos', curAudit.inconclusosAlumnos, pct(curAudit.inconclusosAlumnos)]);
+      rows.push(['Total de estudiantes que desertaron', curAudit.desertaron, pct(curAudit.desertaron)]);
+      rows.push(['Total de estudiantes ausentes', curAudit.ausentes, pct(curAudit.ausentes)]);
+      rows.push(['Total de estudiantes con baja', curAudit.conBaja, pct(curAudit.conBaja)]);
+      rows.push(['Inscritos pendientes', curAudit.inscritosPendientes, pct(curAudit.inscritosPendientes)]);
       downloadCsv(`Concentrado_Maestro_${wkTag}_${fileMode}${suffix}.csv`, headers, rows);
       return;
     }
@@ -5976,6 +6525,7 @@
     $('btn-seg-lock').addEventListener('click', async () => {
       closeKpiDetailModal();
       closeManageWeeksModal();
+      closeCalibrateRulesModal();
       closeRecalcModal();
       closeAuditModal();
       closeExportModal();
@@ -6022,6 +6572,10 @@
     const recalcBtn = $('btn-recalc-weeks');
     if (recalcBtn) {
       recalcBtn.addEventListener('click', openRecalcConfirmModal);
+    }
+    const calibrateBtn = $('btn-calibrate-rules');
+    if (calibrateBtn) {
+      calibrateBtn.addEventListener('click', openCalibrateRulesModal);
     }
     const manageWeeksBtn = $('btn-manage-weeks');
     if (manageWeeksBtn) {
