@@ -963,4 +963,118 @@
 
     render();
   };
+
+  // =========================================================================
+  // 8. CONSTRUCTOR PASO A PASO DE ZPF CISCO IOS (`c5_zpf_builder`)
+  //    Para: m6_armar (Zonas, class-map, policy-map, zone-pair e interfaces)
+  // =========================================================================
+  registry.c5_zpf_builder = function runC5ZpfBuilder(ctx) {
+    const {
+      spec, stageBody, esc, shuffle, prevOrder, nextOrder, persistOrder,
+      updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx,
+    } = ctx;
+
+    const steps = spec.steps || [];
+    let sIdx = 0;
+    let correctCount = 0;
+    const zpfLines = {
+      zones: '! Paso 1 pendiente: crear zonas de seguridad (zone security)',
+      cmap: '! Paso 2 pendiente: class-map type inspect match-any',
+      pmap: '! Paso 3 pendiente: policy-map type inspect + acción',
+      zpair: '! Paso 4 pendiente: zone-pair security source -> destination',
+      ifaces: '! Paso 5 pendiente: asignar zone-member security a interfaces',
+    };
+
+    updateHud(0, steps.length, 'Paso ZPF');
+    emitStep(`ZPF 1/${steps.length}`);
+
+    function formatZpfPreview() {
+      return [zpfLines.zones, zpfLines.cmap, zpfLines.pmap, zpfLines.zpair, zpfLines.ifaces].join('\n');
+    }
+
+    function render() {
+      const st = steps[sIdx];
+      const prefix = `${spec.id}_zpf_${sIdx}`;
+      const q = shuffleTaggedMcq(st.options, st.answer, prefix, prevOrder, nextOrder, shuffle);
+      persistOrder();
+      let answered = false;
+      const letters = ['A', 'B', 'C', 'D'];
+
+      stageBody.innerHTML = `
+        <div class="c2-kicker">Paso ${sIdx + 1} de ${steps.length} · ${esc(st.title)}</div>
+        <div class="c5-snort-bar">
+          <div class="c5-snort-label">Configuración Cisco IOS Zone-Based Policy Firewall (en vivo)</div>
+          <pre id="c5-zpf-preview-code" style="margin:0;white-space:pre-wrap;font-family:inherit;">${esc(formatZpfPreview())}</pre>
+        </div>
+        ${st.evidence ? `<div class="case-evidence mono">${esc(st.evidence)}</div>` : ''}
+        <div class="scenario-prompt">${esc(st.prompt)}</div>
+        <div class="options-grid">
+          ${q.options.map((opt, oIdx) => `
+            <button type="button" class="option-btn" data-oid="${esc(opt.oid)}">
+              <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+              <span class="mono" style="font-size:0.84rem;white-space:pre-wrap;">${esc(opt.text)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div id="c5-zpf-fb"></div>
+        <div class="c2-next-row" id="c5-zpf-next-wrap" style="display:none;">
+          <button type="button" id="c5-zpf-next" class="btn btn-gold">
+            ${sIdx + 1 < steps.length ? 'Aplicar bloque IOS y seguir →' : 'Validar arquitectura ZPF'}
+          </button>
+        </div>
+      `;
+
+      stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          ensureStarted();
+          answered = true;
+          const chosenId = btn.getAttribute('data-oid');
+          const chosen = q.options.find((o) => o.oid === chosenId);
+          const isOk = Boolean(chosen && q.correctOid && chosen.oid === q.correctOid && chosen.isCorrect);
+
+          stageBody.querySelectorAll('.option-btn').forEach((b) => {
+            const bid = b.getAttribute('data-oid');
+            b.disabled = true;
+            if (bid === q.correctOid) b.classList.add('correct');
+            else if (bid === chosenId && !isOk) b.classList.add('wrong');
+          });
+
+          if (st.slot && st.slotValue) {
+            zpfLines[st.slot] = st.slotValue;
+            const prevEl = document.getElementById('c5-zpf-preview-code');
+            if (prevEl) prevEl.textContent = formatZpfPreview();
+          }
+
+          if (isOk) {
+            correctCount++;
+            recordCorrect(`Bloque ${st.title} configurado correctamente en Cisco IOS ZPF.`);
+          } else {
+            recordWrong('Revisa la jerarquía oficial ZPF: Zonas → class-map → policy-map → zone-pair → zone-member.');
+          }
+
+          updateHud(sIdx + 1, steps.length, 'Paso ZPF');
+          document.getElementById('c5-zpf-fb').innerHTML = `
+            <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">
+              <strong>${isOk ? '✓ Bloque ZPF válido:' : '✗ Error de sintaxis/orden ZPF:'}</strong> ${esc(st.explanation)}
+            </div>
+          `;
+          document.getElementById('c5-zpf-next-wrap').style.display = 'flex';
+          document.getElementById('c5-zpf-next').addEventListener('click', () => {
+            sfx.click();
+            sIdx++;
+            if (sIdx < steps.length) {
+              emitStep(`ZPF ${sIdx + 1}/${steps.length}`);
+              render();
+            } else {
+              const score = Math.round((correctCount / Math.max(1, steps.length)) * 100);
+              finishActivity(score, `Configuraste el firewall ZPF en Cisco IOS con ${correctCount}/${steps.length} bloques exactos.`);
+            }
+          });
+        });
+      });
+    }
+
+    render();
+  };
 })(window);
