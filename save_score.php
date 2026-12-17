@@ -319,21 +319,99 @@ function tutor_key_file(string $dataDir): string {
     return $dataDir . '/tutor_key.hash';
 }
 
+function maraton_pin_file(string $dataDir): string {
+    return $dataDir . '/maraton_pin.json';
+}
+
+function read_maraton_pin(string $dataDir): ?array {
+    $file = maraton_pin_file($dataDir);
+    if (!file_exists($file)) {
+        return null;
+    }
+    $fp = @fopen($file, 'r');
+    if (!$fp) {
+        return null;
+    }
+    flock($fp, LOCK_SH);
+    $raw = stream_get_contents($fp);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    $parsed = $raw ? json_decode($raw, true) : null;
+    if (!is_array($parsed)) {
+        return null;
+    }
+    $pinHash = trim((string)($parsed['pin_hash'] ?? $parsed['hash'] ?? ''));
+    if ($pinHash === '') {
+        return null;
+    }
+    $parsed['pin_hash'] = $pinHash;
+    return $parsed;
+}
+
+function write_maraton_pin(string $dataDir, string $pinHash): array {
+    $file = maraton_pin_file($dataDir);
+    $nowStr = now_cdmx();
+    $payload = [
+        'pin_hash' => $pinHash,
+        'updated_at' => $nowStr,
+        'updated_by' => SUPER_ADMIN_ALIAS,
+    ];
+    $fp = @fopen($file, 'c+');
+    if (!$fp) {
+        respond(['ok' => false, 'error' => 'No se pudo abrir maraton_pin.json para escritura.'], 500);
+    }
+    if (!flock($fp, LOCK_EX)) {
+        fclose($fp);
+        respond(['ok' => false, 'error' => 'No se pudo bloquear maraton_pin.json.'], 500);
+    }
+    try {
+        ftruncate($fp, 0);
+        rewind($fp);
+        $ok = fwrite($fp, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . "\n") !== false;
+        fflush($fp);
+        if (!$ok) {
+            respond(['ok' => false, 'error' => 'No se pudo guardar el nuevo PIN en maraton_pin.json.'], 500);
+        }
+        @chmod($file, 0600);
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
+    return $payload;
+}
+
 function get_tutor_key_status(string $dataDir): array {
+    $pinData = read_maraton_pin($dataDir);
+    if ($pinData !== null) {
+        return [
+            'configured' => true,
+            'via_env' => false,
+            'via_pin_file' => true,
+            'updated_at' => (string)($pinData['updated_at'] ?? ''),
+        ];
+    }
     $envKey = get_env_tutor_key();
     if ($envKey !== '') {
-        return ['configured' => true, 'via_env' => true];
+        return ['configured' => true, 'via_env' => true, 'via_pin_file' => false, 'updated_at' => ''];
     }
     $hashFile = tutor_key_file($dataDir);
     if (file_exists($hashFile) && trim((string)file_get_contents($hashFile)) !== '') {
-        return ['configured' => true, 'via_env' => false];
+        return ['configured' => true, 'via_env' => false, 'via_pin_file' => false, 'updated_at' => ''];
     }
-    return ['configured' => false, 'via_env' => false];
+    return ['configured' => false, 'via_env' => false, 'via_pin_file' => false, 'updated_at' => ''];
 }
 
 function verify_tutor_key(string $dataDir, string $candidate): bool {
     $cand = trim($candidate);
     if ($cand === '') {
+        return false;
+    }
+    $pinData = read_maraton_pin($dataDir);
+    if ($pinData !== null) {
+        $pinHash = (string)($pinData['pin_hash'] ?? '');
+        if ($pinHash !== '' && str_starts_with($pinHash, '$')) {
+            return password_verify($cand, $pinHash);
+        }
         return false;
     }
     $envKey = get_env_tutor_key();
@@ -711,6 +789,8 @@ if ($method === 'GET') {
             'ok' => true,
             'configured' => $st['configured'],
             'via_env' => $st['via_env'],
+            'via_pin_file' => !empty($st['via_pin_file']),
+            'updated_at' => $st['updated_at'] ?? '',
             'server_time' => now_cdmx(),
         ]);
     }
@@ -1405,6 +1485,89 @@ if ($action === 'heartbeat') {
         'ok' => true,
         'active_now' => count($activeMap),
         'server_time' => $nowStr,
+    ]);
+}
+
+if ($action === 'reset_maraton_pin') {
+    $alias = trim((string)($input['alias'] ?? SUPER_ADMIN_ALIAS));
+    $email = trim((string)($input['email'] ?? SUPER_ADMIN_EMAIL));
+    $emailLower = mb_strtolower($email, 'UTF-8');
+    $emailHmac = compute_email_hmac($emailLower, $appSecret);
+    if (!assert_super_admin_reservation($alias, $emailHmac, $appSecret)) {
+        respond(['ok' => false, 'error' => 'Solo la cuenta Super Administrador autorizada (Tutor34) puede restablecer el PIN del Maratón.', 'code' => 'FORBIDDEN'], 403);
+    }
+
+    $adminPassword = (string)($input['admin_password'] ?? '');
+    if ($adminPassword === '') {
+        respond(['ok' => false, 'error' => 'Ingresa la contraseña de Super Administrador (Tutor34).'], 400);
+    }
+
+    $newPin = trim((string)($input['new_pin'] ?? ''));
+    $confirmPin = trim((string)($input['confirm_pin'] ?? ''));
+    if (mb_strlen($newPin, 'UTF-8') < 4 || mb_strlen($newPin, 'UTF-8') > 64) {
+        respond(['ok' => false, 'error' => 'El nuevo PIN del Maratón debe tener entre 4 y 64 caracteres.'], 400);
+    }
+    if (!hash_equals($newPin, $confirmPin)) {
+        respond(['ok' => false, 'error' => 'La confirmación del nuevo PIN no coincide.'], 400);
+    }
+
+    $auth = read_admin_auth($dataDir);
+    if ($auth === null) {
+        respond([
+            'ok' => false,
+            'error' => 'Aún no se ha configurado la contraseña de Super Administrador (Tutor34). Configúrala primero desde Inicio o Seguimiento.',
+            'code' => 'ADMIN_NOT_CONFIGURED',
+        ], 400);
+    }
+
+    $rlResult = with_admin_rate_limit($dataDir, static function (array &$rlState, int $now) use ($adminPassword, $auth): array {
+        $lockedUntil = (int)($rlState['locked_until'] ?? 0);
+        if ($lockedUntil > $now) {
+            $remSec = $lockedUntil - $now;
+            $remMin = (int)ceil($remSec / 60);
+            return [
+                'ok' => false,
+                'status' => 429,
+                'error' => "Demasiados intentos fallidos. Espera {$remMin} minuto(s) ({$remSec}s) antes de volver a intentarlo.",
+            ];
+        }
+        if (!password_verify($adminPassword, (string)$auth['password_hash'])) {
+            $rlState['attempts'] = (int)($rlState['attempts'] ?? 0) + 1;
+            if ($rlState['attempts'] >= ADMIN_MAX_ATTEMPTS) {
+                $rlState['locked_until'] = $now + ADMIN_LOCKOUT_SEC;
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'error' => 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.',
+                ];
+            }
+            $left = ADMIN_MAX_ATTEMPTS - $rlState['attempts'];
+            return [
+                'ok' => false,
+                'status' => 401,
+                'error' => "Contraseña de Super Administrador incorrecta. Te quedan {$left} intento(s).",
+            ];
+        }
+        $rlState['attempts'] = 0;
+        $rlState['locked_until'] = 0;
+        return ['ok' => true, 'status' => 200];
+    });
+
+    if (!$rlResult['ok']) {
+        respond(['ok' => false, 'error' => $rlResult['error']], (int)$rlResult['status']);
+    }
+
+    $pinHash = password_hash($newPin, PASSWORD_DEFAULT);
+    if (!$pinHash) {
+        respond(['ok' => false, 'error' => 'No se pudo generar el hash del nuevo PIN.'], 500);
+    }
+
+    $saved = write_maraton_pin($dataDir, $pinHash);
+    respond([
+        'ok' => true,
+        'message' => 'PIN actualizado correctamente',
+        'updated_at' => $saved['updated_at'],
+        'server_time' => $saved['updated_at'],
     ]);
 }
 

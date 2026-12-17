@@ -21,13 +21,38 @@ function roomFile($dir, $room) {
 
 function resolveMaratonDataDir() {
     $outside = dirname(__DIR__, 2) . '/nd_private_data';
-    if (is_dir($outside)) return $outside;
     $local = dirname(__DIR__) . '/_private_data';
+    if (is_dir($outside) && is_writable($outside)) return $outside;
+    if (is_dir($local) && is_writable($local)) return $local;
+    if (is_dir($outside)) return $outside;
     if (is_dir($local)) return $local;
     return null;
 }
 
+function readMaratonPinHash() {
+    $candidates = [
+        dirname(__DIR__, 2) . '/nd_private_data/maraton_pin.json',
+        dirname(__DIR__) . '/_private_data/maraton_pin.json',
+    ];
+    foreach ($candidates as $path) {
+        if (!file_exists($path)) continue;
+        $fp = @fopen($path, 'r');
+        if (!$fp) continue;
+        flock($fp, LOCK_SH);
+        $raw = stream_get_contents($fp);
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        $parsed = $raw ? json_decode($raw, true) : null;
+        if (is_array($parsed)) {
+            $hash = trim((string)($parsed['pin_hash'] ?? $parsed['hash'] ?? ''));
+            if ($hash !== '') return $hash;
+        }
+    }
+    return '';
+}
+
 function isTutorKeyConfigured() {
+    if (readMaratonPinHash() !== '') return true;
     $envKey = getenv('MARATON_TUTOR_KEY');
     if (is_string($envKey) && trim($envKey) !== '') return true;
     $dataDir = resolveMaratonDataDir();
@@ -41,6 +66,13 @@ function checkTutorAuth($data) {
     if (!isTutorKeyConfigured()) return true;
     $cand = trim(strval($data['tutorKey'] ?? ''));
     if ($cand === '') return false;
+    $pinHash = readMaratonPinHash();
+    if ($pinHash !== '') {
+        if (str_starts_with($pinHash, '$')) {
+            return password_verify($cand, $pinHash);
+        }
+        return false;
+    }
     $envKey = getenv('MARATON_TUTOR_KEY');
     if (is_string($envKey) && trim($envKey) !== '') {
         return hash_equals(trim($envKey), $cand);

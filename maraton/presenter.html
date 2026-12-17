@@ -92,6 +92,43 @@
   }
   .tutor-pin-hint{font-size:.77rem;color:var(--muted);margin-top:.35rem;line-height:1.35}
   .tutor-pin-err{font-size:.8rem;color:#ff8ea1;font-weight:700;margin-top:.35rem}
+  .tutor-pin-ok{font-size:.8rem;color:#6ee7b7;font-weight:700;margin-top:.35rem}
+  .btn-reset-link{
+    background:none;border:1px dashed rgba(245,184,46,.45);border-radius:8px;
+    color:var(--gold);padding:.34rem .62rem;font-size:.78rem;font-weight:700;
+    cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:.32rem;
+    transition:all .15s ease;
+  }
+  .btn-reset-link:hover{background:rgba(245,184,46,.14);border-color:var(--gold)}
+  .reset-pin-backdrop{
+    position:fixed;inset:0;z-index:120;background:rgba(2,10,8,.76);
+    backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:1rem;
+  }
+  .reset-pin-backdrop.open{display:flex}
+  .reset-pin-card{
+    width:100%;max-width:460px;background:var(--surface);color:var(--text);
+    border:1.5px solid rgba(245,184,46,.45);border-radius:18px;padding:1.35rem 1.45rem;
+    box-shadow:0 24px 60px rgba(0,0,0,.6);
+  }
+  .reset-pin-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;margin-bottom:.65rem}
+  .reset-pin-head h2{font-size:1.12rem;color:var(--gold);line-height:1.25}
+  .reset-pin-close{
+    background:rgba(255,255,255,.1);border:none;color:var(--text);
+    width:30px;height:30px;border-radius:8px;font-size:1rem;font-weight:800;cursor:pointer;flex-shrink:0;
+  }
+  .reset-pin-close:hover{background:rgba(255,255,255,.2)}
+  .reset-pin-sub{font-size:.82rem;color:var(--muted);line-height:1.4;margin-bottom:1rem}
+  .reset-pin-field{margin-bottom:.85rem}
+  .reset-pin-field label{display:block;font-size:.79rem;font-weight:700;color:var(--muted);margin-bottom:.32rem}
+  .reset-pin-field input{
+    width:100%;padding:.62rem .8rem;border-radius:10px;border:1px solid rgba(255,255,255,.22);
+    background:var(--field-bg);color:#fff;font-size:.94rem;font-family:inherit;
+  }
+  .reset-pin-field input[readonly]{opacity:.85;color:#ffd970;border-color:rgba(245,184,46,.35);cursor:default}
+  .reset-pin-msg{font-size:.82rem;font-weight:700;margin:.35rem 0 .85rem;padding:.55rem .75rem;border-radius:9px;display:none;line-height:1.35}
+  .reset-pin-msg.err{display:block;background:rgba(230,57,86,.2);border:1px solid rgba(230,57,86,.5);color:#ffb3c0}
+  .reset-pin-msg.ok{display:block;background:rgba(0,229,163,.16);border:1px solid rgba(0,229,163,.45);color:#8ff5d4}
+  .reset-pin-actions{display:flex;gap:.55rem;justify-content:flex-end;flex-wrap:wrap;margin-top:.35rem}
   .unlock-bar{
     display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;
     background:rgba(230,57,86,.18);border:1px solid rgba(230,57,86,.48);border-radius:12px;
@@ -338,6 +375,10 @@
       <input type="password" id="cfgTutorPin" maxlength="64" placeholder="Ingresa o define tu PIN de Tutor (mín. 4 caracteres)" autocomplete="off">
       <div class="tutor-pin-hint" id="tutorAuthHint">Verificando estado del control de Tutor en el servidor...</div>
       <div class="tutor-pin-err" id="tutorAuthErr" style="display:none"></div>
+      <div class="tutor-pin-ok" id="tutorAuthOk" style="display:none"></div>
+      <div style="margin-top:.55rem;">
+        <button type="button" class="btn-reset-link" id="btnForgotPin" onclick="openResetPinModal()">🔑 ¿Olvidaste el PIN? Restablecer con contraseña de Tutor34</button>
+      </div>
     </div>
     <button class="btn-primary" id="btnCreateRoom" onclick="createRoom()">🚀 Crear Sala en Vivo</button>
     <div style="margin-top:1rem;text-align:center;">
@@ -386,9 +427,10 @@
 
     <div id="tutorUnlockBanner" class="unlock-bar" style="display:none">
       <span>🔐 Sesión recargada: ingresa tu PIN de Tutor para desbloquear los controles en vivo.</span>
-      <div style="display:flex;gap:.45rem;align-items:center">
+      <div style="display:flex;gap:.45rem;align-items:center;flex-wrap:wrap">
         <input type="password" id="unlockPinInput" placeholder="PIN de Tutor" maxlength="64" autocomplete="off">
         <button class="btn btn-gold" onclick="unlockTutorSession()">Desbloquear</button>
+        <button type="button" class="btn-reset-link" onclick="openResetPinModal()">🔑 ¿Olvidaste el PIN?</button>
       </div>
     </div>
 
@@ -438,8 +480,41 @@
   </div>
 </div>
 
+<div id="resetPinModal" class="reset-pin-backdrop" role="dialog" aria-modal="true" aria-labelledby="rpModalTitle">
+  <div class="reset-pin-card">
+    <div class="reset-pin-head">
+      <h2 id="rpModalTitle">🔑 Restablecer PIN del Maratón</h2>
+      <button type="button" class="reset-pin-close" id="btnRpClose" aria-label="Cerrar" onclick="closeResetPinModal()">✕</button>
+    </div>
+    <p class="reset-pin-sub">Autorizado exclusivamente mediante la contraseña de Super Administrador (<strong>Tutor34</strong>). El envío viaja cifrado con RSA-2048.</p>
+    <form id="resetPinForm" onsubmit="submitResetPin(event)" novalidate>
+      <div class="reset-pin-field">
+        <label for="rpAdminAccount">Cuenta Super Admin</label>
+        <input type="text" id="rpAdminAccount" value="Tutor34 / tutor.cpfia34@infotec.mx" readonly>
+      </div>
+      <div class="reset-pin-field">
+        <label for="rpAdminPw">Contraseña de Super Administrador (Tutor34)</label>
+        <input type="password" id="rpAdminPw" maxlength="128" placeholder="Ingresa la contraseña de Tutor34" autocomplete="current-password" required>
+      </div>
+      <div class="reset-pin-field">
+        <label for="rpNewPin">Nuevo PIN del Maratón (mín. 4 caracteres)</label>
+        <input type="password" id="rpNewPin" minlength="4" maxlength="64" placeholder="Escribe el nuevo PIN" autocomplete="new-password" required>
+      </div>
+      <div class="reset-pin-field">
+        <label for="rpConfirmPin">Confirmar nuevo PIN</label>
+        <input type="password" id="rpConfirmPin" minlength="4" maxlength="64" placeholder="Repite el nuevo PIN" autocomplete="new-password" required>
+      </div>
+      <div id="rpMsg" class="reset-pin-msg" aria-live="polite"></div>
+      <div class="reset-pin-actions">
+        <button type="button" class="btn btn-light" onclick="closeResetPinModal()">Cancelar</button>
+        <button type="submit" class="btn btn-gold" id="btnRpSubmit">Guardar nuevo PIN</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script src="../js/jsencrypt.min.js"></script>
-<script src="../js/common.js?v=20261208"></script>
+<script src="../js/common.js?v=20261217a"></script>
 <script src="cards.js"></script>
 <script>
 const FALLBACK_CARDS = [
@@ -706,6 +781,112 @@ async function unlockTutorSession(){
     }
   } catch (err) {
     if (inp) { inp.value = ''; inp.placeholder = (err && err.message) ? err.message : 'PIN incorrecto'; }
+  }
+}
+
+function openResetPinModal(){
+  const modal = document.getElementById('resetPinModal');
+  if (!modal) return;
+  const msg = document.getElementById('rpMsg');
+  const pwEl = document.getElementById('rpAdminPw');
+  const newEl = document.getElementById('rpNewPin');
+  const cfmEl = document.getElementById('rpConfirmPin');
+  if (msg) { msg.className = 'reset-pin-msg'; msg.textContent = ''; }
+  if (pwEl) pwEl.value = '';
+  if (newEl) newEl.value = '';
+  if (cfmEl) cfmEl.value = '';
+  modal.classList.add('open');
+  setTimeout(() => { if (pwEl) pwEl.focus(); }, 30);
+}
+
+function closeResetPinModal(){
+  const modal = document.getElementById('resetPinModal');
+  if (modal) modal.classList.remove('open');
+}
+
+(function bindResetModalEvents(){
+  const modal = document.getElementById('resetPinModal');
+  if (modal) {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeResetPinModal();
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal && modal.classList.contains('open')) {
+      closeResetPinModal();
+    }
+  });
+})();
+
+async function submitResetPin(e){
+  if (e && e.preventDefault) e.preventDefault();
+  const msg = document.getElementById('rpMsg');
+  const btn = document.getElementById('btnRpSubmit');
+  const adminPassword = (document.getElementById('rpAdminPw')?.value || '');
+  const newPin = (document.getElementById('rpNewPin')?.value || '').trim();
+  const confirmPin = (document.getElementById('rpConfirmPin')?.value || '').trim();
+
+  const showModalMsg = (text, isOk) => {
+    if (!msg) return;
+    msg.textContent = text;
+    msg.className = 'reset-pin-msg ' + (isOk ? 'ok' : 'err');
+  };
+
+  if (!adminPassword) {
+    showModalMsg('Ingresa la contraseña de Super Administrador (Tutor34).', false);
+    return;
+  }
+  if (newPin.length < 4 || newPin.length > 64) {
+    showModalMsg('El nuevo PIN del Maratón debe tener entre 4 y 64 caracteres.', false);
+    return;
+  }
+  if (newPin !== confirmPin) {
+    showModalMsg('La confirmación del nuevo PIN no coincide.', false);
+    return;
+  }
+  if (!window.ND || typeof ND.maratonResetPin !== 'function') {
+    showModalMsg('Módulo de cifrado no disponible. Recarga la página.', false);
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Actualizando...';
+  }
+  if (msg) { msg.className = 'reset-pin-msg'; msg.textContent = ''; }
+
+  try {
+    const res = await ND.maratonResetPin({
+      alias: 'Tutor34',
+      email: 'tutor.cpfia34@infotec.mx',
+      adminPassword,
+      newPin,
+      confirmPin,
+    });
+    tutorConfigured = true;
+    const cfgInp = document.getElementById('cfgTutorPin');
+    const errEl = document.getElementById('tutorAuthErr');
+    const okEl = document.getElementById('tutorAuthOk');
+    const unlockInp = document.getElementById('unlockPinInput');
+    if (errEl) errEl.style.display = 'none';
+    if (cfgInp) cfgInp.value = newPin;
+    if (unlockInp) unlockInp.value = newPin;
+    if (okEl) {
+      okEl.textContent = `✓ ${(res && res.message) ? res.message : 'PIN actualizado correctamente'}. Ya puedes entrar directo con este PIN.`;
+      okEl.style.display = 'block';
+    }
+    refreshTutorStatus();
+    closeResetPinModal();
+    if (room && document.getElementById('game')?.style.display !== 'none') {
+      await unlockTutorSession();
+    }
+  } catch (err) {
+    showModalMsg((err && err.message) ? err.message : 'No se pudo actualizar el PIN del Maratón.', false);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Guardar nuevo PIN';
+    }
   }
 }
 

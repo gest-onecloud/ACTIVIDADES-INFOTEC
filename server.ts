@@ -53,6 +53,7 @@ const SCORES_FILE = path.join(DATA_DIR, 'scores.csv');
 const ACTIVE_FILE = path.join(DATA_DIR, 'active_now.json');
 const NONCE_FILE = path.join(DATA_DIR, 'used_nonces.json');
 const TUTOR_KEY_FILE = path.join(DATA_DIR, 'tutor_key.hash');
+const MARATON_PIN_FILE = path.join(DATA_DIR, 'maraton_pin.json');
 const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin_auth.json');
 const ADMIN_RATE_LIMIT_FILE = path.join(DATA_DIR, 'admin_rate_limit.json');
 const SEGUIMIENTO_HISTORY_FILE = path.join(DATA_DIR, 'seguimiento_history.json');
@@ -293,15 +294,32 @@ function getEnvTutorKey(): string {
   return String(process.env.MARATON_TUTOR_KEY || '').trim();
 }
 
-function getTutorKeyStatus(): { configured: boolean; via_env: boolean } {
+function readMaratonPinData(): { alg?: string; salt?: string; hash?: string; pin_hash?: string; updated_at?: string; updated_by?: string } | null {
+  if (!existsSync(MARATON_PIN_FILE)) return null;
+  try {
+    const raw = readFileSync(MARATON_PIN_FILE, 'utf8').trim();
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { alg?: string; salt?: string; hash?: string; pin_hash?: string; updated_at?: string; updated_by?: string };
+    if (parsed && typeof parsed === 'object' && ((parsed.alg === 'scrypt' && parsed.salt && parsed.hash) || parsed.pin_hash)) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function getTutorKeyStatus(): { configured: boolean; via_env: boolean; via_pin_file?: boolean; updated_at?: string } {
+  const pinData = readMaratonPinData();
+  if (pinData) {
+    return { configured: true, via_env: false, via_pin_file: true, updated_at: pinData.updated_at || '' };
+  }
   if (getEnvTutorKey() !== '') {
-    return { configured: true, via_env: true };
+    return { configured: true, via_env: true, via_pin_file: false, updated_at: '' };
   }
   if (existsSync(TUTOR_KEY_FILE)) {
     const raw = readFileSync(TUTOR_KEY_FILE, 'utf8').trim();
-    if (raw !== '') return { configured: true, via_env: false };
+    if (raw !== '') return { configured: true, via_env: false, via_pin_file: false, updated_at: '' };
   }
-  return { configured: false, via_env: false };
+  return { configured: false, via_env: false, via_pin_file: false, updated_at: '' };
 }
 
 function timingSafeStrEqual(a: string, b: string): boolean {
@@ -319,6 +337,14 @@ function hashTutorKeyScrypt(key: string): string {
 function verifyTutorKey(candidate: string): boolean {
   const cand = String(candidate || '').trim();
   if (!cand) return false;
+  const pinData = readMaratonPinData();
+  if (pinData) {
+    if (pinData.alg === 'scrypt' && pinData.salt && pinData.hash) {
+      const derived = crypto.scryptSync(cand, pinData.salt, 64).toString('hex');
+      return timingSafeHexEqual(derived, pinData.hash);
+    }
+    return false;
+  }
   const envKey = getEnvTutorKey();
   if (envKey !== '') {
     return timingSafeStrEqual(envKey, cand);
@@ -667,6 +693,8 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
         ok: true,
         configured: st.configured,
         via_env: st.via_env,
+        via_pin_file: Boolean(st.via_pin_file),
+        updated_at: st.updated_at || '',
         server_time: nowCdmx(),
       });
       return;
@@ -1320,6 +1348,98 @@ async function handleSaveScoreApi(req: express.Request, res: express.Response): 
     });
 
     res.json({ ok: true, active_now: activeCount, server_time: nowStr });
+    return;
+  }
+
+  if (action === 'reset_maraton_pin') {
+    const alias = String(input.alias ?? SUPER_ADMIN_ALIAS).trim();
+    const email = String(input.email ?? SUPER_ADMIN_EMAIL).trim().toLowerCase();
+    const emailHmac = computeEmailHmac(email);
+    const reservation = checkSuperAdminReservation(alias, emailHmac);
+    if (!reservation.isSuperAdminPair) {
+      res.status(403).json({
+        ok: false,
+        error: 'Solo la cuenta Super Administrador autorizada (Tutor34) puede restablecer el PIN del Maratón.',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    const adminPassword = String(input.admin_password ?? '');
+    if (!adminPassword) {
+      res.status(400).json({ ok: false, error: 'Ingresa la contraseña de Super Administrador (Tutor34).' });
+      return;
+    }
+
+    const newPin = String(input.new_pin ?? '').trim();
+    const confirmPin = String(input.confirm_pin ?? '').trim();
+    if (newPin.length < 4 || newPin.length > 64) {
+      res.status(400).json({ ok: false, error: 'El nuevo PIN del Maratón debe tener entre 4 y 64 caracteres.' });
+      return;
+    }
+    if (!timingSafeStrEqual(newPin, confirmPin)) {
+      res.status(400).json({ ok: false, error: 'La confirmación del nuevo PIN no coincide.' });
+      return;
+    }
+
+    if (readAdminAuth() === null) {
+      res.status(400).json({
+        ok: false,
+        error: 'Aún no se ha configurado la contraseña de Super Administrador (Tutor34). Configúrala primero desde Inicio o Seguimiento.',
+        code: 'ADMIN_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const rlResult = await withAdminRateLimit((rlState, nowSec) => {
+      if (rlState.locked_until > nowSec) {
+        const remSec = rlState.locked_until - nowSec;
+        const remMin = Math.ceil(remSec / 60);
+        return { ok: false, status: 429, error: `Demasiados intentos fallidos. Espera ${remMin} minuto(s) (${remSec}s) antes de volver a intentarlo.` };
+      }
+      if (!verifyAdminPassword(adminPassword)) {
+        rlState.attempts += 1;
+        if (rlState.attempts >= ADMIN_MAX_ATTEMPTS) {
+          rlState.locked_until = nowSec + ADMIN_LOCKOUT_SEC;
+          return { ok: false, status: 429, error: 'Has superado el límite de 5 intentos fallidos. Acceso bloqueado durante 5 minutos.' };
+        }
+        const left = ADMIN_MAX_ATTEMPTS - rlState.attempts;
+        return { ok: false, status: 401, error: `Contraseña de Super Administrador incorrecta. Te quedan ${left} intento(s).` };
+      }
+      rlState.attempts = 0;
+      rlState.locked_until = 0;
+      return { ok: true, status: 200, error: '' };
+    });
+
+    if (!rlResult.ok) {
+      res.status(rlResult.status).json({ ok: false, error: rlResult.error });
+      return;
+    }
+
+    const updatedAt = await withFileLock('maraton_pin', async () => {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(newPin, salt, 64).toString('hex');
+      const nowStr = nowCdmx();
+      const payload = {
+        alg: 'scrypt',
+        salt,
+        hash,
+        updated_at: nowStr,
+        updated_by: SUPER_ADMIN_ALIAS,
+      };
+      const tmp = `${MARATON_PIN_FILE}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+      await fs.rename(tmp, MARATON_PIN_FILE);
+      try { chmodSync(MARATON_PIN_FILE, 0o600); } catch {}
+      return nowStr;
+    });
+
+    res.json({
+      ok: true,
+      message: 'PIN actualizado correctamente',
+      updated_at: updatedAt,
+      server_time: updatedAt,
+    });
     return;
   }
 
@@ -3332,7 +3452,7 @@ async function startServer() {
       /^\/(_private_data|nd_private_data|seguimiento_data|maraton\/rooms)(\/|$)/i.test(p) ||
       /(^|\/)\.(?!well-known)/i.test(p) ||
       /\.(csv|pem|key|log|bak|env|sql|sqlite|db|hash)$/i.test(p) ||
-      /^\/(active_now|used_nonces|maraton_room|admin_auth|admin_rate_limit|seguimiento_history|metadata)\.json$/i.test(p) ||
+      /^\/(active_now|used_nonces|maraton_room|maraton_pin|admin_auth|admin_rate_limit|seguimiento_history|metadata)\.json$/i.test(p) ||
       /^\/maraton\/rooms\/.*\.json$/i.test(p)
     ) {
       res.status(403).type('text/plain').send('Forbidden');

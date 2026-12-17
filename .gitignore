@@ -14,6 +14,7 @@ admin_auth.json
 admin_rate_limit.json
 seguimiento_history.json
 used_nonces.json
+maraton_pin.json
 maraton/rooms/
 **/*.csv
 **/_private_data/**
@@ -21,6 +22,7 @@ maraton/rooms/
 **/seguimiento_data/**
 **/active_now.json
 **/maraton_room.json
+**/maraton_pin.json
 **/admin_auth.json
 **/admin_rate_limit.json
 **/seguimiento_history.json

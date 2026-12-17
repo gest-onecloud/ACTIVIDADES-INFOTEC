@@ -8,6 +8,7 @@
   const PREVIEW_USERS_KEY = 'nd_preview_users_v1';
   const PREVIEW_SCORES_KEY = 'nd_preview_scores_v1';
   const PREVIEW_MARATON_ROOM_KEY = 'nd_preview_maraton_room_v1';
+  const PREVIEW_MARATON_PIN_KEY = 'nd_preview_maraton_pin_v1';
   const SUPER_ADMIN_ALIAS = 'Tutor34';
   const SUPER_ADMIN_EMAIL = 'tutor.cpfia34@infotec.mx';
   const PREVIEW_ADMIN_AUTH_KEY = 'nd_preview_admin_auth_v1';
@@ -684,8 +685,71 @@
       return Promise.resolve({ ok: true, active_now: 1, server_time: nowStr });
     }
 
+    if (action === 'reset_maraton_pin') {
+      const alias = String(params.alias || SUPER_ADMIN_ALIAS).trim();
+      const emailLower = String(params.email || SUPER_ADMIN_EMAIL).trim().toLowerCase();
+      try {
+        if (!previewCheckAdminReservation(alias, emailLower)) {
+          return Promise.reject(new Error('Solo la cuenta Super Administrador autorizada (Tutor34) puede restablecer el PIN del Maratón.'));
+        }
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      const adminPw = String(params.admin_password || '');
+      if (!adminPw) {
+        return Promise.reject(new Error('Ingresa la contraseña de Super Administrador (Tutor34).'));
+      }
+      const newPin = String(params.new_pin || '').trim();
+      const confirmPin = String(params.confirm_pin || '').trim();
+      if (newPin.length < 4 || newPin.length > 64) {
+        return Promise.reject(new Error('El nuevo PIN del Maratón debe tener entre 4 y 64 caracteres.'));
+      }
+      if (newPin !== confirmPin) {
+        return Promise.reject(new Error('La confirmación del nuevo PIN no coincide.'));
+      }
+      const savedAdmin = localStorage.getItem(PREVIEW_ADMIN_AUTH_KEY) || '';
+      if (!savedAdmin) {
+        return Promise.reject(
+          new Error('Aún no se ha configurado la contraseña de Super Administrador (Tutor34) en vista previa. Configúrala primero desde Inicio o Seguimiento.')
+        );
+      }
+      try {
+        previewVerifyWithRateLimit(() => previewHashEmail('nd_adm_' + adminPw) === savedAdmin);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      const pinObj = {
+        hash: previewHashEmail('nd_mpin_' + newPin),
+        updated_at: nowStr,
+        updated_by: SUPER_ADMIN_ALIAS,
+      };
+      localStorage.setItem(PREVIEW_MARATON_PIN_KEY, JSON.stringify(pinObj));
+      return Promise.resolve({
+        ok: true,
+        preview: true,
+        message: 'PIN actualizado correctamente',
+        updated_at: nowStr,
+        server_time: nowStr,
+      });
+    }
+
     if (action === 'maraton_tutor_claim') {
-      return Promise.resolve({ ok: true, preview: true, configured: true, server_time: nowStr });
+      const candPin = String(params.tutor_key || '').trim();
+      if (candPin.length < 4 || candPin.length > 64) {
+        return Promise.reject(new Error('El PIN de Tutor debe tener entre 4 y 64 caracteres.'));
+      }
+      const savedPin = readPreviewJson(PREVIEW_MARATON_PIN_KEY, null);
+      if (savedPin && savedPin.hash) {
+        if (previewHashEmail('nd_mpin_' + candPin) === savedPin.hash) {
+          return Promise.resolve({ ok: true, preview: true, configured: true, verified: true, server_time: nowStr });
+        }
+        return Promise.reject(new Error('Ya existe una clave de Tutor configurada. Ingresa la clave vigente.'));
+      }
+      localStorage.setItem(
+        PREVIEW_MARATON_PIN_KEY,
+        JSON.stringify({ hash: previewHashEmail('nd_mpin_' + candPin), updated_at: nowStr, updated_by: 'tutor' })
+      );
+      return Promise.resolve({ ok: true, preview: true, configured: true, claimed: true, server_time: nowStr });
     }
 
     if (action === 'maraton_tutor') {
@@ -1138,8 +1202,18 @@
   }
 
   async function maratonTutorStatus() {
+    const previewStatus = () => {
+      const savedPin = readPreviewJson(PREVIEW_MARATON_PIN_KEY, null);
+      return {
+        ok: true,
+        preview: true,
+        configured: Boolean(savedPin && savedPin.hash),
+        via_env: false,
+        updated_at: (savedPin && savedPin.updated_at) || '',
+      };
+    };
     if (securityState.previewMode) {
-      return { ok: true, preview: true, configured: true, via_env: false };
+      return previewStatus();
     }
     try {
       const res = await fetch(`${API_URL}?action=maraton_tutor_status&_=${Date.now()}`, {
@@ -1149,12 +1223,12 @@
       const { parsed, isJson } = await parseJsonResponseSafe(res);
       if (!isJson || !parsed) {
         enablePreviewMode();
-        return { ok: true, preview: true, configured: true, via_env: false };
+        return previewStatus();
       }
       return parsed;
     } catch {
       enablePreviewMode();
-      return { ok: true, preview: true, configured: true, via_env: false };
+      return previewStatus();
     }
   }
 
@@ -1162,6 +1236,18 @@
     return apiPost({
       action: 'maraton_tutor_claim',
       tutor_key: String(tutorKey || ''),
+    });
+  }
+
+  async function maratonResetPin(opts) {
+    const o = opts || {};
+    return apiPost({
+      action: 'reset_maraton_pin',
+      alias: String(o.alias || SUPER_ADMIN_ALIAS),
+      email: String(o.email || SUPER_ADMIN_EMAIL),
+      admin_password: String(o.adminPassword ?? o.admin_password ?? ''),
+      new_pin: String(o.newPin ?? o.new_pin ?? ''),
+      confirm_pin: String(o.confirmPin ?? o.confirm_pin ?? ''),
     });
   }
 
@@ -1536,6 +1622,7 @@
     fetchBoard,
     maratonTutorStatus,
     maratonTutorClaim,
+    maratonResetPin,
     maratonTutorUpdate,
     maratonPoll,
     isPreviewMode: () => securityState.previewMode,

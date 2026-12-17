@@ -105,7 +105,7 @@
     maestro: { q: '', status: 'all', alert: 'all', verified: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     matriz: { q: '', code: 'all', weekSlice: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     gradebooks: { course: 'C1', traffic: 'all', q: '', colFilters: {}, sort: null, page: 1, pageSize: 50 },
-    recuperados: { q: '', week: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
+    recuperados: { q: '', week: 'all', prevStatus: 'all', colFilters: {}, sort: null, page: 1, pageSize: 50 },
     ranking: { scope: 'general', minFilter: 'all', q: '', projector: false, page: 1, pageSize: 'all' },
   };
 
@@ -2107,13 +2107,42 @@
     return list;
   }
 
-  function computeRecoveries() {
+  function getRecoveryPromTrafficClass(grade) {
+    if (grade === null || grade === undefined || !Number.isFinite(Number(grade))) return 'gr-red';
+    const g = Number(grade);
+    if (g >= 70) return 'gr-green';
+    if (g >= 60) return 'gr-amber';
+    return 'gr-red';
+  }
+
+  function computeRecoveries(options) {
+    const opts = options || {};
+    const includeC7 = opts.includeC7 === undefined ? isIncludeC7() : Boolean(opts.includeC7);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const saved = getSavedWeekNumbers();
     const events = [];
     const byWeek = [];
     if (saved.length < 2) {
       return { events, byWeek };
     }
+
+    const activeWk = Number(state.activeWeek || saved[saved.length - 1] || 0);
+    const normByWeekCache = {};
+    const getNormMap = (wkNum) => {
+      const k = String(wkNum);
+      if (!normByWeekCache[k]) {
+        const wkObj = state.history.weeks?.[k];
+        const map = {};
+        if (wkObj) {
+          for (const st of getMasterSortedStudents(wkObj, { snapshotOnly: true, includeC7 })) {
+            map[st.email] = st;
+          }
+        }
+        normByWeekCache[k] = map;
+      }
+      return normByWeekCache[k];
+    };
+
     for (let i = 1; i < saved.length; i++) {
       const prevWk = saved[i - 1];
       const currWk = saved[i];
@@ -2132,15 +2161,33 @@
           const currSt = currStudents[email];
           if (currSt && (currSt.status_operativo === 'Activo' || currSt.status_operativo === 'Concluido')) {
             weekRecCount++;
+            const refSt =
+              (activeWk && activeWk >= currWk ? getNormMap(activeWk)[email] : null) ||
+              getNormMap(currWk)[email] ||
+              getNormMap(activeWk)[email] ||
+              null;
+            const courses = refSt?.courses || currSt.courses || {};
+            const gs = refSt
+              ? { concluidosCount: Number(refSt.concluidos_count || 0), promGlobal: Number(refSt.global_avg || 0) }
+              : computeGlobalProgramStats({ courses }, includeC7);
+            const courseGrades = {};
+            for (const ck of COURSE_KEYS) {
+              courseGrades[ck] = getEffectiveCourseGrade(courses[ck]);
+            }
             events.push({
               email,
-              name: currSt.name || prevSt.name || state.history.roster?.[email]?.name || email,
+              name: refSt?.name || currSt.name || prevSt.name || state.history.roster?.[email]?.name || email,
               weekNum: currWk,
               weekLabel: `Sem ${currWk}`,
               cutoffDate: currObj.cutoff_date || '',
               prevWeekLabel: `Sem ${prevWk}`,
               prevStatus,
-              currStatus: 'Activo',
+              currStatus: refSt?.status_operativo || currSt.status_operativo || 'Activo',
+              concluidos_count: gs.concluidosCount,
+              divisor,
+              prom_global: gs.promGlobal,
+              courses,
+              courseGrades,
             });
           }
         }
@@ -2747,6 +2794,7 @@
         closeKpiDetailModal();
         closeManageWeeksModal();
         closeCalibrateRulesModal();
+        closeMaratonPinModal();
       }
     });
     global.addEventListener('resize', () => {
@@ -3250,6 +3298,7 @@
       }
     } else if (viewKey === 'recuperados') {
       if (vs.week !== 'all') chips.push({ id: 'quick:week', label: `Semana: Sem ${vs.week}`, isSort: false });
+      if (vs.prevStatus && vs.prevStatus !== 'all') chips.push({ id: 'quick:prevStatus', label: `Estatus Anterior: ${vs.prevStatus}`, isSort: false });
     }
     return chips;
   }
@@ -3311,6 +3360,7 @@
       vs.traffic = 'all';
     } else if (viewKey === 'recuperados') {
       vs.week = 'all';
+      vs.prevStatus = 'all';
     }
   }
 
@@ -4174,7 +4224,9 @@
   // =========================================================================
   // VISTA 5: Alumnos Recuperados
   // =========================================================================
-  function buildRecuperadosColumnMap() {
+  function buildRecuperadosColumnMap(includeC7Override) {
+    const includeC7 = includeC7Override === undefined ? isIncludeC7() : Boolean(includeC7Override);
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
     const cols = [
       { key: 'name', label: 'Nombre Completo', kind: 'text', thClass: 'seg-sticky-col-1', getDisplay: (ev) => ev.name || '—' },
       { key: 'email', label: 'Correo Electrónico', kind: 'text', thClass: 'seg-sticky-col-2', getDisplay: (ev) => ev.email || '—' },
@@ -4188,7 +4240,47 @@
       { key: 'cutoffDate', label: 'Fecha de Recuperación', kind: 'text', getDisplay: (ev) => ev.cutoffDate || '—' },
       { key: 'prevStatus', label: 'Estatus Anterior', kind: 'text', getDisplay: (ev) => ev.prevStatus || '—' },
       { key: 'currStatus', label: 'Estatus Actual', kind: 'text', getDisplay: (ev) => ev.currStatus || '—' },
+      {
+        key: 'concluidos_count',
+        label: 'Concluidos',
+        subHtml: `<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">/${divisor}</span>`,
+        title: `Cursos concluidos sobre ${divisor} (${includeC7 ? 'Con Examen C1–C7' : 'Sin Examen C1–C6'})`,
+        kind: 'numeric',
+        getDisplay: (ev) => `${Number(ev.concluidos_count ?? 0)}/${divisor}`,
+        getNum: (ev) => Number(ev.concluidos_count ?? 0),
+      },
+      {
+        key: 'prom_global',
+        label: 'Prom. Gral %',
+        subHtml: `<span class="seg-th-sub${!includeC7 ? ' is-no-c7' : ''}">${includeC7 ? 'Con C7' : 'Sin C7'}</span>`,
+        title: includeC7 ? 'Promedio Global calculado Con Examen Final (C1–C7)' : 'Promedio Global calculado Sin Examen Final (C1–C6)',
+        kind: 'numeric',
+        getDisplay: (ev) => `${Number(ev.prom_global || 0).toFixed(1)}%`,
+        getNum: (ev) => (Number.isFinite(Number(ev.prom_global)) ? Number(ev.prom_global) : 0),
+      },
     ];
+
+    for (const ck of COURSE_KEYS) {
+      const isExcludedC7 = !includeC7 && ck === 'C7';
+      const label = ck === 'C7' ? 'C7' : COURSE_INFO[ck].short;
+      cols.push({
+        key: `course_${ck}`,
+        label,
+        subHtml: isExcludedC7 ? '<span class="seg-c7-excl-tag">Excl. prom.</span>' : '',
+        thClass: isExcludedC7 ? 'seg-col-c7-excluded' : '',
+        title: isExcludedC7 ? `${COURSE_INFO[ck].name} · Excluido del promedio actual (Sin Examen C1–C6)` : COURSE_INFO[ck].name,
+        kind: 'numeric',
+        getDisplay: (ev) => {
+          const g = ev.courseGrades?.[ck];
+          return g !== null && g !== undefined ? `${Number(g).toFixed(1)}%` : '-';
+        },
+        getNum: (ev) => {
+          const g = ev.courseGrades?.[ck];
+          return g !== null && g !== undefined && Number.isFinite(Number(g)) ? Number(g) : null;
+        },
+      });
+    }
+
     const colMap = {};
     for (const c of cols) colMap[c.key] = c;
     return { cols, colMap };
@@ -4197,15 +4289,17 @@
   function getBaseRecoveries(events) {
     const q = state.recuperados.q.trim().toLowerCase();
     const wk = state.recuperados.week;
+    const prevSt = state.recuperados.prevStatus || 'all';
     return events.filter((ev) => {
       if (q && !ev.name.toLowerCase().includes(q) && !ev.email.toLowerCase().includes(q)) return false;
       if (wk !== 'all' && String(ev.weekNum) !== wk) return false;
+      if (prevSt !== 'all' && ev.prevStatus !== prevSt) return false;
       return true;
     });
   }
 
   function getFilteredRecoveries(events, options) {
-    const { colMap } = buildRecuperadosColumnMap();
+    const { colMap } = buildRecuperadosColumnMap(options?.includeC7);
     const base = getBaseRecoveries(events);
     return applyColumnFiltersAndSort(base, 'recuperados', colMap, options);
   }
@@ -4217,8 +4311,11 @@
       return;
     }
 
-    const { events, byWeek } = computeRecoveries();
-    const { cols, colMap } = buildRecuperadosColumnMap();
+    const includeC7 = isIncludeC7();
+    const divisor = includeC7 ? COURSE_KEYS.length : COURSE_KEYS_NO_C7.length;
+    const modeLabel = includeC7 ? 'Con Examen (C1–C7)' : 'Sin Examen (C1–C6)';
+    const { events, byWeek } = computeRecoveries({ includeC7 });
+    const { cols, colMap } = buildRecuperadosColumnMap(includeC7);
     const base = getBaseRecoveries(events);
     const filtered = applyColumnFiltersAndSort(base, 'recuperados', colMap);
     const pageSize = state.recuperados.pageSize;
@@ -4244,14 +4341,32 @@
     const detailRows = slice
       .map((ev) => {
         const prevMeta = getStatusMeta(ev.prevStatus);
+        const currMeta = getStatusMeta(ev.currStatus);
+        const promCls = getRecoveryPromTrafficClass(ev.prom_global);
+        const courseCells = COURSE_KEYS.map((ck) => {
+          const g = ev.courseGrades?.[ck];
+          const hasNum = g !== null && g !== undefined && Number.isFinite(Number(g));
+          const isExcludedC7 = !includeC7 && ck === 'C7';
+          const gText = hasNum ? `${Number(g).toFixed(1)}%` : '-';
+          const cls = isExcludedC7 ? 'seg-col-c7-excluded' : hasNum ? getRecoveryPromTrafficClass(g) : '';
+          const titleAttr = isExcludedC7
+            ? ` title="C7 · Excluido del promedio actual (${ND.esc(modeLabel)})"`
+            : ` title="${ND.esc(COURSE_INFO[ck].name)}: ${ND.esc(gText)}"`;
+          const exclSub = isExcludedC7 ? '<span class="seg-c7-excl-inline">Excl. prom.</span>' : '';
+          return `<td class="tabular-nums ${cls}" style="text-align:center;${!hasNum ? 'color:#94A3B8;' : ''}"${titleAttr}><div>${ND.esc(gText)}</div>${exclSub}</td>`;
+        }).join('');
+
         return `
           <tr>
-            <td class="seg-sticky-col-1"><strong>${ND.esc(ev.name)}</strong></td>
-            <td class="seg-sticky-col-2">${ND.esc(ev.email)}</td>
+            <td class="seg-sticky-col-1" title="${ND.esc(ev.name)}"><strong>${ND.esc(ev.name)}</strong></td>
+            <td class="seg-sticky-col-2" title="${ND.esc(ev.email)}">${ND.esc(ev.email)}</td>
             <td><strong>${ND.esc(ev.weekLabel)}</strong> <span style="color:#64748B;">(desde ${ND.esc(ev.prevWeekLabel)})</span></td>
             <td class="tabular-nums">${ND.esc(ev.cutoffDate)}</td>
             <td><span class="st-cell ${prevMeta.cls}">${ND.esc(ev.prevStatus)}</span></td>
-            <td><span class="st-cell st-activo">${ND.esc(ev.currStatus)}</span></td>
+            <td><span class="st-cell ${currMeta.cls}">${ND.esc(ev.currStatus)}</span></td>
+            <td class="tabular-nums" style="text-align:center;font-weight:700;">${ev.concluidos_count}/${divisor}</td>
+            <td class="tabular-nums ${promCls}" style="text-align:center;">${Number(ev.prom_global || 0).toFixed(1)}%</td>
+            ${courseCells}
           </tr>
         `;
       })
@@ -4261,15 +4376,30 @@
       .concat(byWeek.map((w) => `<option value="${w.weekNum}" ${state.recuperados.week === String(w.weekNum) ? 'selected' : ''}>${w.weekLabel} (${w.recoveredCount})</option>`))
       .join('');
 
+    const prevStatusMap = new Map();
+    for (const ev of events) {
+      prevStatusMap.set(ev.prevStatus, (prevStatusMap.get(ev.prevStatus) || 0) + 1);
+    }
+    const prevStatusOptions = [`<option value="all">Estatus anterior: Todos</option>`]
+      .concat(
+        Array.from(prevStatusMap.entries())
+          .sort((a, b) => a[0].localeCompare(b[0], 'es', { sensitivity: 'base' }))
+          .map(
+            ([stName, cnt]) =>
+              `<option value="${ND.esc(stName)}" ${state.recuperados.prevStatus === stName ? 'selected' : ''}>${ND.esc(stName)} (${cnt})</option>`
+          )
+      )
+      .join('');
+
     const thHtml = cols.map((col) => renderFilterTh(col, 'recuperados', '', col.thClass || '')).join('');
-    const activeBarHtml = renderActiveFiltersBarHtml('recuperados', filtered.length, events.length, colMap, 'registros');
+    const activeBarHtml = renderActiveFiltersBarHtml('recuperados', filtered.length, events.length, colMap, 'recuperados');
 
     container.innerHTML = `
       <div class="seg-kpis" style="grid-template-columns:repeat(3,minmax(160px,1fr));">
         <div class="seg-kpi kpi-green">
           <div class="seg-kpi-lbl">Total Recuperaciones Detectadas</div>
           <div class="seg-kpi-val tabular-nums">${events.length}</div>
-          <div class="seg-kpi-sub">Transiciones de no-Activo a Activo</div>
+          <div class="seg-kpi-sub">Transiciones de no-Activo a Activo / Concluido</div>
         </div>
         <div class="seg-kpi">
           <div class="seg-kpi-lbl">Semanas Evaluadas</div>
@@ -4279,7 +4409,7 @@
         <div class="seg-kpi kpi-blue">
           <div class="seg-kpi-lbl">Alumnos Únicos Recuperados</div>
           <div class="seg-kpi-val tabular-nums">${new Set(events.map((e) => e.email)).size}</div>
-          <div class="seg-kpi-sub">Reincorporados exitosamente</div>
+          <div class="seg-kpi-sub">Reincorporados exitosamente · ${ND.esc(modeLabel)}</div>
         </div>
       </div>
 
@@ -4309,18 +4439,29 @@
         <div class="seg-panel-head">
           <h2 class="seg-panel-title">Detalle de Alumnos Recuperados</h2>
           <div class="seg-filter-group">
-            <input type="search" id="rc-q" class="seg-input seg-input-search" placeholder="Buscar alumno o correo..." value="${ND.esc(state.recuperados.q)}" />
-            <select id="rc-week" class="seg-select">${wkOptions}</select>
+            <input type="search" id="rc-q" class="seg-input seg-input-search" placeholder="Nombre o correo..." value="${ND.esc(state.recuperados.q)}" />
+            <select id="rc-week" class="seg-select" aria-label="Filtrar por semana de recuperación">${wkOptions}</select>
+            <select id="rc-prev-status" class="seg-select" aria-label="Filtrar por estatus anterior">${prevStatusOptions}</select>
+            <button type="button" id="btn-rc-export-filtered" class="seg-btn seg-btn-primary" title="Descargar en CSV exactamente los ${filtered.length} registros filtrados">
+              📥 Exportar CSV filtrado (<span class="tabular-nums">${filtered.length}</span>)
+            </button>
           </div>
         </div>
         ${activeBarHtml}
+        <div class="seg-legend-bar">
+          <span><strong>Semáforo Prom. Gral %:</strong></span>
+          <span class="st-cell gr-green">&ge; 70%</span>
+          <span class="st-cell gr-amber">60 – 69.9%</span>
+          <span class="st-cell gr-red">&lt; 60%</span>
+          <span style="color:#64748B;">· Modo activo: <strong>${ND.esc(modeLabel)}</strong></span>
+        </div>
         <div class="seg-table-scroll">
           <table class="seg-table">
             <thead>
               <tr>${thHtml}</tr>
             </thead>
             <tbody>
-              ${detailRows || '<tr><td colspan="6" style="text-align:center;padding:24px;color:#64748B;">Sin eventos de recuperación registrados para este filtro.</td></tr>'}
+              ${detailRows || `<tr><td colspan="${cols.length}" style="text-align:center;padding:24px;color:#64748B;">Sin eventos de recuperación registrados para este filtro.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -4344,6 +4485,17 @@
       state.recuperados.page = 1;
       rerender();
     });
+    $('rc-prev-status').addEventListener('change', (e) => {
+      state.recuperados.prevStatus = e.target.value;
+      state.recuperados.page = 1;
+      rerender();
+    });
+    const exportFilteredBtn = $('btn-rc-export-filtered');
+    if (exportFilteredBtn) {
+      exportFilteredBtn.addEventListener('click', () => {
+        exportCurrentTabCsv({ ignoreAll: false });
+      });
+    }
     bindTableFiltersAndChips(container, 'recuperados', colMap, base, rerender);
     bindPagination(container, 'recuperados', rerender);
   }
@@ -5080,7 +5232,7 @@
   // =========================================================================
   function safeCsvCell(val) {
     let s = String(val ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (s !== '-' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return `"${s.replace(/"/g, '""')}"`;
   }
 
@@ -5104,6 +5256,7 @@
   let kpiOverlayEl = null;
   let manageWeeksOverlayEl = null;
   let calibrateRulesOverlayEl = null;
+  let maratonPinOverlayEl = null;
   const kpiModalState = { key: null, q: '', subFilter: 'all' };
   const manageWeeksState = { confirm: null, msg: '', msgType: 'ok', busy: false };
 
@@ -5191,6 +5344,10 @@
 
   function closeCalibrateRulesModal() {
     if (calibrateRulesOverlayEl) calibrateRulesOverlayEl.hidden = true;
+  }
+
+  function closeMaratonPinModal() {
+    if (maratonPinOverlayEl) maratonPinOverlayEl.hidden = true;
   }
 
   function getKpiDetailStudents(weekObj, kpiKey, options) {
@@ -6128,6 +6285,116 @@
     calibrateRulesOverlayEl.hidden = false;
   }
 
+  function openMaratonPinModal() {
+    const curUser = ND.getUser();
+    if (!curUser || String(curUser.alias || '').toLowerCase() !== 'tutor34') {
+      showMsg($('seg-global-msg'), 'Acción exclusiva del Super Administrador Tutor34.', 'error');
+      return;
+    }
+    ensurePopoverGlobalListeners();
+    if (!maratonPinOverlayEl) {
+      maratonPinOverlayEl = document.createElement('div');
+      maratonPinOverlayEl.id = 'seg-maraton-pin-overlay';
+      maratonPinOverlayEl.className = 'seg-export-overlay';
+      maratonPinOverlayEl.setAttribute('role', 'dialog');
+      maratonPinOverlayEl.setAttribute('aria-modal', 'true');
+      maratonPinOverlayEl.hidden = true;
+      document.body.appendChild(maratonPinOverlayEl);
+      maratonPinOverlayEl.addEventListener('click', (e) => {
+        if (e.target === maratonPinOverlayEl) closeMaratonPinModal();
+      });
+    }
+
+    maratonPinOverlayEl.innerHTML = `
+      <div class="seg-export-modal" style="max-width:480px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div>
+            <h3>🔑 Cambiar PIN del Maratón</h3>
+            <p style="margin-bottom:0;">Actualiza de forma segura el PIN de Tutor del Maratón (validado contra la contraseña de <strong>Tutor34</strong>).</p>
+          </div>
+          <button type="button" id="seg-mpin-close-x" class="seg-btn" style="height:30px;padding:0 10px;">✕</button>
+        </div>
+
+        <form id="seg-mpin-form" style="display:grid;gap:11px;margin-top:14px;" novalidate>
+          <label style="display:grid;gap:4px;font-size:0.82rem;font-weight:700;color:#0F172A;">
+            <span>Cuenta Super Admin</span>
+            <input type="text" class="seg-input" value="Tutor34 / tutor.cpfia34@infotec.mx" readonly style="background:#F1F5F9;color:#475569;" />
+          </label>
+          <label style="display:grid;gap:4px;font-size:0.82rem;font-weight:700;color:#0F172A;">
+            <span>Contraseña de Super Administrador (Tutor34)</span>
+            <input type="password" id="seg-mpin-admin-pw" class="seg-input" maxlength="128" placeholder="Ingresa tu contraseña de Tutor34" autocomplete="current-password" required />
+          </label>
+          <label style="display:grid;gap:4px;font-size:0.82rem;font-weight:700;color:#0F172A;">
+            <span>Nuevo PIN del Maratón (mín. 4 caracteres)</span>
+            <input type="password" id="seg-mpin-new" class="seg-input" minlength="4" maxlength="64" placeholder="Escribe el nuevo PIN" autocomplete="new-password" required />
+          </label>
+          <label style="display:grid;gap:4px;font-size:0.82rem;font-weight:700;color:#0F172A;">
+            <span>Confirmar nuevo PIN</span>
+            <input type="password" id="seg-mpin-confirm" class="seg-input" minlength="4" maxlength="64" placeholder="Repite el nuevo PIN" autocomplete="new-password" required />
+          </label>
+          <div id="seg-mpin-msg" aria-live="polite"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button type="button" id="seg-mpin-cancel" class="seg-btn">Cancelar</button>
+            <button type="submit" id="seg-mpin-save" class="seg-btn seg-btn-primary">Guardar nuevo PIN</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    $('seg-mpin-close-x').addEventListener('click', closeMaratonPinModal);
+    $('seg-mpin-cancel').addEventListener('click', closeMaratonPinModal);
+    $('seg-mpin-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const adminPassword = $('seg-mpin-admin-pw')?.value || '';
+      const newPin = ($('seg-mpin-new')?.value || '').trim();
+      const confirmPin = ($('seg-mpin-confirm')?.value || '').trim();
+      const msgEl = $('seg-mpin-msg');
+      const saveBtn = $('seg-mpin-save');
+
+      if (!adminPassword) {
+        showMsg(msgEl, 'Ingresa la contraseña de Super Administrador (Tutor34).', 'error');
+        return;
+      }
+      if (newPin.length < 4 || newPin.length > 64) {
+        showMsg(msgEl, 'El nuevo PIN del Maratón debe tener entre 4 y 64 caracteres.', 'error');
+        return;
+      }
+      if (newPin !== confirmPin) {
+        showMsg(msgEl, 'La confirmación del nuevo PIN no coincide.', 'error');
+        return;
+      }
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Actualizando...';
+      try {
+        const res = await ND.maratonResetPin({
+          alias: 'Tutor34',
+          email: 'tutor.cpfia34@infotec.mx',
+          adminPassword,
+          newPin,
+          confirmPin,
+        });
+        closeMaratonPinModal();
+        showMsg(
+          $('seg-global-msg'),
+          `✅ ${(res && res.message) ? res.message : 'PIN actualizado correctamente'}. Ya puedes usarlo en el Panel del Maratón.`,
+          'ok'
+        );
+      } catch (err) {
+        showMsg(msgEl, (err && err.message) ? err.message : 'No se pudo actualizar el PIN del Maratón.', 'error');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Guardar nuevo PIN';
+      }
+    });
+
+    maratonPinOverlayEl.hidden = false;
+    setTimeout(() => {
+      const pwEl = $('seg-mpin-admin-pw');
+      if (pwEl) pwEl.focus();
+    }, 30);
+  }
+
   function getExportCountsForTab() {
     const weekObj = getActiveWeekObj();
     if (state.activeTab === 'maestro' && weekObj) {
@@ -6407,11 +6674,42 @@
     }
 
     if (state.activeTab === 'recuperados') {
-      const { events } = computeRecoveries();
-      const rowsData = ignoreAll ? events : getFilteredRecoveries(events);
-      const headers = ['Nombre Completo', 'Correo Electronico', 'Semana de Recuperacion', 'Fecha de Recuperacion', 'Estatus Anterior', 'Estatus Actual'];
-      const rows = rowsData.map((ev) => [ev.name, ev.email, ev.weekLabel, ev.cutoffDate, ev.prevStatus, ev.currStatus]);
-      downloadCsv(`Alumnos_Recuperados_${wkTag}${suffix}.csv`, headers, rows);
+      const { events } = computeRecoveries({ includeC7 });
+      const rowsData = ignoreAll ? events : getFilteredRecoveries(events, { includeC7 });
+      const hasFilters = !ignoreAll && hasAnyActiveFilter('recuperados');
+      const headers = [
+        'Nombre Completo',
+        'Correo Electronico',
+        'Semana de Recuperacion',
+        'Fecha de Recuperacion',
+        'Estatus Anterior',
+        'Estatus Actual',
+        `Concluidos (/${divisor})`,
+        `Prom. Gral % (${modeTag})`,
+        'C1',
+        'C2',
+        'C3',
+        'C4',
+        'C5',
+        'C6',
+        includeC7 ? 'C7' : 'C7 (Excl. prom.)',
+      ];
+      const rows = rowsData.map((ev) => [
+        ev.name,
+        ev.email,
+        `${ev.weekLabel} (desde ${ev.prevWeekLabel})`,
+        ev.cutoffDate,
+        ev.prevStatus,
+        ev.currStatus,
+        `${ev.concluidos_count}/${divisor}`,
+        Number(ev.prom_global || 0).toFixed(1),
+        ...COURSE_KEYS.map((ck) => {
+          const g = ev.courseGrades?.[ck];
+          return g !== null && g !== undefined && Number.isFinite(Number(g)) ? Number(g).toFixed(1) : '-';
+        }),
+      ]);
+      const recSuffix = hasFilters ? '_filtrado' : '';
+      downloadCsv(`alumnos_recuperados_${wkTag}${recSuffix}.csv`, headers, rows);
       return;
     }
 
@@ -6580,6 +6878,10 @@
     const manageWeeksBtn = $('btn-manage-weeks');
     if (manageWeeksBtn) {
       manageWeeksBtn.addEventListener('click', openManageWeeksModal);
+    }
+    const maratonPinBtn = $('btn-maraton-pin');
+    if (maratonPinBtn) {
+      maratonPinBtn.addEventListener('click', openMaratonPinModal);
     }
     $('btn-close-upload').addEventListener('click', () => {
       $('seg-uploader').hidden = true;

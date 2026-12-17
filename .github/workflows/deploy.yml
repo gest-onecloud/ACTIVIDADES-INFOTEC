@@ -38,6 +38,7 @@ jobs:
             --exclude '\.key$' \
             --exclude '(^|/)active_now\.json$' \
             --exclude '(^|/)maraton_room\.json$' \
+            --exclude '(^|/)maraton_pin\.json$' \
             --exclude '(^|/)admin_auth\.json$' \
             --exclude '(^|/)seguimiento_history\.json$' \
             ./ "$REMOTE_DIR"
