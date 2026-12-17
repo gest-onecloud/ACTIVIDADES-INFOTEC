@@ -3,21 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Endpoint Shield Arcade · Curso 5 Módulo 3</title>
-    <meta name="description" content="Arcade Canvas del Curso 5 Módulo 3 para entrenar defensas de endpoint y bloquear riesgos." />
+    <title>INFOTEC Defender 2.0 · Curso 5 Módulo 3</title>
+    <meta name="description" content="Arcade INFOTEC Defender 2.0 para entrenar MFA, Zero Trust, RBAC, 802.1X, TACACS+ y RADIUS." />
     <link rel="stylesheet" href="/css/app.css?v=20261208" />
     <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
-      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CURSO 5 · MÓDULO 3 · ENDPOINT SHIELD ARCADE
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CURSO 5 · MÓDULO 3 · INFOTEC DEFENDER 2.0
     </div>
 
     <main class="game-shell">
       <div class="runner-topbar">
         <div>
-          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Curso 5 · Módulo 3 · Protección de Terminales · Arcade</div>
-          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Endpoint Shield Arcade</h1>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Curso 5 · Módulo 3 · Control de Acceso · Arcade</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">INFOTEC Defender 2.0</h1>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <div id="theme-switcher-arcade"></div>
@@ -47,14 +47,14 @@
       </div>
 
       <div class="arcade-tip-banner" role="status" aria-live="polite">
-        <span class="arcade-tip-badge">Tip Endpoint en vivo</span>
-        <span id="live-tip">Presiona "¡Iniciar Misión!" para proteger tus terminales. Atrapa defensas válidas y esquiva amenazas.</span>
+        <span class="arcade-tip-badge">Tip Control de Acceso</span>
+        <span id="live-tip">Presiona "¡Iniciar Misión!" para defender INFOTEC: atrapa MFA/ZeroTrust/RBAC/802.1X/TACACS+/RADIUS y esquiva riesgos.</span>
       </div>
 
       <div class="game-stage-grid">
         <div style="display:flex;flex-direction:column;align-items:center;width:100%;">
           <div class="canvas-frame">
-            <canvas id="arcade-canvas" width="440" height="580" aria-label="Área de juego Endpoint Shield Arcade"></canvas>
+            <canvas id="arcade-canvas" width="440" height="580" aria-label="Área de juego INFOTEC Defender 2.0"></canvas>
           </div>
           <div class="arcade-touch-controls" aria-label="Controles táctiles de escudo">
             <button type="button" id="btn-touch-left" class="arcade-touch-btn">◀ Izquierda</button>
@@ -63,10 +63,10 @@
         </div>
 
         <aside class="card panel-card" style="width:100%;">
-          <h2 class="panel-title">Escudo de Endpoint</h2>
+          <h2 class="panel-title">Control INFOTEC Defender 2.0</h2>
           <p style="font-size:0.9rem;color:var(--muted);margin:0 0 12px;">
-            Desplaza tu escudo con <strong>mouse, toque/arrastre, botones táctiles o teclado (← → / A D)</strong>.
-            Mantén tu combo <strong>x1–x4</strong> y supera las oleadas.
+            Mueve tu escudo con <strong>mouse, toque/arrastre, botones táctiles o teclado (← → / A D)</strong>.
+            Construye combos <strong>x1–x4</strong> atrapando controles válidos.
           </p>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
@@ -77,18 +77,18 @@
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:0.82rem;margin-bottom:12px;">
             <div style="background:var(--success-bg);padding:10px;border-radius:10px;color:#14532D;">
-              <strong>✓ Defensas (+20 × Combo)</strong>
-              <div>EDR, HIDS, FirewallHost, Allowlist, BitLocker, MFA, Sandbox, Parches</div>
+              <strong>✓ Atrapar (+20 × Combo)</strong>
+              <div>MFA, ZeroTrust, RBAC, 802.1X, TACACS+, RADIUS</div>
             </div>
             <div style="background:var(--error-bg);padding:10px;border-radius:10px;color:#7F1D1D;">
-              <strong>✗ Amenazas (-1 vida, -15 pts)</strong>
-              <div>MacroVBA, USB Ajena, SMB:445, Fileless, PassDefault, Rootkit</div>
+              <strong>✗ Esquivar (-1 vida, -15 pts)</strong>
+              <div>Telnet, PAP, WEP, SinLogs, PassPlano, PrivMax</div>
             </div>
           </div>
 
           <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.83rem;">
             <strong>3 Power-Ups especiales:</strong>
-            <div>🛡️ Escudo EDR (6s inmune) · 🧲 Imán (6s atrae defensas) · ❤️ +1 Vida</div>
+            <div>🛡️ Escudo (6s inmune) · 🧲 Imán (6s atrae controles) · ❤️ +1 Vida</div>
           </div>
 
           <div style="margin-top:10px;font-size:0.8rem;color:var(--muted);">
@@ -96,7 +96,7 @@
           </div>
 
           <div id="gameover-panel" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-            <h3 style="margin:0 0 6px;color:var(--green-deep);">Resumen de Defensa Endpoint</h3>
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">Resumen INFOTEC Defender 2.0</h3>
             <p id="go-summary" style="margin:0 0 12px;font-size:0.92rem;color:var(--muted);"></p>
             <div id="go-status" style="margin-bottom:10px;"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -122,29 +122,27 @@
         const TARGET_ARCADE_FOR_100 = 900;
 
         const GOOD_ITEMS = [
-          { label: 'EDR', tip: 'EDR monitorea procesos en tiempo real, detecta movimiento lateral y permite aislar el host.' },
-          { label: 'HIDS', tip: 'HIDS vigila la integridad de binarios y bitácoras críticas dentro del sistema operativo.' },
-          { label: 'FirewallHost', tip: 'El firewall basado en host bloquea conexiones entrantes no solicitadas según el perfil de red.' },
-          { label: 'Allowlist', tip: 'Allowlisting autoriza únicamente aplicaciones firmadas o aprobadas, frenando ejecutables desconocidos.' },
-          { label: 'BitLocker', tip: 'El cifrado completo de disco protege información en reposo ante robo o extravío del portátil.' },
-          { label: 'MFA', tip: 'La autenticación multifactor detiene accesos no autorizados incluso si se filtra una contraseña.' },
-          { label: 'Sandbox', tip: 'El sandboxing ejecuta muestras sospechosas en entornos aislados antes de llegar al usuario.' },
-          { label: 'Parches', tip: 'Aplicar parches oportunos cierra vulnerabilidades conocidas antes de su explotación.' },
+          { label: 'MFA', tip: 'MFA exige dos o más factores independientes impidiendo accesos aunque se filtre una clave.' },
+          { label: 'ZeroTrust', tip: 'Zero Trust verifica identidad y postura del endpoint en cada solicitud sin confiar en la ubicación.' },
+          { label: 'RBAC', tip: 'RBAC asigna permisos según el rol del puesto cumpliendo el principio de mínimo privilegio.' },
+          { label: '802.1X', tip: 'IEEE 802.1X bloquea el puerto de red hasta autenticar al suplicante contra el servidor AS.' },
+          { label: 'TACACS+', tip: 'TACACS+ (TCP 49) cifra todo el paquete AAA y autoriza comando por comando en routers.' },
+          { label: 'RADIUS', tip: 'RADIUS (UDP 1812/1813) centraliza autenticación y contabilidad para acceso remoto VPN y Wi-Fi.' },
         ];
 
         const BAD_ITEMS = [
-          { label: 'MacroVBA', tip: '¡Cuidado! Las macros no firmadas en documentos suelen lanzar PowerShell ofuscado.' },
-          { label: 'USB Ajena', tip: '¡Riesgo! Conectar memorias USB sin control facilita malware y exfiltración física.' },
-          { label: 'SMB:445', tip: '¡Alerta! Exponer TCP 445 sin filtrado habilita propagación lateral tipo gusano/ransomware.' },
-          { label: 'Fileless', tip: 'Los ataques sin archivo operan directo en RAM abusando de herramientas del sistema.' },
-          { label: 'PassDefault', tip: 'Mantener credenciales predeterminadas abre la puerta en segundos a atacantes.' },
-          { label: 'Rootkit', tip: 'Un rootkit oculta procesos y puertas traseras alterando binarios o módulos del kernel.' },
+          { label: 'Telnet', tip: '¡Riesgo! Telnet envía usuarios y contraseñas de administración en texto claro (TCP 23).' },
+          { label: 'PAP', tip: '¡Riesgo! PAP transmite credenciales sin cifrado ni desafío criptográfico.' },
+          { label: 'WEP', tip: '¡Obsoleto! WEP usa IV cortos débiles que pueden romperse en minutos.' },
+          { label: 'SinLogs', tip: '¡Falla de Accounting! Sin bitácoras no hay trazabilidad ni auditoría forense.' },
+          { label: 'PassPlano', tip: '¡Grave! Almacenar o transmitir contraseñas en texto plano expone todas las cuentas.' },
+          { label: 'PrivMax', tip: '¡Falla PoLP! Otorgar privilegios máximos innecesarios multiplica el daño de cualquier brecha.' },
         ];
 
         const POWER_UPS = [
-          { kind: 'shield', icon: '🛡️', label: 'Escudo 6s', tip: 'Power-Up 🛡️ Escudo EDR: inmunidad frente a amenazas por 6 segundos.' },
-          { kind: 'magnet', icon: '🧲', label: 'Imán 6s', tip: 'Power-Up 🧲 Imán: atrae controles válidos hacia tu escudo por 6 segundos.' },
-          { kind: 'life', icon: '❤️', label: '+1 Vida', tip: 'Power-Up ❤️ +1 Vida: refuerzas la defensa de tus endpoints.' },
+          { kind: 'shield', icon: '🛡️', label: 'Escudo 6s', tip: 'Power-Up 🛡️ Escudo activado: inmunidad ante amenazas de acceso por 6 segundos.' },
+          { kind: 'magnet', icon: '🧲', label: 'Imán 6s', tip: 'Power-Up 🧲 Imán activado: atrae controles AAA y Zero Trust por 6 segundos.' },
+          { kind: 'life', icon: '❤️', label: '+1 Vida', tip: 'Power-Up ❤️ +1 Vida: refuerzas la resiliencia IAM de INFOTEC.' },
         ];
 
         const canvas = document.getElementById('arcade-canvas');
@@ -324,12 +322,12 @@
           btnSubmit.disabled = false;
           btnSubmit.textContent = 'Enviar puntaje al tablero';
           goStatus.innerHTML = '';
-          liveTip.textContent = 'Oleada 1 activa: atrapa controles de endpoint (+20×combo) y esquiva amenazas.';
-          ND.heartbeat('m3_arcade', 'Endpoint Shield Arcade', 'Oleada 1');
+          liveTip.textContent = 'Oleada 1 activa: atrapa MFA, ZeroTrust, RBAC, 802.1X, TACACS+ y RADIUS (+20×combo).';
+          ND.heartbeat('m3_arcade', 'INFOTEC Defender 2.0', 'Oleada 1');
           if (hbTimer) clearInterval(hbTimer);
           hbTimer = setInterval(() => {
             if (state === 'PLAYING') {
-              ND.heartbeat('m3_arcade', 'Endpoint Shield Arcade', `O${wave} · ${normalizedBoardScore()}/100 pts`);
+              ND.heartbeat('m3_arcade', 'INFOTEC Defender 2.0', `O${wave} · ${normalizedBoardScore()}/100 pts`);
             }
           }, 25000);
           updateHud();
@@ -393,11 +391,11 @@
               wave = nextWave;
               waveBannerUntil = now + 2000;
               ND.SFX.powerup();
-              liveTip.textContent = `⚡ ¡Oleada ${wave}! Aumenta la intensidad sobre el endpoint.`;
+              liveTip.textContent = `⚡ ¡Oleada ${wave}! Aumenta el flujo de eventos IAM en INFOTEC.`;
             }
             if (timeLeft === 0) {
               updateHud();
-              endGame('¡Turno Endpoint de 4:00 completado!');
+              endGame('¡Turno INFOTEC Defender 2.0 completado!');
               draw();
               return;
             }
@@ -465,7 +463,7 @@
                   if (lives <= 0) {
                     items.splice(i, 1);
                     updateHud();
-                    endGame('Se agotaron las 10 vidas del escudo Endpoint.');
+                    endGame('Se agotaron las 10 vidas de INFOTEC Defender.');
                     draw();
                     return;
                   }
@@ -555,7 +553,7 @@
           ctx.fillStyle = isGuinda ? '#360B17' : '#07251B';
           ctx.font = 'bold 11px Segoe UI, sans-serif';
           ctx.fillText(
-            hasShield ? '🛡️ ESCUDO INMUNE' : hasMagnet ? '🧲 IMÁN ACTIVO' : 'ENDPOINT EDR',
+            hasShield ? '🛡️ ESCUDO INMUNE' : hasMagnet ? '🧲 IMÁN ACTIVO' : 'INFOTEC DEFENDER',
             paddleX + paddleW / 2,
             paddleY + paddleH / 2 + 0.5
           );
@@ -575,7 +573,7 @@
             ctx.fillRect(0, 0, W, H);
             ctx.fillStyle = '#F6F2EA';
             ctx.font = 'bold 22px Segoe UI, sans-serif';
-            ctx.fillText(state === 'MENU' ? 'Endpoint Shield Arcade' : 'Juego en Pausa', W / 2, H / 2 - 14);
+            ctx.fillText(state === 'MENU' ? 'INFOTEC Defender 2.0' : 'Juego en Pausa', W / 2, H / 2 - 14);
             ctx.font = '14px Segoe UI, sans-serif';
             ctx.fillStyle = '#E8D595';
             ctx.fillText(state === 'MENU' ? 'Presiona "¡Iniciar Misión!" (4:00 · 10 vidas)' : 'Presiona "Reanudar"', W / 2, H / 2 + 16);

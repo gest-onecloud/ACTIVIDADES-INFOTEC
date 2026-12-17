@@ -849,4 +849,118 @@
 
     render();
   };
+
+  // =========================================================================
+  // 7. CONSTRUCTOR PASO A PASO DE ACL CISCO IOS (`c5_acl_builder`)
+  //    Para: m4_armar_acl (Wildcards, orden secuencial y vista previa Cisco IOS)
+  // =========================================================================
+  registry.c5_acl_builder = function runC5AclBuilder(ctx) {
+    const {
+      spec, stageBody, esc, shuffle, prevOrder, nextOrder, persistOrder,
+      updateHud, recordCorrect, recordWrong, ensureStarted, emitStep, finishActivity, sfx,
+    } = ctx;
+
+    const steps = spec.steps || [];
+    let sIdx = 0;
+    let correctCount = 0;
+    const aclLines = {
+      header: 'Router(config)# ip access-list extended CLINICA_ACL',
+      ace1: ' ! (ACE 10 pendiente: bloqueo específico con wildcard)',
+      ace2: ' ! (ACE 20 pendiente: permiso de servicio autorizado)',
+      ace3: ' ! (ACE 30 pendiente: tráfico general / retorno)',
+      apply: ' ! (Pendiente: aplicar en interfaz in/out)',
+    };
+
+    updateHud(0, steps.length, 'Paso ACL');
+    emitStep(`ACL 1/${steps.length}`);
+
+    function formatCliPreview() {
+      return [aclLines.header, aclLines.ace1, aclLines.ace2, aclLines.ace3, aclLines.apply].join('\n');
+    }
+
+    function render() {
+      const st = steps[sIdx];
+      const prefix = `${spec.id}_acl_${sIdx}`;
+      const q = shuffleTaggedMcq(st.options, st.answer, prefix, prevOrder, nextOrder, shuffle);
+      persistOrder();
+      let answered = false;
+      const letters = ['A', 'B', 'C', 'D'];
+
+      stageBody.innerHTML = `
+        <div class="c2-kicker">Paso ${sIdx + 1} de ${steps.length} · ${esc(st.title)}</div>
+        <div class="c5-snort-bar">
+          <div class="c5-snort-label">Vista previa Cisco IOS CLI en vivo</div>
+          <pre id="c5-acl-preview-code" style="margin:0;white-space:pre-wrap;font-family:inherit;">${esc(formatCliPreview())}</pre>
+        </div>
+        ${st.evidence ? `<div class="case-evidence mono">${esc(st.evidence)}</div>` : ''}
+        <div class="scenario-prompt">${esc(st.prompt)}</div>
+        <div class="options-grid">
+          ${q.options.map((opt, oIdx) => `
+            <button type="button" class="option-btn" data-oid="${esc(opt.oid)}">
+              <span class="option-key">${letters[oIdx] || oIdx + 1}</span>
+              <span class="mono" style="font-size:0.86rem;">${esc(opt.text)}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div id="c5-acl-fb"></div>
+        <div class="c2-next-row" id="c5-acl-next-wrap" style="display:none;">
+          <button type="button" id="c5-acl-next" class="btn btn-gold">
+            ${sIdx + 1 < steps.length ? 'Aplicar sentencia y seguir →' : 'Validar ACL completa'}
+          </button>
+        </div>
+      `;
+
+      stageBody.querySelectorAll('.option-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          ensureStarted();
+          answered = true;
+          const chosenId = btn.getAttribute('data-oid');
+          const chosen = q.options.find((o) => o.oid === chosenId);
+          const isOk = Boolean(chosen && q.correctOid && chosen.oid === q.correctOid && chosen.isCorrect);
+
+          stageBody.querySelectorAll('.option-btn').forEach((b) => {
+            const bid = b.getAttribute('data-oid');
+            b.disabled = true;
+            if (bid === q.correctOid) b.classList.add('correct');
+            else if (bid === chosenId && !isOk) b.classList.add('wrong');
+          });
+
+          if (st.slot && st.slotValue) {
+            aclLines[st.slot] = st.slotValue;
+            const prevEl = document.getElementById('c5-acl-preview-code');
+            if (prevEl) prevEl.textContent = formatCliPreview();
+          }
+
+          if (isOk) {
+            correctCount++;
+            recordCorrect(`Sentencia Cisco IOS aplicada correctamente (${st.title}).`);
+          } else {
+            recordWrong('Revisa la máscara wildcard, el orden de evaluación o el sentido inbound/outbound.');
+          }
+
+          updateHud(sIdx + 1, steps.length, 'Paso ACL');
+          document.getElementById('c5-acl-fb').innerHTML = `
+            <div class="feedback-banner ${isOk ? 'ok' : 'bad'}">
+              <strong>${isOk ? '✓ Sentencia válida:' : '✗ Error de configuración:'}</strong> ${esc(st.explanation)}
+            </div>
+          `;
+          document.getElementById('c5-acl-next-wrap').style.display = 'flex';
+          document.getElementById('c5-acl-next').addEventListener('click', () => {
+            sfx.click();
+            sIdx++;
+            if (sIdx < steps.length) {
+              emitStep(`ACL ${sIdx + 1}/${steps.length}`);
+              render();
+            } else {
+              const score = Math.round((correctCount / Math.max(1, steps.length)) * 100);
+              finishActivity(score, `Construiste la ACL Cisco IOS paso a paso con ${correctCount}/${steps.length} decisiones exactas.`);
+            }
+          });
+        });
+      });
+    }
+
+    render();
+  };
 })(window);

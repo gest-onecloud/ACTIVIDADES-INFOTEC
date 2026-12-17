@@ -3,21 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Viborita 2.0 · Defensa Perimetral · Curso 5 Módulo 3</title>
-    <meta name="description" content="Viborita 2.0 del Curso 5 Módulo 3: buenas prácticas de defensa perimetral, endpoint y 5 Power-Ups tácticos." />
+    <title>Viborita 2.0 · Control de Acceso · Curso 5 Módulo 3</title>
+    <meta name="description" content="Viborita 2.0 del Curso 5 Módulo 3: controles AAA buenos vs malos y 5 Power-Ups (HMAC Escudo, Kerberos x2, MinPriv encoge, SoD lento, NAC limpia malos)." />
     <link rel="stylesheet" href="/css/app.css?v=20261208" />
     <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
   </head>
   <body>
     <div class="emblem-bar">
-      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CURSO 5 · MÓDULO 3 · VIBORITA PERIMETRAL
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CURSO 5 · MÓDULO 3 · VIBORITA 2.0
     </div>
 
     <main class="game-shell">
       <div class="runner-topbar">
         <div>
-          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Curso 5 · Módulo 3 · Protección de Terminales y Perímetro</div>
-          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Viborita 2.0 · Defensa Perimetral</h1>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Curso 5 · Módulo 3 · Control de Acceso y Arquitectura AAA</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Viborita 2.0 · Control de Acceso</h1>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <div id="theme-switcher-snake"></div>
@@ -49,7 +49,7 @@
       <div class="game-stage-grid">
         <div>
           <div class="canvas-frame">
-            <canvas id="snake-canvas" width="460" height="460" aria-label="Tablero Viborita 2.0 Defensa Perimetral"></canvas>
+            <canvas id="snake-canvas" width="460" height="460" aria-label="Tablero Viborita 2.0 Control de Acceso"></canvas>
           </div>
           <div class="dpad-grid" aria-label="Controles táctiles D-pad">
             <div></div>
@@ -62,7 +62,7 @@
         </div>
 
         <aside class="card panel-card" style="width:100%;">
-          <h2 class="panel-title">Consola Defensa Perimetral</h2>
+          <h2 class="panel-title">Consola Viborita 2.0 · IAM &amp; AAA</h2>
 
           <div class="form-field">
             <label for="sel-speed">Velocidad de operación</label>
@@ -81,17 +81,17 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.8rem;margin-bottom:12px;">
             <div style="background:var(--success-bg);padding:9px;border-radius:9px;color:#14532D;">
               <strong>✓ Recoger (+8 pts)</strong>
-              <div>DMZ, Stateful FW, ACL Extendida, IPS En Línea, Zero Trust, EDR, SSH v2</div>
+              <div>MFA, ZeroTrust, RBAC, 802.1X, TACACS+, RADIUS, OAuth 2.0</div>
             </div>
             <div style="background:var(--error-bg);padding:9px;border-radius:9px;color:#7F1D1D;">
               <strong>✗ Evitar</strong>
-              <div>Telnet:23, Permit Any, Sin Parches, Split Tunnel, Pass1234</div>
+              <div>Telnet, PAP, SinLogs, PassPlano, PrivMax</div>
             </div>
           </div>
 
           <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.8rem;">
-            <strong>5 Power-Ups Defensivos:</strong>
-            <div>🛡️ Escudo ZPF (8s inmune) · ⚡ NGFW (x2 pts 10s) · 🔒 Microsegmentación (Encoge cola +10) · ⚖️ Rate Limit (Ralentiza 6s) · 🌐 Purga IPS (Limpia malos +25)</div>
+            <strong>5 Power-Ups AAA:</strong>
+            <div>🛡️ HMAC Escudo (8s inmune) · 🎫 Kerberos x2 (10s doble pts) · 🔒 MinPriv (encoge cola +10) · ⚖️ SoD lento (6s) · 🌐 NAC (limpia malos +25)</div>
           </div>
 
           <div class="tip-bar" id="live-tip">
@@ -99,7 +99,7 @@
           </div>
 
           <div id="gameover-panel" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
-            <h3 style="margin:0 0 6px;color:var(--green-deep);">Cierre de Defensa Perimetral</h3>
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">Cierre de Control de Acceso</h3>
             <p id="go-summary" style="margin:0 0 12px;font-size:0.9rem;color:var(--muted);"></p>
             <div id="go-status" style="margin-bottom:10px;"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -120,29 +120,29 @@
         const esc = ND.esc;
 
         const GOOD_PRACTICES = [
-          { label: 'DMZ', tip: 'Aísla servidores públicos de la LAN interna mediante firewalls.' },
-          { label: 'Stateful FW', tip: 'Rastrea el estado de las conexiones activas para validar tráfico de retorno.' },
-          { label: 'ACL Extendida', tip: 'Filtra origen, destino y puerto lo más cerca posible del origen.' },
-          { label: 'IPS En Línea', tip: 'Bloquea paquetes maliciosos en tiempo real antes de alcanzar el servidor.' },
-          { label: 'Zero Trust', tip: 'Verifica identidad y postura del endpoint en cada acceso sin confiar en la ubicación.' },
-          { label: 'EDR', tip: 'Monitorea procesos en terminales y contiene amenazas de forma inmediata.' },
-          { label: 'SSH v2', tip: 'Cifra la administración remota reemplazando protocolos en texto claro.' },
+          { label: 'MFA', tip: 'MFA exige un segundo factor independiente evitando accesos por claves filtradas.' },
+          { label: 'ZeroTrust', tip: 'Zero Trust verifica continuamente usuario, dispositivo y contexto sin confiar en la ubicación.' },
+          { label: 'RBAC', tip: 'RBAC otorga permisos mínimos según el rol del colaborador.' },
+          { label: '802.1X', tip: '802.1X autentica cada equipo en switch o AP antes de abrir la conexión LAN/Wi-Fi.' },
+          { label: 'TACACS+', tip: 'TACACS+ cifra todo el tráfico AAA y autoriza cada comando administrativo.' },
+          { label: 'RADIUS', tip: 'RADIUS gestiona autenticación y contabilidad en acceso remoto VPN e inalámbrico.' },
+          { label: 'OAuth 2.0', tip: 'OAuth 2.0 delega acceso mediante tokens sin exponer la contraseña.' },
         ];
 
         const BAD_ERRORS = [
-          { label: 'Telnet:23', tip: '¡Falla crítica! Telnet transmite contraseñas y comandos sin cifrado.' },
-          { label: 'Permit Any', tip: '¡Error grave! Permitir todo sin restricción anula la segmentación de red.' },
-          { label: 'Sin Parches', tip: 'Sistemas sin actualizar dejan vulnerabilidades críticas abiertas.' },
-          { label: 'Split Tunnel', tip: 'Un túnel dividido no controlado expone la red interna desde Internet.' },
-          { label: 'Pass1234', tip: 'Las contraseñas débiles caen al instante ante fuerza bruta.' },
+          { label: 'Telnet', tip: '¡Falla crítica! Telnet transmite contraseñas de administración en texto claro.' },
+          { label: 'PAP', tip: '¡Error! PAP envía credenciales en claro sin protección criptográfica.' },
+          { label: 'SinLogs', tip: '¡Falla de Accounting! Operar sin bitácoras impide investigar incidentes.' },
+          { label: 'PassPlano', tip: '¡Riesgo máximo! Guardar contraseñas en texto plano expone todas las identidades.' },
+          { label: 'PrivMax', tip: '¡Violación PoLP! Conceder privilegios totales a usuarios comunes multiplica el riesgo.' },
         ];
 
         const POWER_UPS = [
-          { kind: 'zpf', icon: '🛡️', label: 'Escudo ZPF', tip: '🛡️ Escudo ZPF activo: inmunidad por 8 segundos.' },
-          { kind: 'ngfw', icon: '⚡', label: 'NGFW x2', tip: '⚡ NGFW activo: puntos x2 durante 10 segundos.' },
-          { kind: 'micro', icon: '🔒', label: 'Microseg', tip: '🔒 Microsegmentación: cola reducida y +10 puntos.' },
-          { kind: 'rate', icon: '⚖️', label: 'Rate Limit', tip: '⚖️ Rate Limit: velocidad estabilizada por 6 segundos.' },
-          { kind: 'ips', icon: '🌐', label: 'Purga IPS', tip: '🌐 Purga IPS: eliminó riesgos activos del mapa y +25 pts.' },
+          { kind: 'hmac', icon: '🛡️', label: 'HMAC Escudo', tip: '🛡️ HMAC Escudo activo: integridad e inmunidad por 8 segundos.' },
+          { kind: 'kerberos', icon: '🎫', label: 'Kerberos x2', tip: '🎫 Kerberos x2 activo: tickets cifrados con puntos x2 durante 10 segundos.' },
+          { kind: 'minpriv', icon: '🔒', label: 'MinPriv', tip: '🔒 MinPriv: superficie (cola) reducida y +10 puntos.' },
+          { kind: 'sod', icon: '⚖️', label: 'SoD lento', tip: '⚖️ SoD lento: velocidad estabilizada durante 6 segundos.' },
+          { kind: 'nac', icon: '🌐', label: 'NAC limpia', tip: '🌐 NAC limpia malos: eliminó riesgos activos del tablero y +25 pts.' },
         ];
 
         const canvas = document.getElementById('snake-canvas');
@@ -257,7 +257,7 @@
           const now = Date.now();
           const badges = [];
           if (shieldUntil > now) badges.push(`🛡️ ${Math.ceil((shieldUntil - now) / 1000)}s`);
-          if (doubleUntil > now) badges.push(`⚡ x2 ${Math.ceil((doubleUntil - now) / 1000)}s`);
+          if (doubleUntil > now) badges.push(`🎫 x2 ${Math.ceil((doubleUntil - now) / 1000)}s`);
           if (slowUntil > now) badges.push(`⚖️ ${Math.ceil((slowUntil - now) / 1000)}s`);
           hudPw.textContent = badges.length ? badges.join(' ') : 'Ninguno';
         }
@@ -308,9 +308,9 @@
           btnSubmit.disabled = false;
           btnSubmit.textContent = 'Enviar puntaje al tablero';
           goStatus.innerHTML = '';
-          liveTip.textContent = 'Misión Perimetral iniciada: recolecta controles de Defensa de la Red.';
+          liveTip.textContent = 'Misión Control de Acceso iniciada: recolecta controles AAA y esquiva malas prácticas.';
 
-          ND.heartbeat('m3_viborita', 'Viborita 2.0 · Defensa Perimetral', 'En misión');
+          ND.heartbeat('m3_viborita', 'Viborita 2.0 · Control de Acceso', 'En misión');
           if (secTimer) clearInterval(secTimer);
           secTimer = setInterval(() => {
             if (status === 'PLAYING') {
@@ -324,7 +324,7 @@
           if (hbTimer) clearInterval(hbTimer);
           hbTimer = setInterval(() => {
             if (status === 'PLAYING') {
-              ND.heartbeat('m3_viborita', 'Viborita 2.0 · Defensa Perimetral', `${normScore()} pts`);
+              ND.heartbeat('m3_viborita', 'Viborita 2.0 · Control de Acceso', `${normScore()} pts`);
             }
           }, 25000);
 
@@ -350,7 +350,7 @@
             ND.SFX.wrong();
           }
 
-          goSummary.textContent = `${reason} Puntaje final: ${finalPts}/100 · Buenas prácticas recolectadas: ${collectedCount}.`;
+          goSummary.textContent = `${reason} Puntaje final: ${finalPts}/100 · Controles recolectados: ${collectedCount}.`;
           goPanel.hidden = false;
 
           btnSubmit.onclick = async () => {
@@ -408,7 +408,7 @@
             if (normScore() >= 100) {
               updateHud();
               draw();
-              finishGame('¡Alcanzaste los 100 puntos máximos de Defensa Perimetral!');
+              finishGame('¡Alcanzaste los 100 puntos máximos de Control de Acceso!');
               return;
             }
           } else {
@@ -418,13 +418,13 @@
           if (powerItem && head.x === powerItem.x && head.y === powerItem.y) {
             ND.SFX.powerup();
             liveTip.textContent = powerItem.tip;
-            if (powerItem.kind === 'zpf') shieldUntil = now + 8000;
-            else if (powerItem.kind === 'ngfw') doubleUntil = now + 10000;
-            else if (powerItem.kind === 'micro') {
+            if (powerItem.kind === 'hmac') shieldUntil = now + 8000;
+            else if (powerItem.kind === 'kerberos') doubleUntil = now + 10000;
+            else if (powerItem.kind === 'minpriv') {
               while (snake.length > 3 && snake.length > Math.ceil(snake.length * 0.6)) snake.pop();
               rawPoints = Math.min(100, rawPoints + 10);
-            } else if (powerItem.kind === 'rate') slowUntil = now + 6000;
-            else if (powerItem.kind === 'ips') {
+            } else if (powerItem.kind === 'sod') slowUntil = now + 6000;
+            else if (powerItem.kind === 'nac') {
               badItems = [];
               rawPoints = Math.min(100, rawPoints + 25);
             }
@@ -432,7 +432,7 @@
             if (normScore() >= 100) {
               updateHud();
               draw();
-              finishGame('¡Alcanzaste los 100 puntos máximos de Defensa Perimetral!');
+              finishGame('¡Alcanzaste los 100 puntos máximos de Control de Acceso!');
               return;
             }
           }
@@ -443,7 +443,7 @@
             badItems.splice(badIdx, 1);
             if (hasShield) {
               ND.SFX.flip();
-              liveTip.textContent = `🛡️ Escudo ZPF neutralizó "${bad.label}": ${bad.tip}`;
+              liveTip.textContent = `🛡️ HMAC Escudo neutralizó "${bad.label}": ${bad.tip}`;
               spawnBad();
             } else {
               liveTip.textContent = `✗ Error crítico (${bad.label}): ${bad.tip}`;
@@ -536,7 +536,7 @@
             ctx.fillStyle = '#F6F2EA';
             ctx.textAlign = 'center';
             ctx.font = 'bold 21px Segoe UI, sans-serif';
-            ctx.fillText(status === 'MENU' ? 'Viborita 2.0 · Defensa' : 'Misión en Pausa', canvas.width / 2, canvas.height / 2 - 12);
+            ctx.fillText(status === 'MENU' ? 'Viborita 2.0 · AAA' : 'Misión en Pausa', canvas.width / 2, canvas.height / 2 - 12);
             ctx.font = '14px Segoe UI, sans-serif';
             ctx.fillStyle = '#E8D595';
             ctx.fillText('Presiona "¡Iniciar Misión!" para comenzar', canvas.width / 2, canvas.height / 2 + 16);
