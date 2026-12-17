@@ -24,13 +24,15 @@
     <script src="/js/data_c2.js"></script>
     <script src="/js/data_c3.js"></script>
     <script src="/js/data_c4.js"></script>
+    <script src="/js/data_c5.js"></script>
     <script src="/js/engines_c2.js"></script>
     <script src="/js/engines_c4.js"></script>
+    <script src="/js/engines_c5.js"></script>
     <script src="/js/engines.js"></script>
     <script>
       (function () {
         const params = new URLSearchParams(window.location.search);
-        const id = params.get('id') || 'm1_vocab';
+        const id = params.get('id') || params.get('act') || 'm1_vocab';
         const spec = (window.ND_ACTIVITIES || {})[id];
         if (spec && spec.courseLabel) {
           document.title = spec.title + ' · ' + spec.courseLabel;

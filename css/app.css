@@ -5286,6 +5286,269 @@ html {
   text-decoration: underline;
 }
 
+/* Curso 5 · Defensa de la Red (M9-M11 & Memorama M3) */
+.c5-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.c5-alert-row {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
+  background: #FFFFFF;
+  color: var(--ink);
+  transition: border-color 0.16s, background-color 0.16s, transform 0.12s;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.c5-alert-row:hover:not(:disabled) {
+  border-color: var(--green-mid);
+  background: var(--cream);
+  transform: translateY(-1px);
+}
+
+.c5-alert-row.correct {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: #14532D;
+}
+
+.c5-alert-row.wrong {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: #7F1D1D;
+}
+
+.c5-alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.c5-sev-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.73rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: var(--cream);
+  border: 1px solid var(--border-strong);
+}
+
+.c5-sev-tag.crit {
+  background: #FEE2E2;
+  color: #991B1B;
+  border-color: rgba(185, 28, 28, 0.35);
+}
+
+.c5-sev-tag.med {
+  background: #FEF3C7;
+  color: #92400E;
+  border-color: rgba(180, 83, 9, 0.35);
+}
+
+.c5-sev-tag.low {
+  background: #DCFCE7;
+  color: #166534;
+  border-color: rgba(21, 128, 61, 0.3);
+}
+
+.c5-clue-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.c5-clue-step {
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--cream);
+  color: var(--muted);
+}
+
+.c5-clue-step.active {
+  background: var(--green-mid);
+  color: #FFFFFF;
+  border-color: var(--green-deep);
+}
+
+.c5-clue-step.done {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: rgba(21, 128, 61, 0.35);
+}
+
+.c5-sguil-wrap {
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-term);
+  color: var(--surface-term-text);
+  margin: 12px 0;
+}
+
+.c5-sguil-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.79rem;
+}
+
+.c5-sguil-table th,
+.c5-sguil-table td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+}
+
+.c5-sguil-table th {
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--gold-soft);
+  font-weight: 800;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+}
+
+.c5-sguil-table tr.sguil-target td {
+  background: rgba(201, 162, 39, 0.18);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.c5-snort-bar {
+  background: var(--surface-term);
+  color: #E2F2EA;
+  border: 1px solid rgba(201, 162, 39, 0.45);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 12px 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+.c5-snort-label {
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--gold-soft);
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.c5-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+@media (max-width: 720px) {
+  .c5-report-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.c5-report-field {
+  background: var(--cream);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 12px;
+}
+
+.c5-report-field label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--green-deep);
+  margin-bottom: 6px;
+}
+
+.memo-board-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+}
+
+@media (max-width: 520px) {
+  .memo-board-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+.memo-card-btn {
+  min-height: 108px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 2px solid rgba(201, 162, 39, 0.45);
+  background: var(--surface-hero);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s, background-color 0.16s, border-color 0.16s;
+}
+
+.memo-card-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+}
+
+.memo-card-btn.flipped {
+  background: #FFFFFF;
+  color: var(--ink);
+  border-color: var(--green-mid);
+}
+
+.memo-card-btn.matched {
+  background: var(--success-bg);
+  color: #14532D;
+  border-color: var(--success);
+  cursor: default;
+}
+
+.memo-card-btn.mismatch {
+  background: var(--error-bg);
+  color: #7F1D1D;
+  border-color: var(--error);
+}
+
+.memo-card-kind {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold-dark);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

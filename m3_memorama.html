@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Memorama Defensa de Red y Endpoint · Curso 5 Módulo 3</title>
+    <meta name="description" content="Memorama interactivo con Fisher-Yates del Curso 5 Módulo 3: empareja controles de defensa de red y endpoint." />
+    <link rel="stylesheet" href="/css/app.css?v=20261208" />
+    <script>try{if(localStorage.getItem('nd_cyber_theme_v1')==='guinda')document.documentElement.setAttribute('data-theme','guinda');}catch(e){}</script>
+  </head>
+  <body>
+    <div class="emblem-bar">
+      CISCO NETACAD <span class="gold-dot">·</span> INFOTEC 2026 <span class="gold-dot">·</span> CURSO 5 · MÓDULO 3 · MEMORAMA DEFENSIVO
+    </div>
+
+    <main class="game-shell">
+      <div class="runner-topbar">
+        <div>
+          <div style="font-size:0.82rem;color:#E8D595;font-weight:700;">Curso 5 · Módulo 3 · Protección de Terminales · Memorama</div>
+          <h1 style="margin:2px 0 0;font-size:clamp(1.25rem,2.4vw,1.65rem);color:#FFFFFF;">Memorama Defensa de Red y Endpoint</h1>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <div id="theme-switcher-memo"></div>
+          <button type="button" id="btn-sfx" class="btn btn-ghost btn-sm"></button>
+          <a href="/tablero.html" class="btn btn-ghost btn-sm">Tablero</a>
+          <a href="/actividades.html" class="btn btn-gold btn-sm">← Actividades</a>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-box timer-paused" id="hud-timer-box">
+          <div class="hud-label" id="hud-timer-label">Tiempo (4:00) · ⏸️ Inicia al interactuar</div>
+          <div class="hud-value tabular-nums" id="hud-timer-val">04:00</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Parejas encontradas</div>
+          <div class="hud-value tabular-nums" id="hud-pairs">0 / 8</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Intentos · Errores</div>
+          <div class="hud-value tabular-nums" id="hud-moves">0 · 0</div>
+        </div>
+        <div class="hud-box">
+          <div class="hud-label">Racha</div>
+          <div class="hud-value tabular-nums" id="hud-streak">🔥 0</div>
+        </div>
+      </div>
+
+      <div class="arcade-tip-banner" role="status" aria-live="polite">
+        <span class="arcade-tip-badge">Guía Memorama</span>
+        <span id="live-tip">Voltea una tarjeta de control y su función correspondiente. El reloj inicia automáticamente con tu primera jugada.</span>
+      </div>
+
+      <div class="game-stage-grid">
+        <div style="display:flex;flex-direction:column;align-items:center;width:100%;">
+          <div class="memo-board-grid" id="memo-grid" aria-label="Tablero de Memorama"></div>
+        </div>
+
+        <aside class="card panel-card" style="width:100%;">
+          <h2 class="panel-title">Consola de Emparejamiento</h2>
+          <p style="font-size:0.9rem;color:var(--muted);margin:0 0 12px;">
+            Las 16 cartas (8 parejas técnicas) se barajan con algoritmo <strong>Fisher-Yates</strong> en cada partida.
+            Completa las 8 parejas con el menor número de fallos posible para alcanzar <strong>100/100</strong>.
+          </p>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" id="btn-reset-memo" class="btn btn-outline">↻ Barajar de nuevo</button>
+          </div>
+
+          <div style="background:var(--cream);padding:10px 12px;border-radius:10px;border:1px solid var(--border);font-size:0.83rem;">
+            <strong>Criterio de puntaje (0–100):</strong>
+            <div>100 pts base por completar las 8 parejas (2 fallos de tolerancia; -5 pts por error adicional, mínimo 50 pts si completas todas).</div>
+          </div>
+
+          <div id="gameover-panel" hidden style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+            <h3 style="margin:0 0 6px;color:var(--green-deep);">¡Memorama Completado!</h3>
+            <p id="go-summary" style="margin:0 0 12px;font-size:0.92rem;color:var(--muted);"></p>
+            <div id="go-status" style="margin-bottom:10px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btn-submit-memo" class="btn btn-gold">Enviar puntaje al tablero</button>
+              <button type="button" id="btn-replay" class="btn btn-outline">Jugar otra vez</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script src="/js/jsencrypt.min.js"></script>
+    <script src="/js/common.js?v=20261208"></script>
+    <script>
+      (function () {
+        const user = ND.requireUser();
+        if (!user) return;
+        const esc = ND.esc;
+
+        const PAIRS = [
+          { pid: 'edr', a: '🛡️ EDR', b: 'Aísla el host y rastrea procesos maliciosos en tiempo real' },
+          { pid: 'hids', a: '👁️ HIDS', b: 'Supervisa integridad de archivos y logs dentro del endpoint' },
+          { pid: 'allow', a: '📋 Allowlisting', b: 'Solo permite ejecutar binarios explícitamente aprobados' },
+          { pid: 'fde', a: '💾 Cifrado FDE', b: 'Protege datos en reposo ante robo físico del equipo' },
+          { pid: 'hostfw', a: '🧱 Firewall Host', b: 'Filtra puertos entrantes y salientes según perfil de red' },
+          { pid: 'sandbox', a: '🧪 Sandboxing', b: 'Ejecuta archivos sospechosos en entorno aislado seguro' },
+          { pid: 'ssh', a: '🔑 SSH (TCP 22)', b: 'Administración remota cifrada que reemplaza a Telnet' },
+          { pid: 'nac', a: '🛂 Control NAC', b: 'Evalúa postura del dispositivo antes de darle acceso LAN' },
+        ];
+
+        const btnSfx = document.getElementById('btn-sfx');
+        function syncSfx() {
+          btnSfx.textContent = ND.SFX.isEnabled() ? '🔊 Audio: On' : '🔇 Audio: Off';
+        }
+        syncSfx();
+        btnSfx.addEventListener('click', () => {
+          ND.SFX.toggle();
+          syncSfx();
+        });
+
+        const gridEl = document.getElementById('memo-grid');
+        const hudPairs = document.getElementById('hud-pairs');
+        const hudMoves = document.getElementById('hud-moves');
+        const hudStreak = document.getElementById('hud-streak');
+        const liveTip = document.getElementById('live-tip');
+        const goPanel = document.getElementById('gameover-panel');
+        const goSummary = document.getElementById('go-summary');
+        const goStatus = document.getElementById('go-status');
+        const btnSubmit = document.getElementById('btn-submit-memo');
+        const btnReplay = document.getElementById('btn-replay');
+        const btnReset = document.getElementById('btn-reset-memo');
+
+        let cards = [];
+        let flippedIds = [];
+        let matchedPids = new Set();
+        let mismatchIds = [];
+        let lockBoard = false;
+        let moves = 0;
+        let errors = 0;
+        let streak = 0;
+        let attempts = 0;
+        let hasInteracted = false;
+        let finished = false;
+        let timer = null;
+        let hbTimer = null;
+        let sessionToken = '';
+
+        function initBoard() {
+          ND.resetSubmitLock();
+          attempts++;
+          sessionToken = `m3_memorama_${Date.now()}_${attempts}`;
+          const rawCards = [];
+          PAIRS.forEach((p, idx) => {
+            rawCards.push({ uid: `c_${idx}_a`, pid: p.pid, kind: 'Control', text: p.a });
+            rawCards.push({ uid: `c_${idx}_b`, pid: p.pid, kind: 'Función', text: p.b });
+          });
+          cards = ND.shuffleFisherYates(rawCards, null, (c) => c.uid);
+          flippedIds = [];
+          matchedPids = new Set();
+          mismatchIds = [];
+          lockBoard = false;
+          moves = 0;
+          errors = 0;
+          streak = 0;
+          hasInteracted = false;
+          finished = false;
+          if (hbTimer) clearInterval(hbTimer);
+          if (timer) timer.stop();
+
+          const timerBox = document.getElementById('hud-timer-box');
+          timerBox.classList.add('timer-paused');
+          timerBox.classList.remove('timer-warn', 'timer-danger');
+          document.getElementById('hud-timer-label').textContent = 'Tiempo (4:00) · ⏸️ Inicia al interactuar';
+          document.getElementById('hud-timer-val').textContent = '04:00';
+
+          timer = new ND.DualTimer(240, {
+            textEl: document.getElementById('hud-timer-val'),
+            boxEl: timerBox,
+            labelEl: document.getElementById('hud-timer-label'),
+            pausedLabel: 'Tiempo (4:00) · ⏸️ Inicia al interactuar',
+            activeLabel: 'Tiempo (4:00)',
+            onTimeout: () => {
+              const partial = Math.round((matchedPids.size / PAIRS.length) * 65);
+              endGame(partial, 'Se agotó el tiempo límite del memorama.');
+            },
+          });
+
+          goPanel.hidden = true;
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = 'Enviar puntaje al tablero';
+          goStatus.innerHTML = '';
+          liveTip.textContent = 'Voltea una tarjeta de control y su función correspondiente. El reloj inicia automáticamente con tu primera jugada.';
+          updateHud();
+          renderGrid();
+        }
+
+        function updateHud() {
+          hudPairs.textContent = `${matchedPids.size} / ${PAIRS.length}`;
+          hudMoves.textContent = `${moves} · ${errors}`;
+          hudStreak.textContent = `🔥 ${streak}`;
+        }
+
+        function ensureStarted() {
+          if (hasInteracted || finished) return;
+          hasInteracted = true;
+          if (timer) timer.start();
+          ND.heartbeat('m3_memorama', 'Memorama Defensa de Red y Endpoint', '0/8 parejas');
+          hbTimer = setInterval(() => {
+            if (hasInteracted && !finished) {
+              ND.heartbeat('m3_memorama', 'Memorama Defensa de Red y Endpoint', `${matchedPids.size}/${PAIRS.length} parejas`);
+            }
+          }, 25000);
+        }
+
+        function endGame(score, reason) {
+          if (finished) return;
+          finished = true;
+          if (timer) timer.stop();
+          if (hbTimer) clearInterval(hbTimer);
+          const finalScore = Math.max(0, Math.min(100, Math.round(score)));
+          const dur = Math.max(1, timer ? timer.getElapsedSec() : 1);
+          if (finalScore >= 70) {
+            ND.SFX.victory();
+            ND.confetti();
+          } else {
+            ND.SFX.wrong();
+          }
+          goSummary.textContent = `${reason} Parejas: ${matchedPids.size}/${PAIRS.length} · Intentos: ${moves} · Errores: ${errors} · Puntaje: ${finalScore}/100 · Duración: ${ND.formatDuration(dur)}.`;
+          goPanel.hidden = false;
+
+          btnSubmit.onclick = async () => {
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Enviando...';
+            try {
+              const res = await ND.saveScore('m3_memorama', finalScore, attempts, dur, sessionToken);
+              btnSubmit.textContent = 'Puntaje registrado ✓';
+              goStatus.innerHTML = `<div class="alert alert-success">Guardado (${res.points}/100 pts) · Hora CDMX: <strong class="tabular-nums">${esc(res.recorded_at)}</strong></div>`;
+            } catch (err) {
+              btnSubmit.disabled = false;
+              btnSubmit.textContent = 'Reintentar envío';
+              goStatus.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+            }
+          };
+        }
+
+        function renderGrid() {
+          gridEl.innerHTML = cards.map((c) => {
+            const isMatched = matchedPids.has(c.pid);
+            const isFlipped = isMatched || flippedIds.includes(c.uid);
+            const isMismatch = mismatchIds.includes(c.uid);
+            let cls = 'memo-card-btn';
+            if (isMatched) cls += ' matched';
+            else if (isMismatch) cls += ' mismatch';
+            else if (isFlipped) cls += ' flipped';
+
+            return `
+              <button type="button" class="${cls}" data-uid="${esc(c.uid)}" ${isMatched || isFlipped ? 'disabled' : ''}>
+                ${isFlipped
+                  ? `<span class="memo-card-kind">${esc(c.kind)}</span><span>${esc(c.text)}</span>`
+                  : `<span style="font-size:1.35rem;">🛡️</span><span style="font-size:0.75rem;color:#E8D595;">INFOTEC C5</span>`
+                }
+              </button>
+            `;
+          }).join('');
+
+          gridEl.querySelectorAll('.memo-card-btn:not(:disabled)').forEach((btn) => {
+            btn.addEventListener('click', () => onCardClick(btn.getAttribute('data-uid')));
+          });
+        }
+
+        function onCardClick(uid) {
+          if (lockBoard || finished || flippedIds.includes(uid)) return;
+          ensureStarted();
+          ND.SFX.flip();
+          flippedIds.push(uid);
+          renderGrid();
+
+          if (flippedIds.length < 2) return;
+          moves++;
+          lockBoard = true;
+
+          const c1 = cards.find((c) => c.uid === flippedIds[0]);
+          const c2 = cards.find((c) => c.uid === flippedIds[1]);
+
+          if (c1 && c2 && c1.pid === c2.pid) {
+            matchedPids.add(c1.pid);
+            streak++;
+            ND.SFX.correct(streak);
+            const pair = PAIRS.find((p) => p.pid === c1.pid);
+            liveTip.textContent = `✓ ¡Pareja encontrada! ${pair.a} — ${pair.b}`;
+            flippedIds = [];
+            lockBoard = false;
+            updateHud();
+            renderGrid();
+
+            if (matchedPids.size === PAIRS.length) {
+              const score = Math.max(50, 100 - Math.max(0, errors - 2) * 5);
+              endGame(score, '¡Emparejaste los 8 controles defensivos!');
+            }
+          } else {
+            errors++;
+            streak = 0;
+            ND.SFX.wrong();
+            mismatchIds = [flippedIds[0], flippedIds[1]];
+            liveTip.textContent = '✗ No corresponden entre sí. Memoriza las posiciones e intenta otra pareja.';
+            updateHud();
+            renderGrid();
+
+            setTimeout(() => {
+              flippedIds = [];
+              mismatchIds = [];
+              lockBoard = false;
+              renderGrid();
+            }, 780);
+          }
+        }
+
+        btnReset.addEventListener('click', () => {
+          ND.SFX.click();
+          initBoard();
+        });
+        btnReplay.addEventListener('click', () => {
+          ND.SFX.click();
+          initBoard();
+        });
+
+        ND.renderThemeSelector('#theme-switcher-memo');
+        initBoard();
+      })();
+    </script>
+  </body>
+</html>
